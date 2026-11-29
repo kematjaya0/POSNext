@@ -21,13 +21,6 @@ vi.mock("frappe-ui", () => ({
 		emits: ["click"],
 	},
 }));
-vi.mock("@/components/sale/PindahPesananDialog.vue", () => ({
-	default: {
-		props: ["modelValue", "kodeGrup"],
-		emits: ["update:modelValue", "submitted"],
-		template: `<div v-if="modelValue" class="stub-pindah">Pindah {{ kodeGrup }}</div>`,
-	},
-}));
 vi.mock("@/components/sale/PaymentDialog.vue", () => ({
 	default: {
 		props: [
@@ -284,18 +277,11 @@ describe("AmbilPesananDialog", () => {
 		expect(wrapper.text()).not.toContain("TXSO5-00001");
 	});
 
-	it("membuka dialog usulan pindah untuk kode grup yang dicari", async () => {
+	it("tidak menawarkan pindah qty antar Sales Order (fitur dihapus 2026-11-29)", async () => {
 		const wrapper = await open();
 		await cari(wrapper);
 
-		await wrapper
-			.findAll("button")
-			.find((b) => b.text() === "Ajukan pindah")
-			.trigger("click");
-		await flushPromises();
-
-		expect(wrapper.find(".stub-pindah").exists()).toBe(true);
-		expect(wrapper.text()).toContain("Pindah SOG5");
+		expect(wrapper.findAll("button").some((b) => b.text() === "Ajukan pindah")).toBe(false);
 	});
 
 	it("membayar sisa pesanan lewat dialog bayar dan mengirim payload yang benar", async () => {

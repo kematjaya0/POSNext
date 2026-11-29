@@ -206,9 +206,6 @@
 						</section>
 
 						<div class="flex flex-wrap gap-2">
-							<Button variant="subtle" size="lg" @click="showPindah = true">
-								{{ __("Ajukan pindah") }}
-							</Button>
 							<Button
 								variant="solid"
 								size="lg"
@@ -246,12 +243,6 @@
 		:allow-write-off="false"
 		@payment-completed="bayar"
 	/>
-
-	<PindahPesananDialog
-		v-model="showPindah"
-		:kode-grup="grup?.kode_grup || kode"
-		@submitted="cari"
-	/>
 </template>
 
 <script setup>
@@ -261,7 +252,6 @@ import { useToast } from "@/composables/useToast";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
-import PindahPesananDialog from "@/components/sale/PindahPesananDialog.vue";
 
 const METHOD = "nextend.penjualan_grup.api";
 
@@ -284,7 +274,6 @@ const error = ref("");
 const loading = ref(false);
 const saving = ref(false);
 const showPayment = ref(false);
-const showPindah = ref(false);
 const daftar = ref([]);
 const loadingDaftar = ref(false);
 const errorDaftar = ref("");
@@ -367,7 +356,6 @@ function reset() {
 	loading.value = false;
 	saving.value = false;
 	showPayment.value = false;
-	showPindah.value = false;
 }
 
 async function cari() {

@@ -11,7 +11,7 @@ from frappe import _
 from frappe.query_builder import DocType
 from frappe.query_builder import functions as fn
 from frappe.query_builder.functions import IfNull
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 
 from pos_next.api.utilities import get_selling_price_list
 
@@ -183,17 +183,22 @@ def get_session_warehouses(pos_profile):
 	profile = frappe.get_cached_doc("POS Profile", pos_profile)
 	scope = get_session_scope(profile)
 	rows = frappe.get_all("Warehouse", filters={"name": ["in", scope["branch"]]}, fields=["name", "company"])
-	abbr = dict(
-		frappe.get_all(
-			"Company",
-			filters={"name": ["in", list({row.company for row in rows})]},
-			fields=["name", "abbr"],
-			as_list=True,
+	# is_pkp (nextend): which company is the PT when a Sales Order down payment is split
+	fields = ["name", "abbr"] + (["is_pkp"] if frappe.get_meta("Company").has_field("is_pkp") else [])
+	companies = {
+		row.name: row
+		for row in frappe.get_all(
+			"Company", filters={"name": ["in", list({row.company for row in rows})]}, fields=fields
 		)
-	)
+	}
 	scope["company"] = profile.company
 	scope["company_by_warehouse"] = {
-		row.name: {"company": row.company, "abbr": abbr.get(row.company)} for row in rows
+		row.name: {
+			"company": row.company,
+			"abbr": (companies.get(row.company) or {}).get("abbr"),
+			"is_pkp": cint((companies.get(row.company) or {}).get("is_pkp")),
+		}
+		for row in rows
 	}
 	return scope
 

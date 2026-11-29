@@ -130,6 +130,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		delivery,
 		transfer,
 		faktur,
+		dpSplit,
 		loadPosOrder,
 	} = useInvoice();
 
@@ -3031,6 +3032,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		delivery,
 		transfer,
 		faktur,
+		dpSplit,
 		loadPosOrder,
 		getExpectedAllocation,
 

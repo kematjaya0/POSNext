@@ -2966,6 +2966,8 @@ async function handlePaymentCompleted(paymentData) {
 		cartStore.transfer = paymentData.transfer || null;
 		// nextend Faktur Pajak: the customer asked for a tax invoice (PT notas only)
 		cartStore.faktur = paymentData.faktur || null;
+		// nextend POS Terpadu: the cashier's down payment split of a Sales Order
+		cartStore.dpSplit = paymentData.dp_split || null;
 
 		// Set delivery date for Sales Orders
 		if (paymentData.delivery_date) {

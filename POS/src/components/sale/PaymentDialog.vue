@@ -1110,6 +1110,28 @@
 									}}
 								</div>
 							</div>
+							<!-- Sales Order down payment per company (nextend POS Terpadu PT/CV) -->
+							<div v-if="isSalesOrder && dpTotal > 0" class="mt-2">
+								<DpSplitInput
+									v-if="dpGroups.length > 1"
+									v-model="dpSplit"
+									:groups="dpGroups"
+									:total="dpTotal"
+									:format="formatCurrency"
+									:disabled="isSubmitting"
+								/>
+								<div
+									v-else-if="dpGroups.length === 1"
+									data-test="dp-single"
+									class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 text-start"
+								>
+									{{
+										__("DP seluruhnya masuk ke Sales Order {0}.", [
+											dpGroups[0].abbr || dpGroups[0].company,
+										])
+									}}
+								</div>
+							</div>
 						</div>
 
 						<!-- Payment Status - Two Equal Halves -->
@@ -1909,6 +1931,12 @@
 								<span>{{ __("Pay") }} {{ formatCurrency(remainingAmount) }}</span>
 							</button>
 
+							<p
+								v-if="orderBlockReason"
+								class="w-full text-xs font-medium text-red-600 text-start"
+							>
+								{{ orderBlockReason }}
+							</p>
 							<!-- Complete Payment Button -->
 							<button
 								v-if="
@@ -2116,6 +2144,14 @@
 						</div>
 					</div>
 
+					<!-- Why a Sales Order cannot be saved yet: said, not just disabled -->
+					<p
+						v-if="orderBlockReason"
+						data-test="order-block-reason"
+						class="hidden lg:block mt-3 text-xs font-medium text-red-600 text-start"
+					>
+						{{ orderBlockReason }}
+					</p>
 					<!-- Action Buttons - Below Keypad (Desktop only) -->
 					<div
 						:class="[
@@ -2291,6 +2327,8 @@ import { getPaymentIcon } from "@/utils/payment";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
+import DpSplitInput from "@/components/sale/DpSplitInput.vue";
+import { dpSplitProblems } from "@/utils/dpSplit";
 import { Dialog, createResource, call } from "frappe-ui";
 import { computed, ref, watch, nextTick } from "vue";
 import { useToast } from "@/composables/useToast";
@@ -3031,6 +3069,47 @@ const changeAmount = computed(() => {
 });
 
 // ===========================================
+// Sales Order down payment (nextend POS Terpadu PT/CV, plan 2026-11-29)
+// ===========================================
+// The cashier's split of the down payment over the PT and CV orders
+const dpSplit = ref({});
+// What the customer pays now, change excluded
+const dpTotal = computed(() => roundCurrency(totalPaid.value - changeAmount.value));
+// The orders the cart becomes, each with what it bills: the preview's amounts
+// scaled to the grand total (basket discount), as transferByCompany does
+const dpGroups = computed(() => {
+	if (!isSalesOrder.value) return [];
+	const { groups, company } = cartStore.saleSplit;
+	const list = groups.length
+		? groups
+		: [{ company: company || props.company, abbr: "", amount: roundCurrency(props.grandTotal) }];
+	const net = list.reduce((sum, group) => sum + group.amount, 0);
+	const scale = net > 0 && props.grandTotal > 0 ? props.grandTotal / net : 1;
+	let left = roundCurrency(props.grandTotal);
+	return list.map((group, index) => {
+		const sisa = index === list.length - 1 ? left : roundCurrency(group.amount * scale);
+		left = roundCurrency(left - sisa);
+		return { company: group.company, abbr: group.abbr, is_pkp: group.is_pkp, sisa };
+	});
+});
+const isDpSplit = computed(() => dpGroups.value.length > 1 && dpTotal.value > 0);
+// Why the Sales Order cannot be saved yet, worded so the cashier can tell the customer
+const orderBlockReason = computed(() => {
+	if (!isSalesOrder.value) return null;
+	const modes = new Set(
+		paymentEntries.value.filter((e) => (e.amount || 0) > 0).map((e) => e.mode_of_payment)
+	);
+	if (modes.size > 1) {
+		return __(
+			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus salah satu; sisanya bisa ditambahkan lewat Tambah DP."
+		);
+	}
+	if (!isDpSplit.value) return null;
+	const problems = dpSplitProblems(dpTotal.value, dpSplit.value, dpGroups.value, formatCurrency);
+	return problems.total || Object.values(problems.rows)[0] || null;
+});
+
+// ===========================================
 // Write-Off Logic
 // When enabled, allows small remaining amounts to be written off
 // ===========================================
@@ -3265,11 +3344,18 @@ const transferRekening = computed(() => {
 		}
 	}
 	const { groups, company } = cartStore.saleSplit;
-	const rows = transferByCompany(
-		groups.length ? groups : [{ company, amount: 0 }],
-		modeAmounts,
-		props.grandTotal
-	);
+	// A Sales Order is paid with one mode; each company gets the cashier's split
+	const rows = isDpSplit.value
+		? Object.keys(modeAmounts).flatMap((mode) =>
+				dpGroups.value
+					.filter((group) => (dpSplit.value[group.company] || 0) > 0)
+					.map((group) => ({ company: group.company, mode, amount: dpSplit.value[group.company] }))
+			)
+		: transferByCompany(
+				groups.length ? groups : [{ company, amount: 0 }],
+				modeAmounts,
+				props.grandTotal
+			);
 	// Several transfers (companies or banks): show what goes where.
 	const seen = new Map();
 	for (const row of rows) {
@@ -3496,7 +3582,7 @@ const canComplete = computed(() => {
 	// This does not depend on the POS Settings "Allow Partial Payment", which
 	// is about leaving invoices unpaid.
 	if (isSalesOrder.value) {
-		return true;
+		return !orderBlockReason.value;
 	}
 
 	// "Pay on Receivable Account": the chosen account holds the unpaid balance
@@ -3747,6 +3833,21 @@ function switchToNextPaymentMethod(partialAmount) {
 // Consolidate payment entries: if a row with the same mode already exists,
 // add to it instead of creating a duplicate row.
 function _upsertPaymentEntry(method, amt) {
+	// One Sales Order payment, one mode of payment (plan 2026-11-29 D6)
+	const other = isSalesOrder.value
+		? paymentEntries.value.find(
+				(e) => e.mode_of_payment !== method.mode_of_payment && (e.amount || 0) > 0
+			)
+		: null;
+	if (other) {
+		showWarning(
+			__(
+				"Satu pembayaran Sales Order hanya satu metode bayar. Hapus pembayaran {0} dulu; sisanya bisa ditambahkan lewat Tambah DP.",
+				[other.mode_of_payment]
+			)
+		);
+		return;
+	}
 	if (isReceivablePaymentMethod(method) && !hasCustomerForPayment.value) {
 		showWarning(
 			__("Please select a customer before paying with {0}", [method.mode_of_payment]),
@@ -4094,6 +4195,8 @@ function completePayment() {
 		delivery: deliveryPayload(),
 		transfer: transferPayload(),
 		faktur: fakturPayload(),
+		// {company: amount} - nextend validates it again (penjualan_grup.pesanan)
+		dp_split: isDpSplit.value ? { ...dpSplit.value } : null,
 	};
 
 	log.debug("[PaymentDialog] Emitting payment-completed:", paymentData);

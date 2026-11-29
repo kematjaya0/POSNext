@@ -2443,6 +2443,11 @@ const props = defineProps({
 		type: String,
 		default: "",
 	},
+	/** One mode of payment per payment, as for a Sales Order (a Sales Order delivery). */
+	singleModeOfPayment: {
+		type: Boolean,
+		default: false,
+	},
 	isSubmitting: {
 		type: Boolean,
 		default: false,
@@ -3093,9 +3098,11 @@ const dpGroups = computed(() => {
 	});
 });
 const isDpSplit = computed(() => dpGroups.value.length > 1 && dpTotal.value > 0);
+// One mode of payment per payment: a Sales Order and its deliveries (plan 2026-11-29 D6)
+const oneModeOnly = computed(() => isSalesOrder.value || props.singleModeOfPayment);
 // Why the Sales Order cannot be saved yet, worded so the cashier can tell the customer
 const orderBlockReason = computed(() => {
-	if (!isSalesOrder.value) return null;
+	if (!oneModeOnly.value) return null;
 	const modes = new Set(
 		paymentEntries.value.filter((e) => (e.amount || 0) > 0).map((e) => e.mode_of_payment)
 	);
@@ -3104,7 +3111,7 @@ const orderBlockReason = computed(() => {
 			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus salah satu; sisanya bisa ditambahkan lewat Tambah DP."
 		);
 	}
-	if (!isDpSplit.value) return null;
+	if (!isSalesOrder.value || !isDpSplit.value) return null;
 	const problems = dpSplitProblems(dpTotal.value, dpSplit.value, dpGroups.value, formatCurrency);
 	return problems.total || Object.values(problems.rows)[0] || null;
 });
@@ -3567,6 +3574,11 @@ const canComplete = computed(() => {
 		return false;
 	}
 
+	// One mode of payment, or a down payment split that does not add up
+	if (orderBlockReason.value) {
+		return false;
+	}
+
 	// Bayar di Tempat: nothing or a down payment now, the rest at the door
 	if (isCodUnpaid.value) {
 		return true;
@@ -3834,7 +3846,7 @@ function switchToNextPaymentMethod(partialAmount) {
 // add to it instead of creating a duplicate row.
 function _upsertPaymentEntry(method, amt) {
 	// One Sales Order payment, one mode of payment (plan 2026-11-29 D6)
-	const other = isSalesOrder.value
+	const other = oneModeOnly.value
 		? paymentEntries.value.find(
 				(e) => e.mode_of_payment !== method.mode_of_payment && (e.amount || 0) > 0
 			)

@@ -5,7 +5,7 @@
 				<p class="text-xs text-gray-600">
 					{{
 						__(
-							"Pilih Sales Order dari daftar, atau ketik/pindai kode grupnya. Sisa Sales Order PT dan CV ditagih sekaligus; uang muka sudah dikurangi otomatis."
+							"Pilih Sales Order dari daftar, atau ketik/pindai kode grupnya. Isi qty yang dikirim sekarang; sisanya bisa dikirim lain kali. Uang muka dikurangi otomatis."
 						)
 					}}
 				</p>
@@ -20,6 +20,12 @@
 					</div>
 					<div v-if="Number(hasil.change_amount) > 0" class="text-sm text-green-800">
 						{{ __("Kembalian {0}", [formatCurrency(hasil.change_amount)]) }}
+					</div>
+					<div v-if="hasil.terakhir" class="text-sm text-green-800">
+						{{ __("Semua barang pesanan sudah dikirim.") }}
+					</div>
+					<div v-for="row in hasil.dilunasi || []" :key="row.name" class="text-xs text-green-800">
+						{{ __("Nota {0} dilunasi {1}", [row.name, formatCurrency(row.amount)]) }}
 					</div>
 					<div class="flex flex-wrap gap-2">
 						<Button
@@ -141,8 +147,17 @@
 								<b class="text-gray-900">{{ customer }}</b></span
 							>
 							<span
-								>{{ __("Total sisa") }}:
+								>{{ __("Sisa tagihan pesanan") }}:
 								<b class="text-gray-900">{{ formatCurrency(totalSisa) }}</b></span
+							>
+							<span
+								class="font-semibold"
+								:class="grup.is_cicilan ? 'text-indigo-700' : 'text-gray-700'"
+								>{{
+									grup.is_cicilan
+										? __("Customer boleh cicil")
+										: __("Customer ini tidak diperbolehkan cicil")
+								}}</span
 							>
 							<span
 								>{{ __("Sudah uang muka") }}:
@@ -175,8 +190,9 @@
 								<thead class="text-gray-500 border-b border-gray-200">
 									<tr>
 										<th class="text-start py-1">{{ __("Barang") }}</th>
-										<th class="text-end py-1">{{ __("Qty") }}</th>
+										<th class="text-end py-1">{{ __("Sisa") }}</th>
 										<th class="text-end py-1">{{ __("Harga") }}</th>
+										<th class="text-end py-1">{{ __("Kirim") }}</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -192,6 +208,24 @@
 										<td class="text-end py-1">
 											{{ formatCurrency(item.rate) }}
 										</td>
+										<td class="text-end py-1">
+											<input
+												:data-test="`kirim-${item.so_detail}`"
+												type="number"
+												min="0"
+												:max="item.sisa_qty"
+												step="any"
+												inputmode="decimal"
+												class="h-8 w-20 text-sm text-end border rounded px-2"
+												:class="qtyError(item) ? 'border-red-400' : 'border-gray-300'"
+												:value="kirimQty[item.so_detail]"
+												:disabled="saving"
+												@input="setQty(item, $event.target.value)"
+											/>
+											<div v-if="qtyError(item)" class="text-[11px] text-red-600">
+												{{ qtyError(item) }}
+											</div>
+										</td>
 									</tr>
 								</tbody>
 							</table>
@@ -205,14 +239,94 @@
 							</p>
 						</section>
 
+						<!-- Diambil di toko atau dikirim sopir -->
+						<section class="rounded-lg border border-gray-200 p-3 flex flex-col gap-2">
+							<div class="flex gap-2">
+								<Button :variant="dikirim ? 'subtle' : 'solid'" @click="dikirim = false">
+									{{ __("Diambil") }}
+								</Button>
+								<Button :variant="dikirim ? 'solid' : 'subtle'" @click="dikirim = true">
+									{{ __("Dikirim") }}
+								</Button>
+							</div>
+							<template v-if="dikirim">
+								<textarea
+									v-model="alamat"
+									data-test="kirim-alamat"
+									rows="2"
+									class="w-full text-sm border border-gray-300 rounded px-2 py-1.5"
+									:placeholder="__('Alamat kirim')"
+								/>
+								<p v-if="!alamat.trim()" class="text-xs text-red-600">
+									{{ __("Isi alamat kirim.") }}
+								</p>
+								<input
+									v-model="catatan"
+									type="text"
+									class="h-9 w-full text-sm border border-gray-300 rounded px-2"
+									:placeholder="__('Catatan untuk sopir (opsional)')"
+								/>
+								<label class="flex items-center gap-2 text-sm">
+									<input v-model="bayarDiTempat" data-test="kirim-cod" type="checkbox" />
+									{{ __("Bayar di Tempat (sopir menagih)") }}
+								</label>
+							</template>
+						</section>
+
+						<!-- Tagihan pengiriman ini, dari server (PPN dan uang muka sudah dihitung) -->
+						<section
+							v-if="pratinjau"
+							class="rounded-lg border border-indigo-200 bg-indigo-50 p-3 flex flex-col gap-1 text-xs"
+						>
+							<div
+								v-if="pratinjau.terakhir"
+								data-test="kirim-terakhir"
+								class="self-start rounded-full bg-indigo-700 px-2 py-0.5 text-[11px] font-bold text-white"
+							>
+								{{ __("Pengiriman terakhir - wajib lunas") }}
+							</div>
+							<div class="flex justify-between">
+								<span>{{ __("Tagihan pengiriman ini") }}</span>
+								<b>{{ formatCurrency(pratinjau.tagihan_baru) }}</b>
+							</div>
+							<div v-if="Number(pratinjau.tagihan_nota_lama) > 0" class="flex justify-between">
+								<span>{{ __("Sisa nota pengiriman sebelumnya") }}</span>
+								<b>{{ formatCurrency(pratinjau.tagihan_nota_lama) }}</b>
+							</div>
+							<div class="flex justify-between text-sm">
+								<span>{{ __("Total ditagih") }}</span>
+								<b>{{ formatCurrency(pratinjau.total_tagihan) }}</b>
+							</div>
+							<div class="flex justify-between">
+								<span>{{ __("Minimal bayar") }}</span>
+								<b>{{ formatCurrency(pratinjau.minimal_bayar) }}</b>
+							</div>
+							<p data-test="kirim-alasan" class="text-indigo-900">{{ pratinjau.alasan }}</p>
+						</section>
+						<p v-if="blockReason" data-test="kirim-blok" class="text-xs font-medium text-red-600">
+							{{ blockReason }}
+						</p>
+
 						<div class="flex flex-wrap gap-2">
+							<Button
+								v-if="bolehTanpaBayar"
+								variant="subtle"
+								size="lg"
+								:loading="saving"
+								:disabled="Boolean(blockReason)"
+								@click="kirimTanpaBayar"
+							>
+								{{ __("Kirim tanpa bayar") }}
+							</Button>
+							<!-- Always through the checkout popup, even when the down payment covers it (2026-11-28) -->
 							<Button
 								variant="solid"
 								size="lg"
 								:loading="saving"
+								:disabled="Boolean(blockReason)"
 								@click="showPayment = true"
 							>
-								{{ totalSisa > 0 ? __("Bayar") : __("Checkout") }}
+								{{ pratinjau && totalTagihan <= 0 ? __("Checkout") : __("Bayar") }}
 							</Button>
 						</div>
 					</template>
@@ -224,8 +338,8 @@
 	<!-- Dialog bayar POS yang sama dipakai untuk melunasi sisa pesanan grup. -->
 	<PaymentDialog
 		v-model="showPayment"
-		:grand-total="totalSisa"
-		:subtotal="totalSisa"
+		:grand-total="totalTagihan"
+		:subtotal="totalTagihan"
 		:pos-profile="posProfile"
 		:currency="currency"
 		:customer="customer"
@@ -234,9 +348,10 @@
 		:target-doctype="'Sales Invoice'"
 		allow-doctype-switch
 		locked-doctype="Sales Invoice"
-		:prepaid-amount="totalUangMuka"
-		:order-total="totalUangMuka + totalSisa"
-		:allow-partial-payment="false"
+		:prepaid-amount="uangMukaKirim"
+		:order-total="uangMukaKirim + totalTagihan"
+		:allow-partial-payment="Number(pratinjau?.minimal_bayar || 0) < totalTagihan"
+		single-mode-of-payment
 		:allow-credit-sale="false"
 		:allow-delivery="false"
 		:allow-customer-credit-payment="false"
@@ -274,6 +389,14 @@ const error = ref("");
 const loading = ref(false);
 const saving = ref(false);
 const showPayment = ref(false);
+// This delivery: qty per Sales Order row, picked up or delivered (nextend pengiriman)
+const kirimQty = ref({});
+const dikirim = ref(false);
+const alamat = ref("");
+const catatan = ref("");
+const bayarDiTempat = ref(false);
+const pratinjau = ref(null);
+const errorPratinjau = ref("");
 const daftar = ref([]);
 const loadingDaftar = ref(false);
 const errorDaftar = ref("");
@@ -292,9 +415,50 @@ const formatCurrency = (value) => formatCurrencyUtil(Number(value || 0), props.c
 const orders = computed(() => grup.value?.orders || []);
 const customer = computed(() => orders.value[0]?.customer || null);
 const firstCompany = computed(() => orders.value[0]?.company || "");
-const totalSisa = computed(() =>
-	orders.value.reduce((sum, order) => sum + Number(order.sisa || 0), 0)
+const totalSisa = computed(
+	() =>
+		grup.value?.sisa_tagihan ??
+		orders.value.reduce((sum, order) => sum + Number(order.sisa || 0), 0)
 );
+const allItems = computed(() => orders.value.flatMap((order) => order.items));
+const pilihan = computed(() =>
+	Object.fromEntries(
+		allItems.value
+			.filter((item) => Number(kirimQty.value[item.so_detail]) > 0)
+			.map((item) => [item.so_detail, Number(kirimQty.value[item.so_detail])])
+	)
+);
+const pengirimanPayload = computed(() =>
+	dikirim.value
+		? {
+				dikirim: 1,
+				bayar_di_tempat: bayarDiTempat.value ? 1 : 0,
+				alamat: alamat.value.trim(),
+				catatan: catatan.value.trim(),
+			}
+		: null
+);
+const totalTagihan = computed(() => Number(pratinjau.value?.total_tagihan || 0));
+const uangMukaKirim = computed(() =>
+	(pratinjau.value?.notas || []).reduce((sum, nota) => sum + Number(nota.uang_muka || 0), 0)
+);
+// Nothing to pay now although something is owed: customer cicil or Bayar di Tempat
+const bolehTanpaBayar = computed(
+	() =>
+		Boolean(pratinjau.value) &&
+		totalTagihan.value > 0 &&
+		Number(pratinjau.value.minimal_bayar || 0) <= 0
+);
+// Why this delivery cannot be saved yet, said next to the buttons (plan 2026-11-29 D17)
+const blockReason = computed(() => {
+	if (allItems.value.some((item) => qtyError(item)))
+		return __("Perbaiki qty kirim yang melebihi sisa.");
+	if (!Object.keys(pilihan.value).length) return __("Isi qty barang yang dikirim.");
+	if (dikirim.value && !alamat.value.trim()) return __("Isi alamat kirim.");
+	if (errorPratinjau.value) return errorPratinjau.value;
+	if (!pratinjau.value) return __("Menghitung tagihan...");
+	return "";
+});
 const totalUangMuka = computed(() =>
 	orders.value.reduce((sum, order) => sum + Number(order.uang_muka || 0), 0)
 );
@@ -356,7 +520,67 @@ function reset() {
 	loading.value = false;
 	saving.value = false;
 	showPayment.value = false;
+	resetKirim();
 }
+
+function resetKirim() {
+	kirimQty.value = Object.fromEntries(allItems.value.map((item) => [item.so_detail, item.sisa_qty]));
+	dikirim.value = false;
+	alamat.value = "";
+	catatan.value = "";
+	bayarDiTempat.value = false;
+	pratinjau.value = null;
+	errorPratinjau.value = "";
+}
+
+function qtyError(item) {
+	const qty = Number(kirimQty.value[item.so_detail] || 0);
+	if (qty < 0) return __("Tidak boleh minus");
+	if (qty > Number(item.sisa_qty)) return __("Melebihi sisa {0}", [item.sisa_qty]);
+	return "";
+}
+
+function setQty(item, value) {
+	kirimQty.value = { ...kirimQty.value, [item.so_detail]: value === "" ? 0 : Number(value) };
+}
+
+// Ask the server what this delivery bills whenever the qty or the delivery changes
+let pratinjauTimer = null;
+let pratinjauToken = 0;
+watch(
+	() =>
+		JSON.stringify([
+			grup.value?.kode_grup,
+			pilihan.value,
+			dikirim.value,
+			bayarDiTempat.value,
+		]),
+	() => {
+		clearTimeout(pratinjauTimer);
+		pratinjau.value = null;
+		errorPratinjau.value = "";
+		if (!grup.value || !Object.keys(pilihan.value).length) return;
+		if (allItems.value.some((item) => qtyError(item))) return;
+		const token = ++pratinjauToken;
+		pratinjauTimer = setTimeout(async () => {
+			try {
+				const result = await call(`${METHOD}.pratinjau_pengiriman`, {
+					kode_grup: grup.value.kode_grup,
+					qty: JSON.stringify(pilihan.value),
+					pengiriman: pengirimanPayload.value
+						? JSON.stringify(pengirimanPayload.value)
+						: null,
+					pos_profile: props.posProfile,
+				});
+				if (token === pratinjauToken) pratinjau.value = result;
+			} catch (err) {
+				if (token === pratinjauToken)
+					errorPratinjau.value =
+						err.message || __("Tagihan pengiriman tidak dapat dihitung.");
+			}
+		}, 300);
+	}
+);
 
 async function cari() {
 	const kodeGrup = kode.value.trim();
@@ -366,6 +590,7 @@ async function cari() {
 	grup.value = null;
 	try {
 		grup.value = await call(`${METHOD}.get_pesanan_grup`, { kode_grup: kodeGrup });
+		resetKirim();
 	} catch (err) {
 		error.value = err.message || __("Kode grup tidak ditemukan.");
 		showError(error.value);
@@ -377,12 +602,27 @@ async function cari() {
 async function bayar(paymentData) {
 	if (!grup.value || saving.value) return;
 	const payments = (paymentData?.payments || []).filter((row) => Number(row.amount) > 0);
-	// Fully paid by its down payment: the invoices only consume the advance.
-	if (!payments.length && totalSisa.value > 0) {
-		error.value = __("Pilih metode bayar dulu.");
+	const dibayar =
+		payments.reduce((sum, row) => sum + Number(row.amount || 0), 0) -
+		Number(paymentData?.change_amount || 0);
+	const minimal = Number(pratinjau.value?.minimal_bayar || 0);
+	if (dibayar + 0.005 < minimal) {
+		error.value = __("Minimal bayar {0}. {1}", [
+			formatCurrency(minimal),
+			pratinjau.value?.alasan || "",
+		]);
 		showError(error.value);
 		return;
 	}
+	await simpan(payments);
+}
+
+function kirimTanpaBayar() {
+	return simpan([]);
+}
+
+async function simpan(payments) {
+	if (!grup.value || saving.value) return;
 	saving.value = true;
 	error.value = "";
 	try {
@@ -390,11 +630,13 @@ async function bayar(paymentData) {
 			kode_grup: grup.value.kode_grup,
 			payments,
 			pos_profile: props.posProfile,
+			qty: JSON.stringify(pilihan.value),
+			pengiriman: pengirimanPayload.value ? JSON.stringify(pengirimanPayload.value) : null,
 		});
 		showPayment.value = false;
-		showSuccess(__("Nota pesanan grup tersimpan."));
+		showSuccess(__("Nota pengiriman tersimpan."));
 	} catch (err) {
-		error.value = err.message || __("Nota pesanan grup gagal dibuat.");
+		error.value = err.message || __("Nota pengiriman gagal dibuat.");
 		showError(error.value);
 	} finally {
 		saving.value = false;

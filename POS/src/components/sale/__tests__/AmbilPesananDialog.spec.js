@@ -31,9 +31,11 @@ vi.mock("@/components/sale/PaymentDialog.vue", () => ({
 			"lockedDoctype",
 			"prepaidAmount",
 			"orderTotal",
+			"allowPartialPayment",
+			"singleModeOfPayment",
 		],
 		emits: ["payment-completed", "update:modelValue"],
-		template: `<div v-if="modelValue" class="stub-payment" :data-locked="lockedDoctype" :data-prepaid="prepaidAmount" :data-order-total="orderTotal" :data-grand-total="grandTotal">
+		template: `<div v-if="modelValue" class="stub-payment" :data-locked="lockedDoctype" :data-prepaid="prepaidAmount" :data-order-total="orderTotal" :data-grand-total="grandTotal" :data-partial="allowPartialPayment" :data-single="singleModeOfPayment">
 			<button @click="$emit('payment-completed', { payments: grandTotal > 0 ? [{ mode_of_payment: 'Tunai', amount: 1500000 }] : [] })">
 				Selesaikan pembayaran
 			</button>
@@ -57,6 +59,7 @@ const GRUP = {
 			sisa: 500000,
 			items: [
 				{
+					so_detail: "SOD-PT",
 					item_code: "PAIL",
 					item_name: "Pail",
 					qty: 15,
@@ -76,6 +79,7 @@ const GRUP = {
 			sisa: 500000,
 			items: [
 				{
+					so_detail: "SOD-CV",
 					item_code: "PAIL",
 					item_name: "Pail",
 					qty: 5,
@@ -113,12 +117,32 @@ const NOTA = {
 	],
 };
 
+// Server preview of a delivery (nextend pratinjau_pengiriman)
+const pratinjau = (over = {}) => ({
+	kode_grup: "SOG5",
+	notas: [
+		{ order: "TXSO5-00001", company: "MAJU JAYA PT", grand_total: 1500000, uang_muka: 1000000, tagihan: 500000 },
+		{ order: "PJR5-00001", company: "BUANA INDAH SENTOSA, CV", grand_total: 500000, uang_muka: 0, tagihan: 500000 },
+	],
+	tagihan_baru: 1000000,
+	tagihan_nota_lama: 0,
+	total_tagihan: 1000000,
+	terakhir: true,
+	is_cicilan: false,
+	minimal_bayar: 1000000,
+	alasan: "Pengiriman terakhir wajib lunas: Rp 1.000.000.",
+	...over,
+});
+let preview = pratinjau();
+
 beforeEach(() => {
 	call.mockReset();
 	showError.mockReset();
 	showSuccess.mockReset();
+	preview = pratinjau();
 	call.mockImplementation(async (method) => {
 		if (method.endsWith("get_pesanan_grup")) return GRUP;
+		if (method.endsWith("pratinjau_pengiriman")) return preview;
 		if (method.endsWith("buat_nota_dari_grup")) return NOTA;
 	});
 });
@@ -139,6 +163,9 @@ async function cari(wrapper, kode = "SOG5") {
 		.findAll("button")
 		.find((b) => b.text() === "Cari")
 		.trigger("click");
+	await flushPromises();
+	// The delivery preview is asked 300 ms after the qty settle
+	await new Promise((r) => setTimeout(r, 350));
 	await flushPromises();
 }
 
@@ -200,8 +227,18 @@ describe("AmbilPesananDialog", () => {
 			...GRUP,
 			orders: GRUP.orders.map((order) => ({ ...order, uang_muka: order.total, sisa: 0 })),
 		};
+		preview = pratinjau({
+			notas: [
+				{ order: "TXSO5-00001", company: "MAJU JAYA PT", grand_total: 1500000, uang_muka: 1500000, tagihan: 0 },
+				{ order: "PJR5-00001", company: "BUANA INDAH SENTOSA, CV", grand_total: 500000, uang_muka: 500000, tagihan: 0 },
+			],
+			tagihan_baru: 0,
+			total_tagihan: 0,
+			minimal_bayar: 0,
+		});
 		call.mockImplementation(async (method) => {
 			if (method.endsWith("get_pesanan_grup")) return lunas;
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
 			if (method.endsWith("buat_nota_dari_grup")) return NOTA;
 		});
 		const wrapper = await open();
@@ -231,6 +268,8 @@ describe("AmbilPesananDialog", () => {
 			kode_grup: "SOG5",
 			payments: [],
 			pos_profile: "Kasir",
+			qty: JSON.stringify({ "SOD-PT": 15, "SOD-CV": 5 }),
+			pengiriman: null,
 		});
 		expect(wrapper.text()).toContain("TXPJR5-00001");
 	});
@@ -303,6 +342,8 @@ describe("AmbilPesananDialog", () => {
 			kode_grup: "SOG5",
 			payments: [{ mode_of_payment: "Tunai", amount: 1500000 }],
 			pos_profile: "Kasir",
+			qty: JSON.stringify({ "SOD-PT": 15, "SOD-CV": 5 }),
+			pengiriman: null,
 		});
 		expect(wrapper.text()).toContain("TXPJR5-00001");
 		expect(wrapper.text()).toContain("Cetak PJR5-00001");
@@ -312,6 +353,7 @@ describe("AmbilPesananDialog", () => {
 	it("menampilkan kembalian dari server", async () => {
 		call.mockImplementation(async (method) => {
 			if (method.endsWith("get_pesanan_grup")) return GRUP;
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
 			if (method.endsWith("buat_nota_dari_grup")) return { ...NOTA, change_amount: 50000 };
 		});
 		const wrapper = await open();
@@ -328,5 +370,105 @@ describe("AmbilPesananDialog", () => {
 		await flushPromises();
 
 		expect(wrapper.text()).toContain("Kembalian");
+	});
+
+	// --- Pengiriman bertahap (plan 2026-11-29 Fase 4) ----------------------------
+
+	const qtyInput = (wrapper, soDetail) => wrapper.find(`[data-test="kirim-${soDetail}"]`);
+	const tombol = (wrapper, text) => wrapper.findAll("button").find((b) => b.text() === text);
+
+	it("mengirim sebagian qty dan meminta pratinjau tagihannya", async () => {
+		const wrapper = await open();
+		await cari(wrapper);
+		await qtyInput(wrapper, "SOD-PT").setValue("8");
+		await qtyInput(wrapper, "SOD-CV").setValue("0");
+		await flushPromises();
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+		expect(call).toHaveBeenLastCalledWith("nextend.penjualan_grup.api.pratinjau_pengiriman", {
+			kode_grup: "SOG5",
+			qty: JSON.stringify({ "SOD-PT": 8 }),
+			pengiriman: null,
+			pos_profile: "Kasir",
+		});
+	});
+
+	it("menolak qty melebihi sisa dengan alasan tertulis", async () => {
+		const wrapper = await open();
+		await cari(wrapper);
+		await qtyInput(wrapper, "SOD-PT").setValue("16");
+		await flushPromises();
+		expect(wrapper.text()).toContain("Melebihi sisa 15");
+		expect(tombol(wrapper, "Bayar").attributes("disabled")).toBeDefined();
+	});
+
+	it("menampilkan alasan wajib lunas dan badge pengiriman terakhir", async () => {
+		const wrapper = await open();
+		await cari(wrapper);
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+		expect(wrapper.find('[data-test="kirim-terakhir"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test="kirim-alasan"]').text()).toContain("wajib lunas");
+		expect(tombol(wrapper, "Kirim tanpa bayar")).toBeUndefined();
+		await tombol(wrapper, "Bayar").trigger("click");
+		await flushPromises();
+		const stub = wrapper.find(".stub-payment");
+		expect(stub.attributes("data-grand-total")).toBe("1000000");
+		expect(stub.attributes("data-partial")).toBe("false");
+		expect(stub.attributes("data-single")).not.toBe("false");
+	});
+
+	it("customer cicil boleh kirim tanpa bayar", async () => {
+		preview = pratinjau({
+			terakhir: false,
+			is_cicilan: true,
+			minimal_bayar: 0,
+			alasan: "Customer boleh cicil: pengiriman ini boleh dibayar sebagian atau tidak dibayar.",
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+		await tombol(wrapper, "Kirim tanpa bayar").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith(
+			"nextend.penjualan_grup.api.buat_nota_dari_grup",
+			expect.objectContaining({ kode_grup: "SOG5", payments: [] })
+		);
+	});
+
+	it("dikirim wajib alamat dan mengirim data pengiriman", async () => {
+		preview = pratinjau({ minimal_bayar: 0, alasan: "Dikirim + Bayar di Tempat" });
+		const wrapper = await open();
+		await cari(wrapper);
+		await tombol(wrapper, "Dikirim").trigger("click");
+		await flushPromises();
+		expect(wrapper.text()).toContain("Isi alamat kirim");
+		await wrapper.find('[data-test="kirim-alamat"]').setValue("Jl. Mawar 1");
+		await wrapper.find('[data-test="kirim-cod"]').setValue(true);
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+		await tombol(wrapper, "Kirim tanpa bayar").trigger("click");
+		await flushPromises();
+		const payload = call.mock.calls.find(([m]) => m.endsWith("buat_nota_dari_grup"))[1];
+		expect(JSON.parse(payload.pengiriman)).toEqual({
+			dikirim: 1,
+			bayar_di_tempat: 1,
+			alamat: "Jl. Mawar 1",
+			catatan: "",
+		});
+	});
+
+	it("menolak bayar di bawah minimal sebelum memanggil server", async () => {
+		// Stub pays 1.500.000; this delivery asks at least 2.000.000
+		preview = pratinjau({ total_tagihan: 2000000, minimal_bayar: 2000000 });
+		const wrapper = await open();
+		await cari(wrapper);
+		await tombol(wrapper, "Bayar").trigger("click");
+		await flushPromises();
+		await tombol(wrapper, "Selesaikan pembayaran").trigger("click");
+		await flushPromises();
+		expect(call.mock.calls.some(([m]) => m.endsWith("buat_nota_dari_grup"))).toBe(false);
+		expect(showError).toHaveBeenCalledWith(expect.stringContaining("Minimal bayar"));
 	});
 });

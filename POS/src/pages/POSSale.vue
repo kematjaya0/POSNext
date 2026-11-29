@@ -1389,6 +1389,7 @@ import { offlineWorker } from "@/utils/offline/workerClient";
 import { cacheOfflineReceiptPayload } from "@/utils/offline/offlineReceiptCache";
 import { roundCurrency } from "@/utils/currency";
 import { splitSubmissionItems } from "@/utils/saleSplit";
+import { offlineOrderFields } from "@/utils/offlineOrder";
 import { cacheInvoiceHistory, getCachedInvoiceHistory } from "@/utils/offline/sync";
 import {
 	hydrateLocalOnlyInvoice,
@@ -3012,6 +3013,15 @@ async function handlePaymentCompleted(paymentData) {
 				invoiceData.custom_pos_order = cartStore.posOrder;
 				invoiceData.discount_amount = cartStore.additionalDiscount || 0;
 			}
+			Object.assign(
+				invoiceData,
+				offlineOrderFields({
+					targetDoctype: cartStore.targetDoctype,
+					deliveryDate: paymentData.delivery_date,
+					dpSplit: paymentData.dp_split,
+					expectedAllocation: cartStore.getExpectedAllocation(),
+				})
+			);
 
 			// Save to the offline queue first so we can use the worker's
 			// canonical pos_offline_<uuid> id as the cache key — keeping

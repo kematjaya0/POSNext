@@ -113,7 +113,15 @@
 										@keyup.enter="pilih(row)"
 									>
 										<td class="px-2 py-2">
-											<div class="font-mono font-semibold">{{ row.kode_grup }}</div>
+											<div class="font-mono font-semibold">
+												{{ row.kode_grup }}
+												<span
+													v-if="row.perlu_cek"
+													data-test="badge-perlu-cek"
+													class="ms-1 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800"
+													>{{ __("Perlu Dicek") }}</span
+												>
+											</div>
 											<div class="text-[11px] text-gray-500">
 												{{ row.orders.map((o) => o.name).join(" + ") }}
 											</div>
@@ -165,6 +173,24 @@
 									formatCurrency(totalUangMuka)
 								}}</b></span
 							>
+						</div>
+
+						<!-- SO from the offline queue that no longer matched on sync (nextend Perlu Dicek) -->
+						<div
+							v-if="grup.perlu_cek"
+							data-test="perlu-cek"
+							class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 flex flex-col gap-1"
+						>
+							<div class="font-semibold">{{ __("Perlu Dicek") }}</div>
+							<p class="whitespace-pre-line">{{ grup.catatan_cek }}</p>
+							<div v-if="grup.boleh_tandai_cek">
+								<Button variant="subtle" :loading="menandai" @click="tandaiDicek">
+									{{ __("Sudah dicek") }}
+								</Button>
+							</div>
+							<p v-else>
+								{{ __("Kepala Toko atau wakilnya yang memeriksa dan menandai pesanan ini sudah dicek.") }}
+							</p>
 						</div>
 
 						<section
@@ -410,6 +436,7 @@ const loading = ref(false);
 const saving = ref(false);
 const showPayment = ref(false);
 const showTambahDp = ref(false);
+const menandai = ref(false);
 // This delivery: qty per Sales Order row, picked up or delivered (nextend pengiriman)
 const kirimQty = ref({});
 const dikirim = ref(false);
@@ -640,6 +667,20 @@ async function bayar(paymentData) {
 		return;
 	}
 	await simpan(payments);
+}
+
+async function tandaiDicek() {
+	if (!grup.value || menandai.value) return;
+	menandai.value = true;
+	try {
+		await call(`${METHOD}.tandai_sudah_dicek`, { kode_grup: grup.value.kode_grup });
+		showSuccess(__("Pesanan {0} ditandai sudah dicek.", [grup.value.kode_grup]));
+		await cari();
+	} catch (err) {
+		showError(err.message || __("Pesanan gagal ditandai."));
+	} finally {
+		menandai.value = false;
+	}
 }
 
 function kirimTanpaBayar() {

@@ -503,4 +503,42 @@ describe("AmbilPesananDialog", () => {
 		expect(tombol(wrapper, "Tambah DP").attributes("disabled")).toBeDefined();
 		expect(wrapper.text()).toContain("Tidak ada sisa pesanan yang belum dikirim untuk diberi DP");
 	});
+
+	// --- SO offline: Perlu Dicek (plan 2026-11-29 Fase 6) ------------------------
+
+	const cek = (over = {}) => ({
+		...GRUP,
+		perlu_cek: true,
+		catatan_cek: "Pembagian gudang berubah karena stok berubah",
+		boleh_tandai_cek: true,
+		...over,
+	});
+
+	it("menandai pesanan offline yang perlu dicek beserta catatannya", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("daftar_pesanan_aktif"))
+				return [{ kode_grup: "SOG5", customer_name: "Budi", orders: [{ name: "SO5" }], total: 1, sisa: 1, perlu_cek: true }];
+			if (method.endsWith("get_pesanan_grup")) return cek();
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
+			if (method.endsWith("tandai_sudah_dicek")) return { kode_grup: "SOG5" };
+		});
+		const wrapper = await open();
+		expect(wrapper.find('[data-test="badge-perlu-cek"]').exists()).toBe(true);
+		await cari(wrapper);
+		expect(wrapper.find('[data-test="perlu-cek"]').text()).toContain("Pembagian gudang berubah");
+		await tombol(wrapper, "Sudah dicek").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.api.tandai_sudah_dicek", { kode_grup: "SOG5" });
+	});
+
+	it("kasir melihat perlu dicek tanpa tombol, dengan keterangan siapa yang memutuskan", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return cek({ boleh_tandai_cek: false });
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(tombol(wrapper, "Sudah dicek")).toBeUndefined();
+		expect(wrapper.find('[data-test="perlu-cek"]').text()).toContain("Kepala Toko");
+	});
 });

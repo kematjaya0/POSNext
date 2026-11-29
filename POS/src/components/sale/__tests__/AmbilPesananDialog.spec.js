@@ -21,6 +21,13 @@ vi.mock("frappe-ui", () => ({
 		emits: ["click"],
 	},
 }));
+vi.mock("@/components/sale/TambahDpDialog.vue", () => ({
+	default: {
+		props: ["modelValue", "grup"],
+		emits: ["update:modelValue", "saved"],
+		template: `<div v-if="modelValue" class="stub-dp">DP {{ grup?.kode_grup }}<button @click="$emit('saved')">DP tersimpan</button></div>`,
+	},
+}));
 vi.mock("@/components/sale/PaymentDialog.vue", () => ({
 	default: {
 		props: [
@@ -77,6 +84,7 @@ const GRUP = {
 			total: 500000,
 			uang_muka: 0,
 			sisa: 500000,
+			ruang_dp: 500000,
 			items: [
 				{
 					so_detail: "SOD-CV",
@@ -470,5 +478,29 @@ describe("AmbilPesananDialog", () => {
 		await flushPromises();
 		expect(call.mock.calls.some(([m]) => m.endsWith("buat_nota_dari_grup"))).toBe(false);
 		expect(showError).toHaveBeenCalledWith(expect.stringContaining("Minimal bayar"));
+	});
+
+	it("membuka Tambah DP dan memuat ulang pesanan setelah DP tersimpan", async () => {
+		const wrapper = await open();
+		await cari(wrapper);
+		const sebelum = call.mock.calls.filter(([m]) => m.endsWith("get_pesanan_grup")).length;
+		await tombol(wrapper, "Tambah DP").trigger("click");
+		await flushPromises();
+		expect(wrapper.find(".stub-dp").text()).toContain("DP SOG5");
+		await tombol(wrapper, "DP tersimpan").trigger("click");
+		await flushPromises();
+		expect(call.mock.calls.filter(([m]) => m.endsWith("get_pesanan_grup")).length).toBe(sebelum + 1);
+	});
+
+	it("Tambah DP nonaktif dengan alasan bila semua barang sudah ditagih", async () => {
+		const habis = { ...GRUP, orders: GRUP.orders.map((o) => ({ ...o, ruang_dp: 0 })) };
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return habis;
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(tombol(wrapper, "Tambah DP").attributes("disabled")).toBeDefined();
+		expect(wrapper.text()).toContain("Tidak ada sisa pesanan yang belum dikirim untuk diberi DP");
 	});
 });

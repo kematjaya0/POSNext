@@ -1075,8 +1075,14 @@
 								v-if="splitGroups.length"
 								class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 text-start"
 							>
-								<div class="font-semibold">
-									{{ __("This sale becomes {0} invoices", [splitGroups.length]) }}
+								<div class="font-semibold" data-test="split-title">
+									{{
+										isSalesOrder
+											? splitGroups.length > 1
+												? __("Pesanan ini dipecah menjadi {0} Sales Order", [splitGroups.length])
+												: __("Pesanan ini menjadi Sales Order {0}", [splitGroups[0].abbr])
+											: __("This sale becomes {0} invoices", [splitGroups.length])
+									}}
 								</div>
 								<div class="flex flex-wrap gap-x-3">
 									<span
@@ -1087,7 +1093,14 @@
 										{{ group.abbr }} ≈ {{ formatCurrency(group.amount) }}
 									</span>
 								</div>
-								<div class="mt-0.5">
+								<div v-if="isSalesOrder" class="mt-0.5">
+									{{
+										__(
+											"Stok yang kurang dipesan di company utama barang. Satu Sales Order per company, diikat satu kode grup."
+										)
+									}}
+								</div>
+								<div v-else class="mt-0.5">
 									{{
 										__(
 											"Must be paid in full - no credit, customer credit or loyalty points."

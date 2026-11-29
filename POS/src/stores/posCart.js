@@ -8,6 +8,7 @@ import { shouldValidateItemStock, checkStockAvailability } from "@/utils/stockVa
 import {
 	expectedAllocation,
 	needsAllocation,
+	needsOrderAllocation,
 	previewSaleSplit,
 	saleRowKey,
 } from "@/utils/saleSplit";
@@ -215,11 +216,18 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		{ immediate: true }
 	);
 
-	// The server's allocation of the cart (split_invoice.preview_allocation),
-	// asked again whenever the rows or their stock change. Until it answers,
-	// or while offline, saleSplit falls back to the local allocation.
+	// The server's allocation of the cart (split_invoice.preview_allocation, or
+	// preview_order_allocation for a Sales Order: a shortfall goes to the item's
+	// order company), asked again whenever the rows, their stock or the target
+	// doctype change. Until it answers, or while offline, saleSplit falls back
+	// to the local allocation.
+	const isOrder = computed(() => targetDoctype.value === "Sales Order");
 	const allocationRequest = computed(() => {
-		if (posOrder.value || !needsAllocation(invoiceItems.value, stockStore.scope)) return null;
+		if (posOrder.value) return null;
+		const needed = isOrder.value
+			? needsOrderAllocation(invoiceItems.value, stockStore.scope, stockStore.getOrderCompany)
+			: needsAllocation(invoiceItems.value, stockStore.scope);
+		if (!needed) return null;
 		const rows = invoiceItems.value.map((row) => ({
 			item_code: row.item_code,
 			qty: Number(row.quantity ?? row.qty) || 0,
@@ -233,7 +241,10 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		}));
 		if (!rows.length) return null;
 		const stock = rows.map((row) => stockStore.getStockByWarehouse(row.item_code));
-		return { rows, signature: JSON.stringify([posProfile.value, rows, stock]) };
+		const method = isOrder.value
+			? "pos_next.api.split_invoice.preview_order_allocation"
+			: "pos_next.api.split_invoice.preview_allocation";
+		return { rows, method, signature: JSON.stringify([posProfile.value, method, rows, stock]) };
 	});
 	const serverAllocation = ref({ signature: null, rows: null });
 	let allocationTimer = null;
@@ -245,7 +256,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			if (!request || offlineState.isOffline) return;
 			allocationTimer = setTimeout(async () => {
 				try {
-					const response = await call("pos_next.api.split_invoice.preview_allocation", {
+					const response = await call(request.method, {
 						pos_profile: posProfile.value,
 						items: JSON.stringify(request.rows),
 					});
@@ -262,6 +273,8 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	const saleSplit = computed(() =>
 		previewSaleSplit(invoiceItems.value, stockStore.scope, stockStore.getStockByWarehouse, {
 			storeStockFirst: settingsStore.storeStockFirst,
+			orderMode: isOrder.value,
+			orderCompanyOf: stockStore.getOrderCompany,
 			allocation:
 				serverAllocation.value.signature === allocationRequest.value?.signature
 					? serverAllocation.value.rows

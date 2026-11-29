@@ -67,11 +67,39 @@ function warehouseOrder(stockByWarehouse, scope, picked = null, pickedFirst = fa
 }
 
 /**
+ * Whether a Sales Order basket can split even though `needsAllocation` says
+ * no: an item whose order company (where a shortfall is booked) is not the
+ * session's company - mirrors nextend rencana_pesanan.
+ * @param {(itemCode: string) => string|null} [orderCompanyOf]
+ */
+export function needsOrderAllocation(rows, scope, orderCompanyOf) {
+	if (needsAllocation(rows, scope)) return true;
+	return Boolean(
+		orderCompanyOf &&
+			rows?.some((row) => {
+				const company = orderCompanyOf(row.item_code);
+				return company && company !== scope?.company;
+			})
+	);
+}
+
+/** First warehouse in `order` (then the branch) of `company`, or null. */
+function companyWarehouse(company, order, scope) {
+	const byWarehouse = scope.companyByWarehouse || {};
+	return (
+		order.find((wh) => byWarehouse[wh]?.company === company) ||
+		Object.keys(byWarehouse).find((wh) => byWarehouse[wh]?.company === company) ||
+		null
+	);
+}
+
+/**
  * Split `qty` (row UOM) over warehouses in order, drawing from `remaining`
- * (stock UOM, mutated). Shortfall stays on the first warehouse.
+ * (stock UOM, mutated). Shortfall goes to `shortfallTo` - the first warehouse
+ * by default (a sale), the order company's warehouse for a Sales Order.
  * @returns {Array<{warehouse: string, qty: number}>}
  */
-export function allocateQty(qty, factor, warehouses, remaining) {
+export function allocateQty(qty, factor, warehouses, remaining, shortfallTo = warehouses[0]) {
 	const chunks = [];
 	let left = qty;
 	for (const warehouse of warehouses) {
@@ -82,11 +110,12 @@ export function allocateQty(qty, factor, warehouses, remaining) {
 		remaining[warehouse] = (Number(remaining[warehouse]) || 0) - take * factor;
 		left -= take;
 	}
-	if (left > 0 && warehouses.length) {
-		const first = chunks.find((chunk) => chunk.warehouse === warehouses[0]);
+	if (left > 0 && shortfallTo) {
+		const first = chunks.find((chunk) => chunk.warehouse === shortfallTo);
 		if (first) first.qty += left;
-		else chunks.unshift({ warehouse: warehouses[0], qty: left });
-		remaining[warehouses[0]] = (Number(remaining[warehouses[0]]) || 0) - left * factor;
+		else if (shortfallTo === warehouses[0]) chunks.unshift({ warehouse: shortfallTo, qty: left });
+		else chunks.push({ warehouse: shortfallTo, qty: left });
+		remaining[shortfallTo] = (Number(remaining[shortfallTo]) || 0) - left * factor;
 	}
 	return chunks;
 }
@@ -139,8 +168,10 @@ export function previewWarehousePick(
  * @param {Array<Object>} rows - posCart invoiceItems
  * @param {SaleScope} scope
  * @param {(itemCode: string) => Object<string, number>} stockOf - stock UOM per branch warehouse
- * @param {{storeStockFirst?: boolean, allocation?: Array<Array<{warehouse: string, qty: number}>>}} [options]
- *   POS Settings.store_stock_first, and the server's allocation per row of `rows`
+ * @param {{storeStockFirst?: boolean, allocation?: Array<Array<{warehouse: string, qty: number}>>,
+ *   orderMode?: boolean, orderCompanyOf?: (itemCode: string) => string|null}} [options]
+ *   POS Settings.store_stock_first, the server's allocation per row of `rows`, and for a
+ *   Sales Order the company each item's shortfall is booked on (nextend rencana_pesanan)
  * @returns {{
  *   rows: Map<string, Array<{warehouse: string, qty: number, company: string, abbr: string}>>,
  *   groups: Array<{company: string, abbr: string, amount: number}>,
@@ -153,7 +184,7 @@ export function previewSaleSplit(
 	rows,
 	scope,
 	stockOf,
-	{ storeStockFirst = false, allocation = null } = {}
+	{ storeStockFirst = false, allocation = null, orderMode = false, orderCompanyOf = null } = {}
 ) {
 	const companyByWarehouse = scope?.companyByWarehouse || {};
 	const result = {
@@ -162,7 +193,10 @@ export function previewSaleSplit(
 		company: scope?.company || null,
 		native: scope?.native || null,
 	};
-	if (!needsAllocation(rows, scope)) return result;
+	const needed = orderMode
+		? needsOrderAllocation(rows, scope, orderCompanyOf)
+		: needsAllocation(rows, scope);
+	if (!needed) return result;
 
 	const remaining = {};
 	const groups = new Map();
@@ -180,12 +214,17 @@ export function previewSaleSplit(
 			// Outside the branch: its own stock is checked on submit, as on the server
 			if (picked && !(picked in remaining[row.item_code]))
 				remaining[row.item_code][picked] = Number.POSITIVE_INFINITY;
-			chunks = allocateQty(
-				qty,
-				factor,
-				warehouseOrder(remaining[row.item_code], scope, picked, !storeStockFirst),
-				remaining[row.item_code]
-			);
+			const order = warehouseOrder(remaining[row.item_code], scope, picked, !storeStockFirst);
+			if (orderMode) {
+				// A Sales Order books what the branch lacks on the item's order company
+				const company = orderCompanyOf?.(row.item_code) || scope.company;
+				const target = companyWarehouse(company, order, scope);
+				chunks = allocateQty(qty, factor, order, remaining[row.item_code], target);
+				const booked = chunks.reduce((sum, chunk) => sum + chunk.qty, 0);
+				if (!target && qty - booked > 1e-9) chunks.push({ warehouse: null, qty: qty - booked, company });
+			} else {
+				chunks = allocateQty(qty, factor, order, remaining[row.item_code]);
+			}
 		} else {
 			// An SPG order row keeps the split the order locked (loadPosOrder)
 			chunks = row.pos_order_chunks || [{ warehouse: row.warehouse, qty }];
@@ -223,6 +262,10 @@ export function previewSaleSplit(
  */
 export function expectedAllocation(rows, split) {
 	if (!split.rows.size) return null;
+	// An order shortfall on a company outside the branch has no warehouse until
+	// the server picks one: nothing the server could compare it with.
+	if ([...split.rows.values()].some((chunks) => chunks.some((chunk) => !chunk.warehouse)))
+		return null;
 	return rows.flatMap((row) => {
 		const factor = Number(row.conversion_factor) || 1;
 		return (split.rows.get(saleRowKey(row)) || [])

@@ -207,6 +207,17 @@ def preview_allocation(pos_profile, items):
 	return result
 
 
+@frappe.whitelist()
+def preview_order_allocation(pos_profile, items):
+	"""``preview_allocation`` for a Sales Order: the app that plans the orders
+	(hook ``pos_next_order_preview``) decides where a shortfall goes. Without
+	the hook an order ships like a sale."""
+	hooks = frappe.get_hooks("pos_next_order_preview")
+	if hooks:
+		return frappe.get_attr(hooks[-1])(pos_profile, items)
+	return preview_allocation(pos_profile, items)
+
+
 def check_allocation(items, expected):
 	"""Throw unless `items` ship from the warehouses the cart showed.
 

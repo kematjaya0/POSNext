@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	allocateQty,
 	expectedAllocation,
+	needsOrderAllocation,
 	previewSaleSplit,
 	previewWarehousePick,
 	saleRowKey,
@@ -43,6 +44,18 @@ describe("allocateQty", () => {
 			{ warehouse: "W2", qty: 2 },
 		]);
 		expect(remaining).toEqual({ W1: 0, W2: 8 });
+	});
+
+	it("books a shortfall on the warehouse it is given", () => {
+		expect(allocateQty(5, 1, ["W1", "W2"], { W1: 1, W2: 1 }, "W2")).toEqual([
+			{ warehouse: "W1", qty: 1 },
+			{ warehouse: "W2", qty: 4 },
+		]);
+		expect(allocateQty(5, 1, ["W1", "W2"], { W1: 1, W2: 1 }, "W3")).toEqual([
+			{ warehouse: "W1", qty: 1 },
+			{ warehouse: "W2", qty: 1 },
+			{ warehouse: "W3", qty: 3 },
+		]);
 	});
 
 	it("leaves a shortfall on the first warehouse", () => {
@@ -131,6 +144,81 @@ describe("previewSaleSplit", () => {
 			companyByWarehouse: { "UTAMA - MJP": scope.companyByWarehouse["UTAMA - MJP"] },
 		};
 		expect(previewSaleSplit([row()], single, stockOf).groups).toEqual([]);
+	});
+});
+
+describe("previewSaleSplit for a Sales Order (orderMode)", () => {
+	// B: MJP 0, BISC 5. A shortfall goes to the item's order company, not the session warehouse.
+	const orderOf = (companies) => (code) => companies[code] || null;
+
+	it("books a shortfall on the order company", () => {
+		const cart = [row({ item_code: "B", quantity: 8, amount: 800 })];
+		const split = previewSaleSplit(cart, scope, stockOf, {
+			orderMode: true,
+			orderCompanyOf: orderOf({ B: "BISC CV" }),
+		});
+		expect(split.rows.get(saleRowKey(cart[0])).map((c) => [c.abbr, c.qty])).toEqual([["BISC", 8]]);
+		expect(split.groups.map((g) => [g.abbr, g.amount])).toEqual([["BISC", 800]]);
+	});
+
+	it("splits an order whose shortfall belongs to another company", () => {
+		const cart = [row({ quantity: 40, amount: 4000 })];
+		const split = previewSaleSplit(cart, scope, stockOf, {
+			orderMode: true,
+			orderCompanyOf: orderOf({ A: "BISC CV" }),
+		});
+		expect(split.rows.get(saleRowKey(cart[0])).map((c) => [c.abbr, c.qty])).toEqual([
+			["MJP", 20],
+			["BISC", 20],
+		]);
+	});
+
+	it("falls back to the session company without an order company", () => {
+		const cart = [row({ item_code: "B", quantity: 8, amount: 800 })];
+		const split = previewSaleSplit(cart, scope, stockOf, { orderMode: true });
+		expect(split.rows.get(saleRowKey(cart[0])).map((c) => [c.abbr, c.qty])).toEqual([
+			["MJP", 3],
+			["BISC", 5],
+		]);
+	});
+
+	it("a sale keeps the shortfall on the session warehouse", () => {
+		const cart = [row({ item_code: "B", quantity: 8, amount: 800 })];
+		const split = previewSaleSplit(cart, scope, stockOf, {
+			orderCompanyOf: orderOf({ B: "BISC CV" }),
+		});
+		expect(split.rows.get(saleRowKey(cart[0])).map((c) => [c.abbr, c.qty])).toEqual([
+			["MJP", 3],
+			["BISC", 5],
+		]);
+	});
+
+	it("previews an order of a one-warehouse branch whose item belongs to another company", () => {
+		const single = {
+			native: "UTAMA - MJP",
+			company: "MJP PT",
+			companyByWarehouse: { "UTAMA - MJP": { company: "MJP PT", abbr: "MJP" } },
+		};
+		const cart = [row({ item_code: "B", quantity: 2, amount: 200 })];
+		const options = { orderMode: true, orderCompanyOf: orderOf({ B: "BISC CV" }) };
+		expect(needsOrderAllocation(cart, single, options.orderCompanyOf)).toBe(true);
+		expect(needsOrderAllocation(cart, single, orderOf({ B: "MJP PT" }))).toBe(false);
+		const split = previewSaleSplit(cart, single, stockOf, options);
+		expect(split.groups.map((g) => g.company)).toEqual(["BISC CV"]);
+		// No warehouse of that company in the branch: nothing to check on submit
+		expect(expectedAllocation(cart, split)).toBeNull();
+	});
+
+	it("sends the order split for the server to check", () => {
+		const cart = [row({ quantity: 40, amount: 4000 })];
+		const split = previewSaleSplit(cart, scope, stockOf, {
+			orderMode: true,
+			orderCompanyOf: orderOf({ A: "BISC CV" }),
+		});
+		expect(expectedAllocation(cart, split)).toEqual([
+			["A", "UTAMA - MJP", 20],
+			["A", "UTAMA - BISC", 20],
+		]);
 	});
 });
 

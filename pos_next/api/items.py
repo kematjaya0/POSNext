@@ -259,7 +259,28 @@ def get_session_stock(item_codes, pos_profile_doc):
 			entry["stock_by_company"][abbr_by_warehouse.get(row.warehouse)] += qty
 		elif qty > 0:
 			entry["outside_qty"] += qty
+	_set_order_company(stock, item_codes, scope["branch"], company_order)
 	return stock
+
+
+def _set_order_company(stock, item_codes, branch, company_order):
+	"""``order_company``: where a Sales Order books qty the branch cannot cover
+	(hook ``pos_next_order_company``), so the cart previews an order offline
+	the way the server plans it. Items without a Bin get an empty entry."""
+	hooks = frappe.get_hooks("pos_next_order_company")
+	if not hooks:
+		return
+	companies = frappe.get_attr(hooks[-1])(list(item_codes)) or {}
+	for item_code in item_codes:
+		entry = stock.get(item_code)
+		if entry is None:
+			entry = stock[item_code] = {
+				"actual_qty": 0.0,
+				"stock_by_warehouse": dict.fromkeys(branch, 0.0),
+				"stock_by_company": dict.fromkeys(company_order, 0.0),
+				"outside_qty": 0.0,
+			}
+		entry["order_company"] = companies.get(item_code)
 
 
 def _apply_session_stock(item, session_stock):
@@ -269,6 +290,7 @@ def _apply_session_stock(item, session_stock):
 	item["stock_by_warehouse"] = entry.get("stock_by_warehouse", {})
 	item["stock_by_company"] = entry.get("stock_by_company", {})
 	item["outside_qty"] = entry.get("outside_qty", 0.0)
+	item["order_company"] = entry.get("order_company")
 
 
 def _get_uom_conversion_factor(item_code, uom):

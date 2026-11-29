@@ -1396,9 +1396,10 @@ export function useInvoice() {
 				};
 				if (posOrder.value) {
 					invoiceData.custom_pos_order = posOrder.value;
-				} else if (expectedAllocation && targetDoctype === "Sales Invoice") {
-					// Warehouses the cart showed - the server refuses the sale if
-					// its allocation differs (split_invoice.check_allocation)
+				} else if (expectedAllocation) {
+					// Warehouses the cart showed - the server refuses the sale (or the
+					// Sales Order split, nextend pesanan) if its allocation differs
+					// (split_invoice.check_allocation)
 					invoiceData.expected_allocation = expectedAllocation;
 				}
 

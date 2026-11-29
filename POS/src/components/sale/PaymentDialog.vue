@@ -1080,7 +1080,9 @@
 										isSalesOrder
 											? splitGroups.length > 1
 												? __("Pesanan ini dipecah menjadi {0} Sales Order", [splitGroups.length])
-												: __("Pesanan ini menjadi Sales Order {0}", [splitGroups[0].abbr])
+												: __("Pesanan ini menjadi Sales Order {0}", [
+														splitGroups[0].abbr || splitGroups[0].company,
+													])
 											: __("This sale becomes {0} invoices", [splitGroups.length])
 									}}
 								</div>
@@ -1090,7 +1092,7 @@
 										:key="group.company"
 										:title="group.company"
 									>
-										{{ group.abbr }} ≈ {{ formatCurrency(group.amount) }}
+										{{ group.abbr || group.company }} ≈ {{ formatCurrency(group.amount) }}
 									</span>
 								</div>
 								<div v-if="isSalesOrder" class="mt-0.5">

@@ -1707,13 +1707,24 @@
 				v-if="splitGroups.length"
 				class="mb-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800"
 			>
-				<div class="font-semibold">
-					{{ __("This sale becomes {0} invoices", [splitGroups.length]) }}
+				<div class="font-semibold" data-test="cart-split-title">
+					{{
+						isSalesOrder
+							? splitGroups.length > 1
+								? __("Pesanan ini dipecah menjadi {0} Sales Order", [splitGroups.length])
+								: __("Pesanan ini menjadi Sales Order {0}", [
+										splitGroups[0].abbr || splitGroups[0].company,
+									])
+							: __("This sale becomes {0} invoices", [splitGroups.length])
+					}}
 				</div>
 				<div class="flex flex-wrap gap-x-3">
 					<span v-for="group in splitGroups" :key="group.company" :title="group.company">
-						{{ group.abbr }} ≈ {{ formatCurrency(group.amount) }}
+						{{ group.abbr || group.company }} ≈ {{ formatCurrency(group.amount) }}
 					</span>
+				</div>
+				<div v-if="isSalesOrder" class="mt-0.5">
+					{{ __("Stok yang kurang dipesan di company utama barang.") }}
 				</div>
 			</div>
 
@@ -1842,6 +1853,8 @@ import { pricingDiscountFactor } from "@/utils/itemPricing";
  */
 const cartStore = usePOSCartStore(); // Pinia store for cart state management
 
+const isSalesOrder = computed(() => cartStore.targetDoctype === "Sales Order");
+
 // Companies the sale is billed to, when it is not just the session's own
 const splitGroups = computed(() => {
 	const { groups, company } = cartStore.saleSplit;
@@ -1860,10 +1873,13 @@ function rowAllocation(item) {
 	const amount = item.amount || item.rate * item.quantity || 0;
 	return chunks.map((c) => ({
 		warehouse: c.warehouse,
-		// "Toko Utama - CGNU" -> "Toko Utama"; the company shows as its own tag
-		name: c.abbr && c.warehouse.endsWith(` - ${c.abbr}`)
-			? c.warehouse.slice(0, -(c.abbr.length + 3))
-			: c.warehouse,
+		// "Toko Utama - CGNU" -> "Toko Utama"; the company shows as its own tag.
+		// An order shortfall on a company outside the branch has no warehouse yet.
+		name: !c.warehouse
+			? __("Dipesan ke {0}", [c.company])
+			: c.abbr && c.warehouse.endsWith(` - ${c.abbr}`)
+				? c.warehouse.slice(0, -(c.abbr.length + 3))
+				: c.warehouse,
 		abbr: c.abbr,
 		isStore: c.warehouse === native,
 		qty: Number.isInteger(c.qty) ? c.qty : Number(c.qty).toFixed(2),

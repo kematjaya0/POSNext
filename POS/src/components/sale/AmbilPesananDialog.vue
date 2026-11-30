@@ -160,7 +160,7 @@
 							>
 							<span
 								class="font-semibold"
-								:class="grup.is_cicilan ? 'text-indigo-700' : 'text-gray-700'"
+								:class="grup.is_cicilan ? 'text-blue-700' : 'text-gray-700'"
 								>{{
 									grup.is_cicilan
 										? __("Customer boleh cicil")
@@ -302,12 +302,12 @@
 						<!-- Tagihan pengiriman ini, dari server (PPN dan uang muka sudah dihitung) -->
 						<section
 							v-if="pratinjau"
-							class="rounded-lg border border-indigo-200 bg-indigo-50 p-3 flex flex-col gap-1 text-xs"
+							class="rounded-lg border border-blue-200 bg-blue-50 p-3 flex flex-col gap-1 text-xs"
 						>
 							<div
 								v-if="pratinjau.terakhir"
 								data-test="kirim-terakhir"
-								class="self-start rounded-full bg-indigo-700 px-2 py-0.5 text-[11px] font-bold text-white"
+								class="self-start rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white"
 							>
 								{{ __("Pengiriman terakhir - wajib lunas") }}
 							</div>
@@ -327,7 +327,7 @@
 								<span>{{ __("Minimal bayar") }}</span>
 								<b>{{ formatCurrency(pratinjau.minimal_bayar) }}</b>
 							</div>
-							<p data-test="kirim-alasan" class="text-indigo-900">{{ pratinjau.alasan }}</p>
+							<p data-test="kirim-alasan" class="text-blue-900">{{ pratinjau.alasan }}</p>
 						</section>
 						<p v-if="blockReason" data-test="kirim-blok" class="text-xs font-medium text-red-600">
 							{{ blockReason }}

@@ -541,4 +541,99 @@ describe("AmbilPesananDialog", () => {
 		expect(tombol(wrapper, "Sudah dicek")).toBeUndefined();
 		expect(wrapper.find('[data-test="perlu-cek"]').text()).toContain("Kepala Toko");
 	});
+	// --- Tutup pesanan (plan 2026-11-30) ----------------------------------------
+
+	const beku = (over = {}) => ({
+		...GRUP,
+		status_tutup: "Menunggu Persetujuan",
+		dibekukan: true,
+		pesan_beku: "Pesanan SOG5 sedang ditutup (Menunggu Persetujuan), diajukan dengan alasan: Barang habis.",
+		boleh_putuskan_tutup: false,
+		...over,
+	});
+
+	it("menandai Sales Order yang sedang ditutup di daftar", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("daftar_pesanan_aktif"))
+				return [{ ...DAFTAR[0], status_tutup: "Menunggu Pembayaran" }];
+		});
+		const wrapper = await open();
+		expect(wrapper.find('[data-test="badge-tutup"]').text()).toContain("Menunggu Pembayaran");
+	});
+
+	it("kasir mengajukan tutup pesanan dengan alasan wajib", async () => {
+		let grupNow = GRUP;
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return grupNow;
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
+			if (method.endsWith("ajukan_tutup")) {
+				grupNow = beku();
+				return { kode_grup: "SOG5" };
+			}
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		await tombol(wrapper, "Tutup Pesanan").trigger("click");
+		expect(tombol(wrapper, "Ajukan Tutup").attributes("disabled")).toBeDefined();
+		await wrapper.find('[data-test="alasan-tutup"]').setValue("Barang habis");
+		await tombol(wrapper, "Ajukan Tutup").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.ajukan_tutup", {
+			kode_grup: "SOG5",
+			alasan: "Barang habis",
+			pos_profile: "Kasir",
+		});
+		expect(wrapper.find('[data-test="tutup-beku"]').text()).toContain("Barang habis");
+	});
+
+	it("grup yang dibekukan tidak bisa dikirim atau ditambah DP, dengan alasannya", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return beku();
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(call.mock.calls.some(([m]) => m.endsWith("pratinjau_pengiriman"))).toBe(false);
+		expect(tombol(wrapper, "Bayar").attributes("disabled")).toBeDefined();
+		expect(tombol(wrapper, "Tambah DP").attributes("disabled")).toBeDefined();
+		expect(tombol(wrapper, "Tutup Pesanan")).toBeUndefined();
+		expect(wrapper.find('[data-test="kirim-blok"]').text()).toContain("sedang ditutup");
+		expect(wrapper.text()).toContain("Menunggu keputusan Kepala Toko");
+		expect(tombol(wrapper, "Setujui Tutup")).toBeUndefined();
+	});
+
+	it("kepala toko menyetujui atau menolak dengan alasan", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return beku({ boleh_putuskan_tutup: true });
+			if (method.endsWith("daftar_pesanan_aktif")) return [];
+			if (method.endsWith("tolak_tutup") || method.endsWith("setujui_tutup")) return {};
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(tombol(wrapper, "Tolak").attributes("disabled")).toBeDefined();
+		await wrapper.find('[data-test="alasan-tolak"]').setValue("Barang datang besok");
+		await tombol(wrapper, "Tolak").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.tolak_tutup", {
+			kode_grup: "SOG5",
+			alasan: "Barang datang besok",
+		});
+
+		await tombol(wrapper, "Setujui Tutup").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.setujui_tutup", { kode_grup: "SOG5" });
+		expect(wrapper.text()).not.toContain("TXSO5-00001");
+	});
+
+	it("menampilkan alasan pengajuan tutup yang ditolak", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup"))
+				return { ...GRUP, status_tutup: "Ditolak", dibekukan: false, alasan_tolak_tutup: "Barang datang besok" };
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(wrapper.find('[data-test="tutup-ditolak"]').text()).toContain("Barang datang besok");
+		expect(tombol(wrapper, "Tutup Pesanan")).toBeDefined();
+	});
 });

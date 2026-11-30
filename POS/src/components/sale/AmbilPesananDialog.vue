@@ -121,6 +121,12 @@
 													class="ms-1 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800"
 													>{{ __("Perlu Dicek") }}</span
 												>
+												<span
+													v-if="row.status_tutup"
+													data-test="badge-tutup"
+													class="ms-1 rounded-full bg-red-100 px-1.5 text-[10px] font-bold text-red-800"
+													>{{ __("Ditutup: {0}", [__(row.status_tutup)]) }}</span
+												>
 											</div>
 											<div class="text-[11px] text-gray-500">
 												{{ row.orders.map((o) => o.name).join(" + ") }}
@@ -191,6 +197,86 @@
 							<p v-else>
 								{{ __("Kepala Toko atau wakilnya yang memeriksa dan menandai pesanan ini sudah dicek.") }}
 							</p>
+						</div>
+
+						<!-- Close the order and refund the unused down payment (nextend.penjualan_grup.tutup) -->
+						<div
+							v-if="grup.dibekukan"
+							data-test="tutup-beku"
+							class="rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-900 flex flex-col gap-2"
+						>
+							<div class="font-semibold">{{ __(grup.status_tutup) }}</div>
+							<p>{{ grup.pesan_beku }}</p>
+							<template v-if="grup.boleh_putuskan_tutup">
+								<textarea
+									v-model="alasanTolak"
+									data-test="alasan-tolak"
+									rows="2"
+									class="w-full text-sm border border-gray-300 rounded px-2 py-1.5 bg-white"
+									:placeholder="__('Alasan menolak (wajib bila ditolak)')"
+								/>
+								<div class="flex gap-2">
+									<Button variant="solid" :loading="memutuskan" @click="putuskanTutup('setujui')">
+										{{ __("Setujui Tutup") }}
+									</Button>
+									<Button
+										variant="subtle"
+										:loading="memutuskan"
+										:disabled="!alasanTolak.trim()"
+										@click="putuskanTutup('tolak')"
+									>
+										{{ __("Tolak") }}
+									</Button>
+								</div>
+							</template>
+							<p v-else-if="grup.status_tutup === 'Menunggu Persetujuan'">
+								{{
+									__(
+										"Menunggu keputusan Kepala Toko atau wakilnya (pengajuan Kepala Toko diputuskan Owner)."
+									)
+								}}
+							</p>
+							<p v-else>
+								{{ __("Sudah disetujui. Finance akan mentransfer sisa uang muka ke customer.") }}
+							</p>
+						</div>
+						<div
+							v-else-if="grup.status_tutup === 'Ditolak'"
+							data-test="tutup-ditolak"
+							class="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700"
+						>
+							{{ __("Pengajuan tutup terakhir ditolak: {0}", [grup.alasan_tolak_tutup || "-"]) }}
+						</div>
+						<div
+							v-if="formTutup && !grup.dibekukan"
+							data-test="form-tutup"
+							class="rounded-lg border border-red-200 p-3 flex flex-col gap-2 text-xs"
+						>
+							<p class="text-gray-700">
+								{{
+									__(
+										"Seluruh sisa pesanan grup ini ditutup. Sisa uang muka tiap SO dikembalikan ke customer lewat transfer setelah disetujui. Selama menunggu, pesanan tidak bisa dikirim atau ditambah DP."
+									)
+								}}
+							</p>
+							<textarea
+								v-model="alasanTutup"
+								data-test="alasan-tutup"
+								rows="2"
+								class="w-full text-sm border border-gray-300 rounded px-2 py-1.5"
+								:placeholder="__('Alasan tutup pesanan (wajib)')"
+							/>
+							<div class="flex gap-2">
+								<Button
+									variant="solid"
+									:loading="mengajukan"
+									:disabled="!alasanTutup.trim()"
+									@click="ajukanTutup"
+								>
+									{{ __("Ajukan Tutup") }}
+								</Button>
+								<Button variant="subtle" @click="formTutup = false">{{ __("Batal") }}</Button>
+							</div>
 						</div>
 
 						<section
@@ -333,17 +419,26 @@
 							{{ blockReason }}
 						</p>
 
-						<p v-if="!ruangDp" class="text-xs text-gray-500">
+						<p v-if="!ruangDp && !grup.dibekukan" class="text-xs text-gray-500">
 							{{ __("Tidak ada sisa pesanan yang belum dikirim untuk diberi DP.") }}
 						</p>
 						<div class="flex flex-wrap gap-2">
 							<Button
 								variant="subtle"
 								size="lg"
-								:disabled="saving || !ruangDp"
+								:disabled="saving || !ruangDp || grup.dibekukan"
 								@click="showTambahDp = true"
 							>
 								{{ __("Tambah DP") }}
+							</Button>
+							<Button
+								v-if="!grup.dibekukan && !formTutup"
+								variant="subtle"
+								size="lg"
+								:disabled="saving"
+								@click="formTutup = true"
+							>
+								{{ __("Tutup Pesanan") }}
 							</Button>
 							<Button
 								v-if="bolehTanpaBayar"
@@ -437,6 +532,12 @@ const saving = ref(false);
 const showPayment = ref(false);
 const showTambahDp = ref(false);
 const menandai = ref(false);
+// Close the order and refund the unused down payment (nextend tutup)
+const formTutup = ref(false);
+const alasanTutup = ref("");
+const mengajukan = ref(false);
+const alasanTolak = ref("");
+const memutuskan = ref(false);
 // This delivery: qty per Sales Order row, picked up or delivered (nextend pengiriman)
 const kirimQty = ref({});
 const dikirim = ref(false);
@@ -503,6 +604,7 @@ const bolehTanpaBayar = computed(
 );
 // Why this delivery cannot be saved yet, said next to the buttons (plan 2026-11-29 D17)
 const blockReason = computed(() => {
+	if (grup.value?.dibekukan) return grup.value.pesan_beku;
 	if (allItems.value.some((item) => qtyError(item)))
 		return __("Perbaiki qty kirim yang melebihi sisa.");
 	if (!Object.keys(pilihan.value).length) return __("Isi qty barang yang dikirim.");
@@ -576,6 +678,9 @@ function reset() {
 }
 
 function resetKirim() {
+	formTutup.value = false;
+	alasanTutup.value = "";
+	alasanTolak.value = "";
 	kirimQty.value = Object.fromEntries(allItems.value.map((item) => [item.so_detail, item.sisa_qty]));
 	dikirim.value = false;
 	alamat.value = "";
@@ -611,7 +716,7 @@ watch(
 		clearTimeout(pratinjauTimer);
 		pratinjau.value = null;
 		errorPratinjau.value = "";
-		if (!grup.value || !Object.keys(pilihan.value).length) return;
+		if (!grup.value || grup.value.dibekukan || !Object.keys(pilihan.value).length) return;
 		if (allItems.value.some((item) => qtyError(item))) return;
 		const token = ++pratinjauToken;
 		pratinjauTimer = setTimeout(async () => {
@@ -680,6 +785,50 @@ async function tandaiDicek() {
 		showError(err.message || __("Pesanan gagal ditandai."));
 	} finally {
 		menandai.value = false;
+	}
+}
+
+async function ajukanTutup() {
+	if (!grup.value || mengajukan.value || !alasanTutup.value.trim()) return;
+	mengajukan.value = true;
+	try {
+		await call("nextend.penjualan_grup.tutup.ajukan_tutup", {
+			kode_grup: grup.value.kode_grup,
+			alasan: alasanTutup.value.trim(),
+			pos_profile: props.posProfile,
+		});
+		showSuccess(__("Pengajuan tutup pesanan {0} terkirim.", [grup.value.kode_grup]));
+		await cari();
+	} catch (err) {
+		showError(err.message || __("Pengajuan tutup pesanan gagal."));
+	} finally {
+		mengajukan.value = false;
+	}
+}
+
+async function putuskanTutup(aksi) {
+	if (!grup.value || memutuskan.value) return;
+	const tolak = aksi === "tolak";
+	if (tolak && !alasanTolak.value.trim()) return;
+	memutuskan.value = true;
+	const kodeGrup = grup.value.kode_grup;
+	try {
+		if (tolak) {
+			await call("nextend.penjualan_grup.tutup.tolak_tutup", {
+				kode_grup: kodeGrup,
+				alasan: alasanTolak.value.trim(),
+			});
+			showSuccess(__("Pengajuan tutup pesanan {0} ditolak.", [kodeGrup]));
+			await cari();
+		} else {
+			await call("nextend.penjualan_grup.tutup.setujui_tutup", { kode_grup: kodeGrup });
+			showSuccess(__("Tutup pesanan {0} disetujui.", [kodeGrup]));
+			kembali();
+		}
+	} catch (err) {
+		showError(err.message || __("Keputusan tutup pesanan gagal disimpan."));
+	} finally {
+		memutuskan.value = false;
 	}
 }
 

@@ -2577,7 +2577,7 @@ function handleItemSelected(item, autoAdd = false) {
 	// Full qty validation happens in cartStore.addItem()
 	if (
 		!item.has_variants &&
-		settingsStore.shouldEnforceStockValidation() &&
+		cartStore.enforceStock() &&
 		shouldValidateItemStock(item)
 	) {
 		// Stock only in other warehouses still opens the dialog to pick one
@@ -3277,7 +3277,7 @@ async function handleOptionSelected(option) {
 
 			// Early out-of-stock guard for variants
 			// Full qty validation happens in cartStore.addItem()
-			if (settingsStore.shouldEnforceStockValidation() && shouldValidateItemStock(variant)) {
+			if (cartStore.enforceStock() && shouldValidateItemStock(variant)) {
 				const actualQty = variant.actual_qty ?? 0;
 				if (actualQty <= 0) {
 					uiStore.showError(

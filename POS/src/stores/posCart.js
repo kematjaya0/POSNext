@@ -314,11 +314,17 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			).size > 1
 	);
 
+	// The cart keeps a sale within the branch stock. A Sales Order may exceed it:
+	// nextend books the shortfall on the item's order company (plan 2026-11-27 K5).
+	function enforceStock() {
+		return settingsStore.shouldEnforceStockValidation() && targetDoctype.value !== "Sales Order";
+	}
+
 	// Actions
 	function addItem(item, qty = 1, _autoAdd = false, currentProfile = null) {
 		if (
 			currentProfile &&
-			settingsStore.shouldEnforceStockValidation() &&
+			enforceStock() &&
 			shouldValidateItemStock(item)
 		) {
 			// Account for quantity already in the cart for this item
@@ -355,7 +361,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		// Only validate when quantity is increasing
 		if (
 			newQty > item.quantity &&
-			settingsStore.shouldEnforceStockValidation() &&
+			enforceStock() &&
 			shouldValidateItemStock(item)
 		) {
 			const check = checkStockAvailability(item, newQty);
@@ -830,7 +836,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	}
 
 	function isFreeItemOutOfStock(itemCode, requestedQty) {
-		if (!itemCode || !settingsStore.shouldEnforceStockValidation()) return false;
+		if (!itemCode || !enforceStock()) return false;
 		if (!stockStore.server?.has(itemCode)) return false;
 
 		const requested = Number.parseFloat(requestedQty) || 0;
@@ -848,7 +854,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	}
 
 	function dropOutOfStockFreeItems() {
-		if (!settingsStore.shouldEnforceStockValidation()) return false;
+		if (!enforceStock()) return false;
 
 		const skippedCodes = [];
 		const kept = invoiceItems.value.filter((item) => {
@@ -2412,7 +2418,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			if (
 				updates.quantity !== undefined &&
 				updates.quantity > cartItem.quantity &&
-				settingsStore.shouldEnforceStockValidation() &&
+				enforceStock() &&
 				shouldValidateItemStock(cartItem)
 			) {
 				const check = checkStockAvailability(cartItem, updates.quantity);
@@ -3037,6 +3043,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		getExpectedAllocation,
 
 		// Sales Order feature
+		enforceStock,
 		targetDoctype,
 		setTargetDoctype,
 		createSalesOrder,

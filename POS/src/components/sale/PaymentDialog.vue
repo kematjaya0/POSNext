@@ -1633,6 +1633,15 @@
 						</div>
 					</div>
 
+					<!-- A payment just refused (one mode per Sales Order payment): said here at once,
+					     not only in a toast that waits behind the others (plan 2026-11-29 D17) -->
+					<p
+						v-if="paymentRefusal"
+						data-test="payment-refusal"
+						class="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs font-medium text-red-700 text-start"
+					>
+						{{ paymentRefusal }}
+					</p>
 					<!-- Quick Amounts Area (Desktop) - Consistent layout for all payment methods -->
 					<div
 						v-if="lastSelectedMethod && remainingAmount > 0"
@@ -3100,6 +3109,14 @@ const dpGroups = computed(() => {
 const isDpSplit = computed(() => dpGroups.value.length > 1 && dpTotal.value > 0);
 // One mode of payment per payment: a Sales Order and its deliveries (plan 2026-11-29 D6)
 const oneModeOnly = computed(() => isSalesOrder.value || props.singleModeOfPayment);
+// Why the last payment was not added; cleared once the payments change
+const paymentRefusal = ref("");
+watch(
+	() => paymentEntries.value.map((e) => [e.mode_of_payment, e.amount]).join(","),
+	() => {
+		paymentRefusal.value = "";
+	}
+);
 // Why the Sales Order cannot be saved yet, worded so the cashier can tell the customer
 const orderBlockReason = computed(() => {
 	if (!oneModeOnly.value) return null;
@@ -3852,12 +3869,11 @@ function _upsertPaymentEntry(method, amt) {
 			)
 		: null;
 	if (other) {
-		showWarning(
-			__(
-				"Satu pembayaran Sales Order hanya satu metode bayar. Hapus pembayaran {0} dulu; sisanya bisa ditambahkan lewat Tambah DP.",
-				[other.mode_of_payment]
-			)
+		paymentRefusal.value = __(
+			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus pembayaran {0} dulu; sisanya bisa ditambahkan lewat Tambah DP.",
+			[other.mode_of_payment]
 		);
+		showWarning(paymentRefusal.value);
 		return;
 	}
 	if (isReceivablePaymentMethod(method) && !hasCustomerForPayment.value) {

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const call = vi.fn();
 vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }));
 vi.mock("frappe-ui", () => ({
+	FeatherIcon: { template: "<i />" },
 	Button: {
 		props: ["disabled", "loading"],
 		template: "<button :disabled=\"disabled\" @click=\"$emit('click')\"><slot /></button>",
@@ -17,30 +18,29 @@ import TuangTintaPanel from "@/components/sale/TuangTintaPanel.vue";
 
 const M = "nextend.tuang_tinta";
 const TINTA = [
-	{ item_code: "DLX-YEL", item_name: "Kuning", uom: "Liter", isi: 1000, stok_kemasan: 3, error: null },
-	{ item_code: "DLX-RED", item_name: "Merah", uom: "Liter", isi: 1000, stok_kemasan: 1, error: null },
-	{ item_code: "DLX-NOPACK", item_name: "Hitam", uom: null, isi: null, stok_kemasan: 0, error: "Tinta DLX-NOPACK belum punya kemasan." },
+	{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", uom: "Liter", isi: 1000, stok_kemasan: 3, error: null },
+	{ item_code: "PRP-RED", item_name: "TINTA PROPAN  RED", uom: "Liter", isi: 1000, stok_kemasan: 1, error: null },
+	{ item_code: "PRP-BLACK", item_name: "TINTA PROPAN  BLACK", uom: null, isi: null, stok_kemasan: 0, error: "belum punya kemasan" },
 ];
-const PENDING = {
+const BARU = {
 	name: "TT-0001",
-	brand: "DULUX",
+	brand: "PROPAN",
+	posting_date: "2026-12-01",
 	posting_time: "09:15:00",
-	status: "Diajukan",
-	tinta: [{ item_name: "Kuning", qty_kemasan: 2, uom: "Liter" }],
-	bisa_tarik: false,
-	bisa_putuskan: true,
-	bisa_batal: false,
+	status: "Baru",
+	tinta: [{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", qty_kemasan: 2, uom: "Liter" }],
+	diajukan_oleh: "SPG UTAMA",
+	bisa_setujui: true,
+	bisa_batal: true,
+	perlu_alasan: true,
 };
 
-let list;
-
-function respond({ groups = ["Cabang A"], riwayat = [] } = {}) {
-	list = riwayat;
+function respond({ groups = ["G1"], items = [], baru = items.length } = {}) {
 	call.mockImplementation(async (method, args) => {
-		if (method === `${M}.get_context`) return { allowed: true, warehouse_groups: groups };
-		if (method === `${M}.get_brands`) return ["DULUX"];
+		if (method === `${M}.get_context`) return { allowed: true, warehouse_groups: groups, labels: { G1: "UTAMA", G2: "DKB" } };
+		if (method === `${M}.get_brands`) return ["PROPAN"];
 		if (method === `${M}.get_tinta`) return TINTA;
-		if (method === `${M}.riwayat`) return list;
+		if (method === `${M}.riwayat`) return { items: args.status === "Baru" ? items : [], jumlah_baru: baru, bisa_menyetujui: true };
 		if (method === `${M}.simpan`) return "TT-0002";
 		return null;
 	});
@@ -52,42 +52,69 @@ async function mountPanel() {
 	return wrapper;
 }
 
-function button(wrapper, text) {
-	return wrapper.findAll("button").find((b) => b.text() === text);
+async function bukaForm(wrapper) {
+	await wrapper.find('[data-test="tuang-baru"]').trigger("click");
+	await flushPromises();
 }
 
 describe("TuangTintaPanel", () => {
 	beforeEach(() => call.mockReset());
 
-	it("memilih brand tunggal otomatis dan menampilkan stok dalam kemasan", async () => {
-		respond();
+	it("langsung menampilkan permohonan berstatus Baru dengan jumlahnya", async () => {
+		respond({ items: [BARU] });
 		const wrapper = await mountPanel();
-		expect(call).toHaveBeenCalledWith(`${M}.get_tinta`, { warehouse_group: "Cabang A", brand: "DULUX" });
-		const yellow = wrapper.find('[data-test="tinta-DLX-YEL"]');
-		expect(yellow.text()).toContain("Stok 3 Liter (1.000 ml per Liter)");
-		const noPack = wrapper.find('[data-test="tinta-DLX-NOPACK"]');
-		expect(noPack.element.disabled).toBe(true);
-		expect(noPack.text()).toContain("belum punya kemasan");
+		expect(call).toHaveBeenCalledWith(`${M}.riwayat`, { warehouse_group: "G1", status: "Baru" });
+		const filter = wrapper.find('[data-test="filter-status"]');
+		expect(filter.findAll("option").map((o) => o.text())).toEqual(["Baru (1)", "Disetujui", "Batal"]);
+		const row = wrapper.find('[data-test="tuang-TT-0001"]');
+		expect(row.text()).toContain("BLUE");
+		expect(row.text()).toContain("2 Liter");
+		expect(row.text()).toContain("SPG UTAMA");
+		expect(row.text()).toContain("1 Des, 09:15");
+		expect(wrapper.find('[data-test="tinta-grid"]').exists()).toBe(false);
 	});
 
-	it("stepper kemasan utuh dibatasi stok, nol menghapus baris", async () => {
+	it("mengganti status memuat daftar status itu, dengan pesan kosong", async () => {
 		respond();
 		const wrapper = await mountPanel();
-		await wrapper.find('[data-test="tinta-DLX-RED"]').trigger("click");
-		const row = wrapper.find('[data-test="pilih-DLX-RED"]');
-		expect(row.find('[data-test="qty"]').text()).toBe("1");
-		expect(row.text()).toContain("= 1.000 ml");
-		const plus = row.find('button[aria-label="Tambah"]');
-		expect(plus.element.disabled).toBe(true);
-		await row.find('button[aria-label="Kurangi"]').trigger("click");
-		expect(wrapper.find('[data-test="pilih-DLX-RED"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="kosong"]').text()).toBe("Tidak ada permohonan tuang yang menunggu.");
+		await wrapper.find('[data-test="filter-status"]').setValue("Disetujui");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith(`${M}.riwayat`, { warehouse_group: "G1", status: "Disetujui" });
+		expect(wrapper.find('[data-test="kosong"]').text()).toBe("Belum ada tuang yang disetujui.");
 	});
 
-	it("mengajukan dengan id permintaan yang sama saat dikirim ulang", async () => {
+	it("form tuang: brand tunggal terpilih, nama tinta dipendekkan, stepper dibatasi stok", async () => {
 		respond();
 		const wrapper = await mountPanel();
-		await wrapper.find('[data-test="tinta-DLX-YEL"]').trigger("click");
-		await wrapper.find('[data-test="pilih-DLX-YEL"]').find('button[aria-label="Tambah"]').trigger("click");
+		await bukaForm(wrapper);
+		expect(call).toHaveBeenCalledWith(`${M}.get_tinta`, { warehouse_group: "G1", brand: "PROPAN" });
+
+		const black = wrapper.find('[data-test="tinta-PRP-BLACK"]');
+		expect(black.text()).toContain("Kemasan belum diatur");
+		await black.trigger("click");
+		expect(wrapper.find('[data-test="pilih-PRP-BLACK"]').exists()).toBe(false);
+
+		const red = wrapper.find('[data-test="tinta-PRP-RED"]');
+		expect(red.text()).toContain("RED");
+		expect(red.text()).not.toContain("PROPAN");
+		await red.trigger("click");
+		const stepper = wrapper.find('[data-test="pilih-PRP-RED"]');
+		expect(stepper.find('[data-test="qty"]').text()).toBe("1");
+		expect(stepper.find('button[aria-label="Tambah"]').element.disabled).toBe(true);
+		expect(wrapper.find('[data-test="ringkasan"]').text()).toContain("1 tinta · 1 Liter (1.000 ml)");
+
+		await stepper.find('button[aria-label="Kurangi"]').trigger("click");
+		expect(wrapper.find('[data-test="pilih-PRP-RED"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="ajukan-tuang"]').element.disabled).toBe(true);
+	});
+
+	it("ajukan memakai id permintaan yang sama saat dikirim ulang, lalu kembali ke daftar", async () => {
+		respond();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
+		await wrapper.find('[data-test="pilih-PRP-BLUE"]').find('button[aria-label="Tambah"]').trigger("click");
 
 		call.mockImplementationOnce(async () => {
 			throw new Error("Jaringan putus");
@@ -95,6 +122,7 @@ describe("TuangTintaPanel", () => {
 		await wrapper.find('[data-test="ajukan-tuang"]').trigger("click");
 		await flushPromises();
 		expect(wrapper.find('[data-test="tuang-error"]').text()).toContain("Jaringan putus");
+		expect(wrapper.find('[data-test="tinta-grid"]').exists()).toBe(true);
 
 		respond();
 		await wrapper.find('[data-test="ajukan-tuang"]').trigger("click");
@@ -102,58 +130,51 @@ describe("TuangTintaPanel", () => {
 		const sends = call.mock.calls.filter(([method]) => method === `${M}.simpan`);
 		expect(sends).toHaveLength(2);
 		expect(sends[0][1].client_request_id).toBe(sends[1][1].client_request_id);
-		expect(JSON.parse(sends[1][1].items)).toEqual([{ item_code: "DLX-YEL", qty_kemasan: 2 }]);
-		expect(wrapper.find('[data-test="tuang-notice"]').text()).toContain("menunggu persetujuan Kepala Toko");
-		expect(wrapper.find('[data-test="ringkasan"]').exists()).toBe(false);
+		expect(JSON.parse(sends[1][1].items)).toEqual([{ item_code: "PRP-BLUE", qty_kemasan: 2 }]);
+		expect(wrapper.find('[data-test="tuang-notice"]').text()).toContain("TT-0002 terkirim");
+		expect(wrapper.find('[data-test="daftar-tuang"]').exists()).toBe(true);
 	});
 
-	it("kepala toko menyetujui atau menolak dengan alasan", async () => {
-		respond({ riwayat: [PENDING] });
+	it("kepala toko menyetujui, atau membatalkan dengan alasan wajib", async () => {
+		respond({ items: [BARU] });
 		const wrapper = await mountPanel();
-		const card = () => wrapper.find('[data-test="tuang-TT-0001"]');
-		expect(card().text()).toContain("Kuning 2 Liter");
+		const row = () => wrapper.find('[data-test="tuang-TT-0001"]');
 
-		await card().find('[data-test="setujui"]').trigger("click");
+		await row().find('[data-test="setujui"]').trigger("click");
 		await flushPromises();
 		expect(call).toHaveBeenCalledWith(`${M}.setujui`, { name: "TT-0001" });
+		expect(wrapper.find('[data-test="tuang-notice"]').text()).toContain("disetujui");
 
-		await card().find('[data-test="tolak"]').trigger("click");
-		const kirim = card().find('[data-test="kirim-alasan"]');
-		expect(kirim.element.disabled).toBe(true);
-		await card().find('[data-test="alasan"]').setValue("jumlah salah");
-		await card().find('[data-test="kirim-alasan"]').trigger("click");
+		await row().find('[data-test="batalkan"]').trigger("click");
+		const konfirmasi = () => wrapper.find('[data-test="konfirmasi-batal"]');
+		expect(konfirmasi().element.disabled).toBe(true);
+		await wrapper.find('[data-test="alasan"]').setValue("jumlah salah");
+		await konfirmasi().trigger("click");
 		await flushPromises();
-		expect(call).toHaveBeenCalledWith(`${M}.tolak`, { name: "TT-0001", alasan: "jumlah salah" });
+		expect(call).toHaveBeenCalledWith(`${M}.batalkan`, { name: "TT-0001", alasan: "jumlah salah" });
 	});
 
-	it("SPG hanya melihat tombol tarik untuk pengajuannya", async () => {
-		respond({ riwayat: [{ ...PENDING, bisa_putuskan: false, bisa_tarik: true }] });
+	it("SPG membatalkan permohonannya sendiri tanpa alasan dan tidak melihat Setujui", async () => {
+		respond({ items: [{ ...BARU, bisa_setujui: false, perlu_alasan: false }] });
 		const wrapper = await mountPanel();
-		const card = wrapper.find('[data-test="tuang-TT-0001"]');
-		expect(card.find('[data-test="setujui"]').exists()).toBe(false);
-		await card.find('[data-test="tarik"]').trigger("click");
+		const row = wrapper.find('[data-test="tuang-TT-0001"]');
+		expect(row.find('[data-test="setujui"]').exists()).toBe(false);
+		await row.find('[data-test="batalkan"]').trigger("click");
+		expect(wrapper.find('[data-test="konfirmasi-batal"]').element.disabled).toBe(false);
+		await wrapper.find('[data-test="konfirmasi-batal"]').trigger("click");
 		await flushPromises();
-		expect(call).toHaveBeenCalledWith(`${M}.tarik`, { name: "TT-0001" });
-	});
-
-	it("filter menunggu persetujuan memanggil riwayat per status", async () => {
-		respond();
-		const wrapper = await mountPanel();
-		await wrapper.find('select[aria-label="Tampilkan"]').setValue("Diajukan");
-		await flushPromises();
-		expect(call).toHaveBeenCalledWith(`${M}.riwayat`, { warehouse_group: "Cabang A", status: "Diajukan" });
-		expect(button(wrapper, "Refresh")).toBeTruthy();
+		expect(call).toHaveBeenCalledWith(`${M}.batalkan`, { name: "TT-0001", alasan: "" });
 	});
 });
 
+// Di luar describe utama: mockReset dari beforeEach + mock yang selalu melempar membuat
+// vitest menandai test gagal walau error sudah ditangani komponen.
 describe("TuangTintaPanel tanpa akses", () => {
 	it("menampilkan error server, bukan pesan tanpa akses", async () => {
-		call.mockReset();
 		call.mockImplementation(async () => {
 			throw new Error("Not permitted");
 		});
-		const wrapper = mount(TuangTintaPanel, { props: { active: true }, global: { mocks: { __: globalThis.__ } } });
-		await flushPromises();
+		const wrapper = await mountPanel();
 		expect(wrapper.find('[data-test="tuang-error"]').text()).toContain("Not permitted");
 		expect(wrapper.text()).not.toContain("tidak punya akses");
 	});

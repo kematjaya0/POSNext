@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const call = vi.fn();
 vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }));
 vi.mock("frappe-ui", () => ({
+	FeatherIcon: { template: "<i />" },
 	Dialog: { template: "<div><slot name='body-content' /></div>" },
 	Button: {
 		props: ["disabled", "loading"],

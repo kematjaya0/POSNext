@@ -1,9 +1,10 @@
 <template>
 	<div class="flex flex-col gap-3" data-test="tuang-panel">
-		<p v-if="!context.allowed && loaded" class="text-sm text-gray-600">
+		<p v-if="error" class="text-sm text-red-600 whitespace-pre-line" data-test="tuang-error">{{ error }}</p>
+		<p v-if="!context.allowed && loaded && !error" class="text-sm text-gray-600">
 			{{ __("Anda tidak punya akses mencatat tuang tinta.") }}
 		</p>
-		<template v-else>
+		<template v-if="context.allowed">
 			<div class="flex flex-wrap items-end gap-2">
 				<label v-if="context.warehouse_groups.length > 1" class="text-xs text-gray-600 flex flex-col gap-1">
 					{{ __("Cabang") }}
@@ -12,7 +13,9 @@
 						class="h-8 text-sm border border-gray-300 rounded px-2"
 						:aria-label="__('Cabang')"
 					>
-						<option v-for="name in context.warehouse_groups" :key="name" :value="name">{{ name }}</option>
+						<option v-for="name in context.warehouse_groups" :key="name" :value="name">
+							{{ context.labels?.[name] || name }}
+						</option>
 					</select>
 				</label>
 				<div class="flex flex-wrap gap-1" role="group" :aria-label="__('Brand')">
@@ -36,7 +39,6 @@
 			<p v-if="loaded && !brands.length" class="text-sm text-gray-500">
 				{{ __("Belum ada tinta add on di cabang ini.") }}
 			</p>
-			<p v-if="error" class="text-sm text-red-600 whitespace-pre-line" data-test="tuang-error">{{ error }}</p>
 			<p v-if="notice" class="text-sm text-green-700" data-test="tuang-notice">{{ notice }}</p>
 
 			<!-- Pilih tinta -->

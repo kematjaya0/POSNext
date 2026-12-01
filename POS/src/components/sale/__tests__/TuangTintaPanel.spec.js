@@ -145,3 +145,16 @@ describe("TuangTintaPanel", () => {
 		expect(button(wrapper, "Refresh")).toBeTruthy();
 	});
 });
+
+describe("TuangTintaPanel tanpa akses", () => {
+	it("menampilkan error server, bukan pesan tanpa akses", async () => {
+		call.mockReset();
+		call.mockImplementation(async () => {
+			throw new Error("Not permitted");
+		});
+		const wrapper = mount(TuangTintaPanel, { props: { active: true }, global: { mocks: { __: globalThis.__ } } });
+		await flushPromises();
+		expect(wrapper.find('[data-test="tuang-error"]').text()).toContain("Not permitted");
+		expect(wrapper.text()).not.toContain("tidak punya akses");
+	});
+});

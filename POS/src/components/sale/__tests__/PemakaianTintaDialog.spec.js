@@ -117,7 +117,9 @@ function respond(preview, brands = ["NIPPON", "PROPAN", ""], machines = [MACHINE
 				{ name: "PMT-0001", brand: "PROPAN", status: "Ada Pending", rows: 2, pending: 1, can_cancel: false },
 				{ name: "PMT-0002", status: "Diajukan", rows: 1, pending: 0, can_cancel: true },
 			];
-		if (method.endsWith("get_template_brands")) return brands;
+		// Nama saja = brand tanpa format file mesin aktif.
+		if (method.endsWith("get_template_brand_info"))
+			return brands.map((brand) => (typeof brand === "string" ? { brand, mesin_sejak: null } : brand));
 		if (method.endsWith("tinting_import.api.get_formats")) return machines;
 		if (method.endsWith("preview_upload")) return preview;
 		if (method.endsWith("submit_upload")) return "PMT-0003";
@@ -141,8 +143,13 @@ function formatSelect(wrapper) {
 	return wrapper.find('select[aria-label="Format"]');
 }
 
-function brandSelect(wrapper) {
-	return wrapper.find('select[aria-label="Brand"]');
+function prosesButton(wrapper) {
+	return wrapper.find('[data-test="proses"]');
+}
+
+async function proses(wrapper) {
+	await prosesButton(wrapper).trigger("click");
+	await flushPromises();
 }
 
 async function pickFile(wrapper) {
@@ -155,31 +162,25 @@ async function pickFile(wrapper) {
 	await flushPromises();
 }
 
-async function chooseFile(wrapper, { periode = true, brand = "PROPAN" } = {}) {
-	if (brand !== null) await brandSelect(wrapper).setValue(brand);
-	const dates = wrapper.findAll("input[type=date]");
-	if (periode) {
-		await dates[0].setValue("2026-09-01");
-		await dates[1].setValue("2026-09-30");
-	}
+async function chooseFile(wrapper, { tanggal = "2026-09-30", brand = "PROPAN" } = {}) {
+	await formatSelect(wrapper).setValue(`m:${brand}`);
+	await wrapper.find('[data-test="tanggal"]').setValue(tanggal);
 	await pickFile(wrapper);
+	await proses(wrapper);
 }
 
-async function chooseMachineFile(wrapper, format = "Dulux Colorlab", { periode = true } = {}) {
-	await formatSelect(wrapper).setValue(format);
-	if (periode) {
-		const dates = wrapper.findAll("input[type=date]");
-		await dates[0].setValue("2026-10-12");
-		await dates[1].setValue("2026-10-14");
-	}
+async function chooseMachineFile(wrapper, format = "Dulux Colorlab", { tanggal = "2026-10-14" } = {}) {
+	await formatSelect(wrapper).setValue(`f:${format}`);
+	await wrapper.find('[data-test="tanggal"]').setValue(tanggal);
 	await pickFile(wrapper);
+	await proses(wrapper);
 }
 
 const MACHINE_ARGS = {
 	format_name: "Dulux Colorlab",
 	warehouse: "WH B",
 	file_url: "/private/files/pakai.xlsx",
-	periode_dari: "2026-10-12",
+	periode_dari: "2026-10-14",
 	periode_sampai: "2026-10-14",
 };
 
@@ -223,46 +224,73 @@ describe("PemakaianTintaDialog", () => {
 		expect(wrapper.text()).toContain("(Tanpa Brand) ·");
 	});
 
-	it("lists the warehouse brands and needs one before the template downloads", async () => {
-		respond(PREVIEW_OK);
+	it("one dropdown: file mesin per brand, template manual only for brands without one", async () => {
+		respond(PREVIEW_OK, ["NIPPON", "PROPAN", "", { brand: "DULUX", mesin_sejak: "2026-10-01" }]);
 		const wrapper = await open();
-		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.get_template_brands", { warehouse: "WH B" });
-		const options = brandSelect(wrapper).findAll("option").map((o) => o.text());
-		expect(options).toEqual(["Pilih brand", "NIPPON", "PROPAN", "(Tanpa Brand)"]);
-		expect(wrapper.find("a").exists()).toBe(false);
+		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.get_template_brand_info", { warehouse: "WH B" });
+		expect(wrapper.find('select[aria-label="Brand"]').exists()).toBe(false);
+		const options = formatSelect(wrapper).findAll("option").map((o) => o.text());
+		expect(options).toEqual([
+			"Pilih format",
+			"DULUX — File mesin Dulux Colorlab",
+			"NIPPON — Template manual",
+			"PROPAN — Template manual",
+			"(Tanpa Brand) — Template manual",
+		]);
+		expect(wrapper.find('[data-test="download-template"]').exists()).toBe(false);
 
-		await brandSelect(wrapper).setValue("NIPPON");
-		expect(wrapper.find("a").attributes("href")).toContain("download_template?warehouse=WH%20B&brand=NIPPON");
-		await brandSelect(wrapper).setValue("");
-		expect(wrapper.find("a").attributes("href")).toMatch(/&brand=$/);
+		await formatSelect(wrapper).setValue("m:NIPPON");
+		const link = () => wrapper.find('[data-test="download-template"]');
+		expect(link().attributes("href")).toContain("download_template?warehouse=WH%20B&brand=NIPPON");
+		await formatSelect(wrapper).setValue("m:");
+		expect(link().attributes("href")).toMatch(/&brand=$/);
+		await formatSelect(wrapper).setValue("f:Dulux Colorlab");
+		expect(link().exists()).toBe(false);
 	});
 
-	it("picks the only brand by itself", async () => {
-		respond(PREVIEW_OK, ["AVIAN"]);
+	it("picks the only choice by itself", async () => {
+		respond(PREVIEW_OK, ["AVIAN"], []);
 		const wrapper = await open();
-		expect(wrapper.find("a").attributes("href")).toContain("&brand=AVIAN");
+		expect(wrapper.find('[data-test="download-template"]').attributes("href")).toContain("&brand=AVIAN");
 	});
 
-	it("says when the warehouse has no tinta", async () => {
-		respond(PREVIEW_OK, []);
+	it("says when the branch has no tinta", async () => {
+		respond(PREVIEW_OK, [], []);
 		const wrapper = await open();
 		expect(wrapper.text()).toContain("Belum ada tinta add on");
 	});
 
-	it("asks for the period before reading a file", async () => {
+	it("one date defaulting to today; nothing is uploaded before Proses", async () => {
 		respond(PREVIEW_OK);
 		const wrapper = await open();
-		await chooseFile(wrapper, { periode: false });
+		const tanggal = wrapper.find('[data-test="tanggal"]');
+		expect(wrapper.find('[data-test="upload"]').findAll("input[type=date]")).toHaveLength(1);
+		expect(tanggal.element.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		expect(prosesButton(wrapper).element.disabled).toBe(true);
+
+		await formatSelect(wrapper).setValue("m:PROPAN");
+		await tanggal.setValue("");
+		await pickFile(wrapper);
+		expect(prosesButton(wrapper).element.disabled).toBe(true);
+		await tanggal.setValue("2026-09-30");
+		expect(prosesButton(wrapper).element.disabled).toBe(false);
 		expect(globalThis.fetch).not.toHaveBeenCalled();
-		expect(wrapper.text()).toContain("Pilih brand dan isi periode");
+		expect(call).not.toHaveBeenCalledWith("nextend.pemakaian_tinta.preview_upload", expect.anything());
 	});
 
-	it("asks for the brand before reading a file", async () => {
-		respond(PREVIEW_OK);
+	it("changing the date after Proses clears the preview", async () => {
+		respond(MACHINE_OK);
 		const wrapper = await open();
-		await chooseFile(wrapper, { brand: null });
-		expect(globalThis.fetch).not.toHaveBeenCalled();
-		expect(wrapper.text()).toContain("Pilih brand dan isi periode");
+		await chooseMachineFile(wrapper);
+		expect(ajukan(wrapper)).toBeDefined();
+		await wrapper.find('[data-test="tanggal"]').setValue("2026-10-15");
+		expect(ajukan(wrapper)).toBeUndefined();
+		await proses(wrapper);
+		expect(call).toHaveBeenLastCalledWith("nextend.tinting_import.api.preview", {
+			...MACHINE_ARGS,
+			periode_dari: "2026-10-15",
+			periode_sampai: "2026-10-15",
+		});
 	});
 
 	it("previews the file and submits it", async () => {
@@ -273,7 +301,7 @@ describe("PemakaianTintaDialog", () => {
 		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.preview_upload", {
 			warehouse: "WH B",
 			brand: "PROPAN",
-			periode_dari: "2026-09-01",
+			periode_dari: "2026-09-30",
 			periode_sampai: "2026-09-30",
 			file_url: "/private/files/pakai.xlsx",
 		});
@@ -401,7 +429,7 @@ describe("PemakaianTintaDialog", () => {
 		expect(call.mock.calls.map(([m]) => m)).toEqual([
 			"nextend.pemakaian_tinta.cancel_upload",
 			"nextend.pemakaian_tinta.list_uploads",
-			"nextend.pemakaian_tinta.get_template_brands",
+			"nextend.pemakaian_tinta.get_template_brand_info",
 			"nextend.tinting_import.api.get_formats",
 		]);
 		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.cancel_upload", { name: "PMT-0002" });
@@ -421,52 +449,33 @@ describe("PemakaianTintaDialog", () => {
 
 	// -- mesin tinting ------------------------------------------------------
 
-	it("defaults to Template Manual with brand, period and template download", async () => {
+	it("template manual reads the manual preview", async () => {
 		respond(PREVIEW_OK);
 		const wrapper = await open();
-		const options = formatSelect(wrapper).findAll("option").map((o) => o.text());
-		expect(options[0]).toBe("Template Manual");
-		expect(wrapper.text()).toContain("Download Template");
-		expect(wrapper.find('[data-test="upload"]').findAll("input[type=date]")).toHaveLength(2);
-
 		await chooseFile(wrapper);
 		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.preview_upload", expect.anything());
 		expect(call).not.toHaveBeenCalledWith("nextend.tinting_import.api.preview", expect.anything());
 	});
 
-	it("reads a machine file with a period and no brand", async () => {
+	it("reads a machine file for one date, without template download", async () => {
 		respond(MACHINE_OK);
 		const wrapper = await open();
 		await chooseMachineFile(wrapper);
 
-		expect(wrapper.text()).not.toContain("Download Template");
-		expect(brandSelect(wrapper).exists()).toBe(false);
-		expect(wrapper.find('[data-test="upload"]').findAll("input[type=date]")).toHaveLength(2);
+		expect(wrapper.find('[data-test="download-template"]').exists()).toBe(false);
 		expect(call).toHaveBeenCalledWith("nextend.tinting_import.api.preview", MACHINE_ARGS);
+		expect(wrapper.text()).toContain("Stok tinta dipotong lewat Tuang Tinta");
 	});
 
-	it("needs a period before reading a machine file", async () => {
-		respond(MACHINE_OK);
-		const wrapper = await open();
-		await chooseMachineFile(wrapper, "Dulux Colorlab", { periode: false });
-
-		expect(wrapper.text()).toContain("Isi periode dulu sebelum memilih file.");
-		expect(call).not.toHaveBeenCalledWith("nextend.tinting_import.api.preview", expect.anything());
-	});
-
-	it("names each format by what it records", async () => {
-		respond(MACHINE_OK, ["DULUX"], [MACHINE_FORMAT, { ...MACHINE_FORMAT, name: "Propan Dispense", jenis_proses: "Hanya Riwayat" }]);
+	it("names machine formats by brand", async () => {
+		respond(
+			MACHINE_OK,
+			[{ brand: "DULUX", mesin_sejak: "2026-10-01" }, { brand: "PROPAN", mesin_sejak: "2026-10-01" }],
+			[MACHINE_FORMAT, { ...MACHINE_FORMAT, name: "Propan Dispense", brand: "PROPAN", jenis_proses: "Hanya Riwayat" }]
+		);
 		const wrapper = await open();
 		const options = formatSelect(wrapper).findAll("option").map((o) => o.text());
-		expect(options).toEqual([
-			"Template Manual",
-			"Dulux Colorlab — riwayat dengan rincian tinta",
-			"Propan Dispense — riwayat tanpa rincian tinta",
-		]);
-		await formatSelect(wrapper).setValue("Propan Dispense");
-		expect(wrapper.text()).toContain("Stok tinta dipotong lewat Tuang Tinta");
-		await formatSelect(wrapper).setValue("Dulux Colorlab");
-		expect(wrapper.text()).not.toContain("tetap lewat Template Manual");
+		expect(options).toEqual(["Pilih format", "DULUX — File mesin Dulux Colorlab", "PROPAN — File mesin Propan Dispense"]);
 	});
 
 	it("shows cans and cost per job and in total", async () => {
@@ -596,7 +605,7 @@ describe("PemakaianTintaDialog", () => {
 		await chooseMachineFile(wrapper, "Dulux Colorlab");
 
 		expect(wrapper.text()).toContain("riwayat tanpa rincian tinta");
-		expect(wrapper.text()).toContain("Upload file mesin hanya riwayat pembanding.");
+		expect(wrapper.text()).toContain("Upload ini hanya riwayat pembanding.");
 	});
 
 	it("lists a history-only upload without a Batalkan button", async () => {
@@ -607,7 +616,7 @@ describe("PemakaianTintaDialog", () => {
 					{ name: "IMT-2610-0001", brand: "AVIAN", status: "Tercatat", rows: 2, pending: 0,
 						can_cancel: false, sumber: "File Mesin", periode_dari: "2026-10-14", periode_sampai: "2026-10-14" },
 				];
-			if (method.endsWith("get_template_brands")) return [];
+			if (method.endsWith("get_template_brand_info")) return [];
 			if (method.endsWith("tinting_import.api.get_formats")) return [];
 		});
 		const wrapper = await open();

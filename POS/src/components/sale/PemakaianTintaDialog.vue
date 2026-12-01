@@ -46,98 +46,86 @@
 					<!-- New upload -->
 					<div class="border border-gray-200 rounded-lg p-3 flex flex-col gap-2" data-test="upload">
 						<div class="text-sm font-semibold text-gray-900">{{ __("Upload Baru") }}</div>
+						<!-- 1. Format (sudah per brand) + template -->
 						<div class="flex flex-wrap items-end gap-2">
-							<label class="text-xs text-gray-600 flex flex-col gap-1">
+							<label class="text-xs text-gray-600 flex flex-1 min-w-[14rem] flex-col gap-1">
 								{{ __("Format") }}
 								<select
-									v-model="format"
-									class="h-8 text-sm border border-gray-300 rounded px-2"
+									v-model="pilihan"
+									class="h-9 text-sm border border-gray-300 rounded px-2"
 									:aria-label="__('Format')"
+									data-test="pilih-format"
 								>
-									<option :value="MANUAL">{{ __("Template Manual") }}</option>
-									<option v-for="machine in formats" :key="machine.name" :value="machine.name">
-										{{ formatLabel(machine) }}
+									<option value="" disabled>{{ __("Pilih format") }}</option>
+									<option v-for="opsi in pilihanFormat" :key="opsi.value" :value="opsi.value">
+										{{ opsi.label }}
 									</option>
 								</select>
 							</label>
-							<template v-if="format === MANUAL">
-								<label class="text-xs text-gray-600 flex flex-col gap-1">
-									{{ __("Brand") }}
-									<select
-										v-model="brand"
-										class="h-8 text-sm border border-gray-300 rounded px-2"
-										:aria-label="__('Brand')"
-									>
-										<option :value="null" disabled>{{ __("Pilih brand") }}</option>
-										<option v-for="name in brands" :key="name" :value="name">
-											{{ brandLabel(name) }}
-										</option>
-									</select>
-								</label>
-							</template>
-							<label class="text-xs text-gray-600 flex flex-col gap-1">
-								{{ __("Periode Dari") }}
-								<input
-									v-model="periodeDari"
-									type="date"
-									class="h-8 text-sm border border-gray-300 rounded px-2"
-								/>
-							</label>
-							<label class="text-xs text-gray-600 flex flex-col gap-1">
-								{{ __("Periode Sampai") }}
-								<input
-									v-model="periodeSampai"
-									type="date"
-									class="h-8 text-sm border border-gray-300 rounded px-2"
-								/>
-							</label>
-							<template v-if="format === MANUAL">
-								<a
-									v-if="brand !== null"
-									:href="templateUrl"
-									class="h-8 inline-flex items-center px-3 text-sm rounded bg-gray-100 hover:bg-gray-200 text-gray-800"
-								>
-									{{ __("Download Template") }}
-								</a>
-								<span
-									v-else
-									class="h-8 inline-flex items-center px-3 text-sm rounded bg-gray-50 text-gray-400"
-								>
-									{{ __("Download Template") }}
-								</span>
-							</template>
-							<input
-								ref="fileInput"
-								type="file"
-								:accept="format === MANUAL ? '.xlsx,.csv' : '.xlsx,.xls,.csv'"
-								class="text-sm"
-								@change="onFileChosen"
-							/>
+							<a
+								v-if="format === MANUAL && brand !== null"
+								:href="templateUrl"
+								class="h-9 inline-flex items-center px-3 text-sm rounded bg-gray-100 hover:bg-gray-200 text-gray-800"
+								data-test="download-template"
+							>
+								{{ __("Download Template") }}
+							</a>
 						</div>
-						<p v-if="format === MANUAL && !brands.length && !loadingList" class="text-xs text-yellow-700">
-							{{ __("Belum ada tinta add on yang tercatat di gudang ini.") }}
+						<p v-if="!pilihanFormat.length && !loadingList" class="text-xs text-yellow-700">
+							{{ __("Belum ada tinta add on yang tercatat di cabang ini.") }}
 						</p>
-						<p v-if="format === MANUAL" class="text-xs text-gray-500">
-							{{
-								__(
-									"Isi kolom Qty Keluar dengan total pemakaian periode ini dalam satuan di template. Baris kosong dianggap tidak dipakai. Salah qty? Batalkan upload yang masih Diajukan lalu upload ulang; yang sudah disetujui minta dibatalkan Stock Manager."
-								)
-							}}
-						</p>
-						<template v-else>
-							<p class="text-xs text-gray-500">
+
+						<div class="border-t border-gray-200" />
+
+						<!-- 2. Tanggal + file -->
+						<div class="flex flex-wrap items-end gap-2">
+							<label class="text-xs text-gray-600 flex flex-col gap-1">
+								{{ __("Tanggal") }}
+								<input
+									v-model="tanggal"
+									type="date"
+									:max="today()"
+									class="h-9 text-sm border border-gray-300 rounded px-2"
+									data-test="tanggal"
+								/>
+							</label>
+							<label class="text-xs text-gray-600 flex flex-1 min-w-[14rem] flex-col gap-1">
+								{{ __("File") }}
+								<input
+									ref="fileInput"
+									type="file"
+									:accept="format === MANUAL ? '.xlsx,.csv' : '.xlsx,.xls,.csv'"
+									class="h-9 text-sm file:me-2 file:h-9 file:rounded file:border file:border-solid file:border-gray-300 file:bg-white file:text-gray-800 file:px-3"
+									data-test="file"
+									@change="onFileChosen"
+								/>
+							</label>
+						</div>
+
+						<!-- 3. Proses -->
+						<div class="flex flex-wrap items-center gap-3">
+							<Button
+								variant="solid"
+								theme="blue"
+								:loading="previewing"
+								:disabled="previewing || !bisaProses"
+								data-test="proses"
+								@click="proses"
+							>
+								{{ __("Proses") }}
+							</Button>
+							<span class="text-xs text-gray-500">
 								{{
-									__(
-										"Isi periode pemakaian, lalu pilih file asli dari mesin. Hanya job di periode itu yang diproses. Upload sore saat closing, setelah semua penjualan hari ini masuk."
-									)
+									format === MANUAL
+										? __("Isi kolom Qty Keluar dengan pemakaian tanggal ini, dalam satuan di template. Baris kosong dianggap tidak dipakai.")
+										: __("Upload sore saat closing, setelah semua penjualan hari ini masuk. Hanya job di tanggal itu yang diproses.")
 								}}
-							</p>
-							<p v-if="selectedFormat" class="text-xs text-blue-700">
-								{{ __("Upload file mesin hanya riwayat pembanding. Stok tinta dipotong lewat Tuang Tinta yang disetujui Kepala Toko.") }}
-							</p>
-						</template>
+							</span>
+						</div>
+						<p class="text-xs text-blue-700">
+							{{ __("Upload ini hanya riwayat pembanding. Stok tinta dipotong lewat Tuang Tinta yang disetujui Kepala Toko.") }}
+						</p>
 						<p v-if="error" class="text-sm text-red-600">{{ error }}</p>
-						<div v-if="previewing" class="text-sm text-gray-500">{{ __("Membaca file...") }}</div>
 					</div>
 
 					<!-- Preview: template manual -->
@@ -645,8 +633,13 @@ const emit = defineEmits(["update:modelValue"]);
 
 const show = ref(props.modelValue);
 const warehouse = ref("");
-const periodeDari = ref("");
-const periodeSampai = ref("");
+// Upload dilakukan tiap sore: satu tanggal, dikirim sebagai periode dari = sampai.
+const tanggal = ref(today());
+const periodeDari = computed(() => tanggal.value);
+const periodeSampai = computed(() => tanggal.value);
+const fileDipilih = ref(null);
+// "f:<format>" = file mesin, "m:<brand>" = template manual brand itu.
+const pilihan = ref("");
 const fileUrl = ref("");
 const fileInput = ref(null);
 const preview = ref(null);
@@ -658,7 +651,7 @@ const tab = ref("upload");
 const uploads = ref([]);
 const loadingList = ref(false);
 const cancelling = ref("");
-const brands = ref([]);
+const brandInfo = ref([]);
 const formats = ref([]);
 // null = not chosen yet; "" = tinta without a brand.
 const brand = ref(null);
@@ -679,6 +672,31 @@ const matchLegend = computed(() => {
 	}));
 });
 const reportBrands = computed(() => [...new Set(formats.value.map((machine) => machine.brand))].sort());
+
+// Template manual hanya untuk brand yang belum punya format file mesin aktif.
+// Urut per brand (tanpa brand paling akhir), file mesin sebelum template manual.
+const pilihanFormat = computed(() =>
+	[
+		...formats.value.map((machine) => ({
+			value: `f:${machine.name}`,
+			brand: machine.brand || "",
+			label: `${brandLabel(machine.brand || "")} — ${__("File mesin {0}", [machine.name])}`,
+		})),
+		...brandInfo.value
+			.filter((info) => !info.mesin_sejak)
+			.map((info) => ({
+				value: `m:${info.brand}`,
+				brand: info.brand,
+				label: `${brandLabel(info.brand)} — ${__("Template manual")}`,
+			})),
+	].sort(
+		(a, b) =>
+			Number(!a.brand) - Number(!b.brand) ||
+			a.brand.localeCompare(b.brand) ||
+			Number(a.value.startsWith("m:")) - Number(b.value.startsWith("m:"))
+	)
+);
+const bisaProses = computed(() => Boolean(pilihan.value && tanggal.value && fileDipilih.value));
 
 const selectedFormat = computed(() => formats.value.find((machine) => machine.name === format.value));
 
@@ -708,10 +726,15 @@ watch(warehouse, () => {
 	report.value = null;
 	loadUploads();
 });
-watch(format, () => resetUpload());
-watch([brand, periodeDari, periodeSampai], () => {
-	if (!fileUrl.value || !periodeDari.value || !periodeSampai.value) return;
-	if (format.value !== MANUAL || brand.value !== null) runPreview();
+watch(pilihan, (value) => {
+	format.value = value.startsWith("f:") ? value.slice(2) : MANUAL;
+	brand.value = value.startsWith("m:") ? value.slice(2) : null;
+	resetUpload();
+});
+// Hasil proses berlaku untuk tanggal itu saja: ganti tanggal = proses ulang.
+watch(tanggal, () => {
+	preview.value = null;
+	fileUrl.value = "";
 });
 
 function today() {
@@ -746,10 +769,6 @@ function processLabel(machine) {
 	return readsTinta(machine) ? __("riwayat dengan rincian tinta") : __("riwayat tanpa rincian tinta");
 }
 
-function formatLabel(machine) {
-	return `${machine.name} — ${processLabel(machine)}`;
-}
-
 function money(value) {
 	return Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 }
@@ -773,14 +792,14 @@ async function loadUploads() {
 	try {
 		const [list, names, machines] = await Promise.all([
 			call(`${METHOD}.list_uploads`, { warehouse: warehouse.value }),
-			call(`${METHOD}.get_template_brands`, { warehouse: warehouse.value }),
+			call(`${METHOD}.get_template_brand_info`, { warehouse: warehouse.value }),
 			call(`${IMPORT}.get_formats`, { warehouse: warehouse.value }),
 		]);
 		uploads.value = list || [];
-		brands.value = names || [];
+		brandInfo.value = names || [];
 		formats.value = machines || [];
-		if (!formats.value.some((machine) => machine.name === format.value)) format.value = MANUAL;
-		if (!brands.value.includes(brand.value)) brand.value = brands.value.length === 1 ? brands.value[0] : null;
+		const values = pilihanFormat.value.map((opsi) => opsi.value);
+		if (!values.includes(pilihan.value)) pilihan.value = values.length === 1 ? values[0] : "";
 	} catch (err) {
 		error.value = historyError.value = messageOf(err);
 	} finally {
@@ -790,6 +809,7 @@ async function loadUploads() {
 
 function resetUpload() {
 	fileUrl.value = "";
+	fileDipilih.value = null;
 	preview.value = null;
 	error.value = "";
 	if (fileInput.value) fileInput.value.value = "";
@@ -809,24 +829,19 @@ async function uploadFile(file) {
 	return data.message.file_url;
 }
 
-async function onFileChosen(event) {
-	const file = event.target.files?.[0];
+function onFileChosen(event) {
+	fileDipilih.value = event.target.files?.[0] || null;
+	fileUrl.value = "";
 	preview.value = null;
 	error.value = "";
-	if (!file) return;
-	if (format.value === MANUAL && (brand.value === null || !periodeDari.value || !periodeSampai.value)) {
-		error.value = __("Pilih brand dan isi periode dulu sebelum memilih file.");
-		event.target.value = "";
-		return;
-	}
-	if (format.value !== MANUAL && (!periodeDari.value || !periodeSampai.value)) {
-		error.value = __("Isi periode dulu sebelum memilih file.");
-		event.target.value = "";
-		return;
-	}
+}
+
+async function proses() {
+	if (!bisaProses.value || previewing.value) return;
 	previewing.value = true;
+	error.value = "";
 	try {
-		fileUrl.value = await uploadFile(file);
+		if (!fileUrl.value) fileUrl.value = await uploadFile(fileDipilih.value);
 	} catch (err) {
 		error.value = messageOf(err);
 		previewing.value = false;
@@ -884,8 +899,7 @@ async function submitUpload() {
 			});
 		}
 		resetUpload();
-		periodeDari.value = "";
-		periodeSampai.value = "";
+		tanggal.value = today();
 		await loadUploads();
 		// Setelah Ajukan, SPG langsung melihat status uploadnya.
 		tab.value = "riwayat";

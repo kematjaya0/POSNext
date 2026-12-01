@@ -238,6 +238,7 @@ describe("PemakaianTintaDialog", () => {
 			"(Tanpa Brand) — Template manual",
 		]);
 		expect(wrapper.find('[data-test="download-template"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="download-template-nonaktif"]').exists()).toBe(true);
 
 		await formatSelect(wrapper).setValue("m:NIPPON");
 		const link = () => wrapper.find('[data-test="download-template"]');
@@ -245,7 +246,7 @@ describe("PemakaianTintaDialog", () => {
 		await formatSelect(wrapper).setValue("m:");
 		expect(link().attributes("href")).toMatch(/&brand=$/);
 		await formatSelect(wrapper).setValue("f:Dulux Colorlab");
-		expect(link().exists()).toBe(false);
+		expect(link().attributes("href")).toContain("&brand=DULUX");
 	});
 
 	it("picks the only choice by itself", async () => {
@@ -457,12 +458,12 @@ describe("PemakaianTintaDialog", () => {
 		expect(call).not.toHaveBeenCalledWith("nextend.tinting_import.api.preview", expect.anything());
 	});
 
-	it("reads a machine file for one date, without template download", async () => {
+	it("reads a machine file for one date; template of its brand still downloadable", async () => {
 		respond(MACHINE_OK);
 		const wrapper = await open();
 		await chooseMachineFile(wrapper);
 
-		expect(wrapper.find('[data-test="download-template"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="download-template"]').attributes("href")).toContain("&brand=DULUX");
 		expect(call).toHaveBeenCalledWith("nextend.tinting_import.api.preview", MACHINE_ARGS);
 		expect(wrapper.text()).toContain("Stok tinta dipotong lewat Tuang Tinta");
 	});

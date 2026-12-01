@@ -63,13 +63,21 @@
 								</select>
 							</label>
 							<a
-								v-if="format === MANUAL && brand !== null"
+								v-if="brandTemplate !== null"
 								:href="templateUrl"
 								class="h-9 inline-flex items-center px-3 text-sm rounded bg-gray-100 hover:bg-gray-200 text-gray-800"
 								data-test="download-template"
 							>
 								{{ __("Download Template") }}
 							</a>
+							<span
+								v-else
+								class="h-9 inline-flex items-center px-3 text-sm rounded bg-gray-50 text-gray-400"
+								:title="__('Pilih format dulu')"
+								data-test="download-template-nonaktif"
+							>
+								{{ __("Download Template") }}
+							</span>
 						</div>
 						<p v-if="!pilihanFormat.length && !loadingList" class="text-xs text-yellow-700">
 							{{ __("Belum ada tinta add on yang tercatat di cabang ini.") }}
@@ -700,10 +708,14 @@ const bisaProses = computed(() => Boolean(pilihan.value && tanggal.value && file
 
 const selectedFormat = computed(() => formats.value.find((machine) => machine.name === format.value));
 
+// Template isian manual tersedia untuk semua brand, juga yang diunggah lewat file mesin.
+const brandTemplate = computed(() =>
+	format.value === MANUAL ? brand.value : selectedFormat.value ? selectedFormat.value.brand || "" : null
+);
 const templateUrl = computed(
 	() =>
 		`/api/method/${METHOD}.download_template?warehouse=${encodeURIComponent(warehouse.value)}` +
-		`&brand=${encodeURIComponent(brand.value ?? "")}`
+		`&brand=${encodeURIComponent(brandTemplate.value ?? "")}`
 );
 
 watch(

@@ -1,8 +1,8 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Pemakaian Tinta'), size: '3xl' }">
+	<Dialog v-model="show" :options="{ title: __('Tinta'), size: '3xl' }">
 		<template #body-content>
 			<div class="flex flex-col gap-3 text-start">
-				<div class="flex items-center gap-2">
+				<div v-show="tab !== 'tuang'" class="flex items-center gap-2">
 					<select
 						v-model="warehouse"
 						class="flex-1 h-8 text-sm border border-gray-300 rounded px-2"
@@ -36,6 +36,10 @@
 							({{ uploads.length }})
 						</span>
 					</button>
+				</div>
+
+				<div v-show="tab === 'tuang'" role="tabpanel" data-test="panel-tuang">
+					<TuangTintaPanel :active="show && tab === 'tuang'" />
 				</div>
 
 				<div v-show="tab === 'upload'" class="flex flex-col gap-3" role="tabpanel" data-test="panel-upload">
@@ -599,12 +603,14 @@
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
+import TuangTintaPanel from "./TuangTintaPanel.vue";
 
 const METHOD = "nextend.pemakaian_tinta";
 const IMPORT = "nextend.tinting_import.api";
 const MANUAL = "__manual__";
 const ROW_CLASS = { error: "bg-red-50", warning: "bg-yellow-50", ok: "" };
 const TABS = [
+	{ key: "tuang", label: "Tuang" },
 	{ key: "upload", label: "Upload" },
 	{ key: "riwayat", label: "Riwayat" },
 	{ key: "laporan", label: "Laporan" },
@@ -690,7 +696,7 @@ watch(
 			warehouse.value = props.warehouses.includes(props.defaultWarehouse)
 				? props.defaultWarehouse
 				: props.warehouses[0] || "";
-			tab.value = "upload";
+			tab.value = "tuang";
 			resetUpload();
 			loadUploads();
 		}

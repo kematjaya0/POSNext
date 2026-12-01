@@ -306,15 +306,18 @@ describe("PemakaianTintaDialog", () => {
 	});
 
 	describe("tab", () => {
-		it("opens on Upload; Riwayat and Laporan are separate tabs", async () => {
+		it("opens on Tuang; Upload, Riwayat and Laporan are separate tabs", async () => {
 			respond(PREVIEW_OK);
 			const wrapper = await open();
+			expect(shown(wrapper, "tuang")).toBe(true);
+			expect(wrapper.find('[data-test="tab-tuang"]').attributes("aria-selected")).toBe("true");
+
+			await openTab(wrapper, "upload");
 			expect([shown(wrapper, "upload"), shown(wrapper, "riwayat"), shown(wrapper, "laporan")]).toEqual([
 				true,
 				false,
 				false,
 			]);
-			expect(wrapper.find('[data-test="tab-upload"]').attributes("aria-selected")).toBe("true");
 			expect(wrapper.find('[data-test="tab-riwayat"]').text().replace(/\s+/g, " ")).toBe("Riwayat (2)");
 
 			await openTab(wrapper, "riwayat");
@@ -340,9 +343,10 @@ describe("PemakaianTintaDialog", () => {
 			expect(ajukan(wrapper).element.disabled).toBe(false);
 		});
 
-		it("moves to Riwayat after Ajukan, and back to Upload when reopened", async () => {
+		it("moves to Riwayat after Ajukan, and back to Tuang when reopened", async () => {
 			respond(MACHINE_OK);
 			const wrapper = await open();
+			await openTab(wrapper, "upload");
 			await chooseMachineFile(wrapper);
 			await ajukan(wrapper).trigger("click");
 			await flushPromises();
@@ -351,12 +355,13 @@ describe("PemakaianTintaDialog", () => {
 			await wrapper.setProps({ modelValue: false });
 			await wrapper.setProps({ modelValue: true });
 			await flushPromises();
-			expect(shown(wrapper, "upload")).toBe(true);
+			expect(shown(wrapper, "tuang")).toBe(true);
 		});
 
 		it("stays on Upload when Ajukan fails", async () => {
 			respond(MACHINE_OK);
 			const wrapper = await open();
+			await openTab(wrapper, "upload");
 			await chooseMachineFile(wrapper);
 			call.mockImplementation(async (method) => {
 				if (method.endsWith("tinting_import.api.submit")) throw new Error("Stok tidak cukup");

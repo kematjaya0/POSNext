@@ -75,6 +75,7 @@ declare module 'vue' {
     Toast: typeof import('./src/components/common/Toast.vue')['default']
     TransferShiftDialog: typeof import('./src/components/sale/TransferShiftDialog.vue')['default']
     TranslatedHTML: typeof import('./src/components/common/TranslatedHTML.vue')['default']
+    TuangTintaPanel: typeof import('./src/components/sale/TuangTintaPanel.vue')['default']
     UserMenu: typeof import('./src/components/common/UserMenu.vue')['default']
     WarehouseAvailabilityDialog: typeof import('./src/components/sale/WarehouseAvailabilityDialog.vue')['default']
     WarehouseStockList: typeof import('./src/components/sale/WarehouseStockList.vue')['default']

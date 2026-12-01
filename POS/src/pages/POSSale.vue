@@ -38,7 +38,7 @@
 						@click="showPemakaianTintaDialog = true"
 						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3 transition-colors"
 					>
-						<span>{{ __("Pemakaian Tinta") }}</span>
+						<span>{{ __("Tinta") }}</span>
 					</button>
 					<button
 						v-if="pengeluaranKas.allowed && !offlineStore.isOffline"

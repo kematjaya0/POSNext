@@ -18,8 +18,8 @@ import TuangTintaPanel from "@/components/sale/TuangTintaPanel.vue";
 
 const M = "nextend.tuang_tinta";
 const TINTA = [
-	{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", uom: "Liter", isi: 1000, stok_kemasan: 3, error: null },
-	{ item_code: "PRP-RED", item_name: "TINTA PROPAN  RED", uom: "Liter", isi: 1000, stok_kemasan: 1, error: null },
+	{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", uom: "Liter", isi: 1000, stok_kemasan: 3, saldo_kanister: 1250.4, error: null },
+	{ item_code: "PRP-RED", item_name: "TINTA PROPAN  RED", uom: "Liter", isi: 1000, stok_kemasan: 1, saldo_kanister: -40, error: null },
 	{ item_code: "PRP-BLACK", item_name: "TINTA PROPAN  BLACK", uom: null, isi: null, stok_kemasan: 0, error: "belum punya kemasan" },
 ];
 const BARU = {
@@ -107,6 +107,20 @@ describe("TuangTintaPanel", () => {
 		await stepper.find('button[aria-label="Kurangi"]').trigger("click");
 		expect(wrapper.find('[data-test="pilih-PRP-RED"]').exists()).toBe(false);
 		expect(wrapper.find('[data-test="ajukan-tuang"]').element.disabled).toBe(true);
+	});
+
+	it("kartu tinta menampilkan isi kanister di mesin dan menandai yang hampir habis", async () => {
+		respond();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+
+		const blue = wrapper.find('[data-test="tinta-PRP-BLUE"] [data-test="isi-mesin"]');
+		expect(blue.text()).toBe("Di mesin ± 1.250 ml");
+		// Saldo negatif (pemakaian belum ada tuangannya) tampil sebagai kosong bagi SPG.
+		const red = wrapper.find('[data-test="tinta-PRP-RED"] [data-test="isi-mesin"]');
+		expect(red.text()).toContain("Di mesin ± 0 ml");
+		expect(red.text()).toContain("Hampir habis");
+		expect(wrapper.find('[data-test="tinta-PRP-BLACK"] [data-test="isi-mesin"]').exists()).toBe(false);
 	});
 
 	it("ajukan memakai id permintaan yang sama saat dikirim ulang, lalu kembali ke daftar", async () => {

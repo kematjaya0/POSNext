@@ -6,97 +6,92 @@
 		<div v-else-if="!items.length" class="px-4 py-8 text-center text-sm text-gray-500" data-test="kosong">
 			{{ kosong }}
 		</div>
-		<table v-else class="w-full text-sm">
-			<thead class="bg-gray-50 text-xs text-gray-500">
-				<tr>
-					<th class="px-3 py-2 text-start font-medium">{{ __("Permohonan") }}</th>
-					<th class="px-3 py-2 text-start font-medium">{{ __("Tinta") }}</th>
-					<th class="px-3 py-2 text-start font-medium">{{ __("Oleh") }}</th>
-					<th class="px-3 py-2" />
-				</tr>
-			</thead>
-			<tbody>
-				<template v-for="doc in items" :key="doc.name">
-					<tr class="border-t border-gray-100 align-top" :data-test="`tuang-${doc.name}`">
-						<td class="px-3 py-2.5 whitespace-nowrap">
-							<div class="font-medium text-gray-900">
-								{{ doc.brand }}
-								<span v-if="showCabang" class="ms-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-normal text-gray-600">
-									{{ doc.cabang }}
-								</span>
-							</div>
-							<div class="text-xs text-gray-500">{{ waktu(doc) }}</div>
-							<div class="text-xs text-gray-400">{{ doc.name }}</div>
-						</td>
-						<td class="px-3 py-2.5">
-							<div v-for="row in doc.tinta" :key="row.item_code" class="text-gray-800">
-								{{ shortName(row.item_name, doc.brand) }}
-								<span class="text-gray-500">{{ row.qty_kemasan }} {{ row.uom }}</span>
-							</div>
-							<div v-if="doc.alasan_batal" class="mt-1 text-xs text-gray-500">
-								{{ __("Alasan: {0}", [doc.alasan_batal]) }}
-							</div>
-						</td>
-						<td class="px-3 py-2.5 text-gray-700">
-							<div>{{ doc.diajukan_oleh }}</div>
-							<div v-if="doc.diputuskan_oleh && doc.status !== 'Baru'" class="text-xs text-gray-500">
-								{{
-									doc.status === "Disetujui"
-										? __("Disetujui {0}", [doc.diputuskan_oleh])
-										: __("Dibatalkan {0}", [doc.diputuskan_oleh])
-								}}
-							</div>
-						</td>
-						<td class="px-3 py-2.5">
-							<div class="flex justify-end gap-2">
-								<Button
-									v-if="doc.bisa_setujui && batal.name !== doc.name"
-									variant="solid"
-									theme="blue"
-									:loading="acting === doc.name"
-									data-test="setujui"
-									@click="setujui(doc)"
-								>
-									{{ __("Setujui") }}
-								</Button>
-								<Button
-									v-if="doc.bisa_batal && batal.name !== doc.name"
-									variant="subtle"
-									data-test="batalkan"
-									@click="Object.assign(batal, { name: doc.name, alasan: '' })"
-								>
-									{{ __("Batalkan") }}
-								</Button>
-							</div>
-						</td>
-					</tr>
-					<tr v-if="batal.name === doc.name" class="bg-red-50/50" data-test="form-batal">
-						<td colspan="4" class="px-3 py-2.5">
-							<div class="flex flex-wrap items-center gap-2">
-								<input
-									v-model="batal.alasan"
-									class="h-9 min-w-[16rem] flex-1 rounded-md border border-gray-300 px-2 text-sm"
-									:placeholder="doc.perlu_alasan ? __('Alasan pembatalan (wajib)') : __('Alasan (boleh dikosongkan)')"
-									:aria-label="__('Alasan')"
-									data-test="alasan"
-								/>
-								<Button variant="subtle" @click="batal.name = ''">{{ __("Tidak jadi") }}</Button>
-								<Button
-									variant="solid"
-									theme="red"
-									:loading="acting === doc.name"
-									:disabled="doc.perlu_alasan && !batal.alasan.trim()"
-									data-test="konfirmasi-batal"
-									@click="konfirmasiBatal(doc)"
-								>
-									{{ doc.status === "Disetujui" ? __("Batalkan & kembalikan stok") : __("Batalkan permohonan") }}
-								</Button>
-							</div>
-						</td>
-					</tr>
-				</template>
-			</tbody>
-		</table>
+		<!-- Kartu bertumpuk: di HP tombol aksi pindah ke bawah, tidak terpotong seperti tabel. -->
+		<ul v-else class="divide-y divide-gray-100">
+			<li v-for="doc in items" :key="doc.name" class="px-3 py-3" :data-test="`tuang-${doc.name}`">
+				<div class="flex flex-wrap items-start gap-x-4 gap-y-2">
+					<div class="min-w-[8rem]">
+						<div class="font-semibold text-gray-900">
+							{{ doc.brand }}
+							<span v-if="showCabang" class="ms-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-normal text-gray-600">
+								{{ doc.cabang }}
+							</span>
+						</div>
+						<div class="text-xs text-gray-500">{{ waktu(doc) }} · {{ doc.diajukan_oleh }}</div>
+						<div class="text-xs text-gray-400">{{ doc.name }}</div>
+						<div v-if="doc.diputuskan_oleh && doc.status !== 'Baru'" class="text-xs text-gray-500">
+							{{
+								doc.status === "Disetujui"
+									? __("Disetujui {0}", [doc.diputuskan_oleh])
+									: __("Dibatalkan {0}", [doc.diputuskan_oleh])
+							}}
+						</div>
+					</div>
+					<div class="flex flex-1 flex-wrap gap-1.5">
+						<span
+							v-for="row in doc.tinta"
+							:key="row.item_code"
+							class="rounded-md bg-gray-100 px-2 py-1 text-sm text-gray-800"
+						>
+							{{ shortName(row.item_name, doc.brand) }}
+							<span class="font-semibold">{{ row.qty_kemasan }} {{ row.uom }}</span>
+						</span>
+					</div>
+					<div
+						v-if="batal.name !== doc.name && (doc.bisa_setujui || doc.bisa_batal)"
+						class="flex w-full justify-end gap-2 sm:w-auto"
+					>
+						<Button
+							v-if="doc.bisa_batal"
+							variant="subtle"
+							data-test="batalkan"
+							@click="Object.assign(batal, { name: doc.name, alasan: '' })"
+						>
+							{{ __("Batalkan") }}
+						</Button>
+						<Button
+							v-if="doc.bisa_setujui"
+							variant="solid"
+							theme="blue"
+							:loading="acting === doc.name"
+							data-test="setujui"
+							@click="setujui(doc)"
+						>
+							{{ __("Setujui") }}
+						</Button>
+					</div>
+				</div>
+				<div v-if="doc.alasan_batal" class="mt-1 text-xs text-gray-500">
+					{{ __("Alasan: {0}", [doc.alasan_batal]) }}
+				</div>
+				<div
+					v-if="batal.name === doc.name"
+					class="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-red-50 p-2"
+					data-test="form-batal"
+				>
+					<input
+						v-model="batal.alasan"
+						class="h-9 min-w-0 flex-1 basis-full rounded-md border border-gray-300 px-2 text-sm sm:basis-auto"
+						:placeholder="doc.perlu_alasan ? __('Alasan pembatalan (wajib)') : __('Alasan (boleh dikosongkan)')"
+						:aria-label="__('Alasan')"
+						data-test="alasan"
+					/>
+					<div class="flex w-full justify-end gap-2 sm:w-auto">
+						<Button variant="subtle" @click="batal.name = ''">{{ __("Tidak jadi") }}</Button>
+						<Button
+							variant="solid"
+							theme="red"
+							:loading="acting === doc.name"
+							:disabled="doc.perlu_alasan && !batal.alasan.trim()"
+							data-test="konfirmasi-batal"
+							@click="konfirmasiBatal(doc)"
+						>
+							{{ doc.status === "Disetujui" ? __("Batalkan & kembalikan stok") : __("Batalkan permohonan") }}
+						</Button>
+					</div>
+				</div>
+			</li>
+		</ul>
 	</div>
 </template>
 

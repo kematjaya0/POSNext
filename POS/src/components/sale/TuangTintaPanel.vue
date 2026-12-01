@@ -83,6 +83,9 @@
 					</button>
 				</div>
 
+				<p v-if="brand" class="text-xs text-gray-500">
+					{{ __("Di mesin = perkiraan isi kanister: tinta yang sudah dituang dikurangi pemakaian di file mesin yang sudah diupload.") }}
+				</p>
 				<div v-if="brand" class="grid grid-cols-2 gap-2 md:grid-cols-3" data-test="tinta-grid">
 					<div
 						v-for="row in tinta"
@@ -98,17 +101,23 @@
 							<div class="text-xs text-gray-400">{{ row.item_code }}</div>
 						</div>
 						<div v-if="row.error" class="mt-1 text-xs text-red-600">{{ __("Kemasan belum diatur di data item") }}</div>
-						<div v-else-if="!qty[row.item_code]" class="mt-1 text-xs text-gray-500">
-							{{ row.stok_kemasan ? __("Stok {0} {1}", [row.stok_kemasan, row.uom]) : __("Stok habis") }}
+						<div v-else class="mt-1 text-xs leading-5">
+							<div :class="hampirHabis(row) ? 'font-semibold text-orange-600' : 'text-gray-600'" data-test="isi-mesin">
+								{{ __("Di mesin ± {0} ml", [isiMesin(row)]) }}
+								<span v-if="hampirHabis(row)" class="block">{{ __("Hampir habis") }}</span>
+							</div>
+							<div class="text-gray-500">
+								{{ row.stok_kemasan ? __("Stok {0} {1}", [row.stok_kemasan, row.uom]) : __("Stok habis") }}
+							</div>
 						</div>
-						<div v-else class="mt-2 flex items-center justify-between gap-2" :data-test="`pilih-${row.item_code}`">
+						<div v-if="qty[row.item_code]" class="mt-2 flex items-center justify-between gap-2" :data-test="`pilih-${row.item_code}`">
 							<button
 								type="button"
-								class="h-9 w-9 rounded-md border border-gray-300 bg-white text-lg leading-none"
+								class="flex h-9 w-9 items-center justify-center rounded-md border border-gray-300 bg-white"
 								:aria-label="__('Kurangi')"
 								@click.stop="ubah(row, -1)"
 							>
-								&minus;
+								<FeatherIcon name="minus" class="h-4 w-4" />
 							</button>
 							<div class="text-center">
 								<div class="text-lg font-semibold leading-none" data-test="qty">{{ qty[row.item_code] }}</div>
@@ -116,12 +125,12 @@
 							</div>
 							<button
 								type="button"
-								class="h-9 w-9 rounded-md border border-gray-300 bg-white text-lg leading-none disabled:opacity-40"
+								class="flex h-9 w-9 items-center justify-center rounded-md border border-gray-300 bg-white disabled:opacity-40"
 								:aria-label="__('Tambah')"
 								:disabled="qty[row.item_code] >= row.stok_kemasan"
 								@click.stop="ubah(row, 1)"
 							>
-								+
+								<FeatherIcon name="plus" class="h-4 w-4" />
 							</button>
 						</div>
 					</div>
@@ -238,6 +247,16 @@ function shortName(name, brandName) {
 	const skip = new Set(["TINTA", String(brandName || "").toUpperCase()]);
 	const rest = words.filter((word) => !skip.has(word.toUpperCase()));
 	return rest.length ? rest.join(" ") : name;
+}
+
+function isiMesin(row) {
+	// Negatif = pemakaian mesin belum ada tuangannya; itu urusan laporan, bagi SPG kanister kosong.
+	return angka(Math.max(0, Math.round(row.saldo_kanister || 0)));
+}
+
+// Kurang dari seperempat kemasan: saatnya menuang lagi.
+function hampirHabis(row) {
+	return !row.error && row.isi > 0 && (row.saldo_kanister || 0) < row.isi / 4;
 }
 
 function bisaDipilih(row) {

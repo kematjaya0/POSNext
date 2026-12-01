@@ -87,6 +87,22 @@ const MACHINE_OK = {
 	nota_tanpa_job: [],
 };
 
+// Template global memakai bentuk preview file mesin (job per baris), tanpa lembar Excel.
+const GLOBAL_OK = {
+	...MACHINE_OK,
+	format: { name: "Template Global PROPAN", brand: "PROPAN", jenis_proses: "Rincian Tinta", versi: null, satuan_mesin: "Mililiter" },
+	sheet: null,
+	periode: { dari: "2026-09-30", sampai: "2026-09-30" },
+};
+const GLOBAL_BAD = {
+	...GLOBAL_OK,
+	can_submit: false,
+	errors: ["Baris 3: Nama Colorant XX tidak dikenal untuk brand ini"],
+	alasan: ["Isi file tidak sesuai format - lihat pesan merah di atas. Hubungi Stock Manager."],
+	rows: [],
+	jobs: [],
+};
+
 const REPORT = {
 	periode: { dari: "2026-10-12", sampai: "2026-10-14" },
 	brands: [
@@ -121,8 +137,8 @@ function respond(preview, brands = ["NIPPON", "PROPAN", ""], machines = [MACHINE
 		if (method.endsWith("get_template_brand_info"))
 			return brands.map((brand) => (typeof brand === "string" ? { brand, mesin_sejak: null } : brand));
 		if (method.endsWith("tinting_import.api.get_formats")) return machines;
-		if (method.endsWith("preview_upload")) return preview;
-		if (method.endsWith("submit_upload")) return "PMT-0003";
+		if (method.endsWith("template_global.preview")) return preview;
+		if (method.endsWith("template_global.submit")) return "IMT-2609-0001";
 		if (method.endsWith("tinting_import.api.preview")) return preview;
 		if (method.endsWith("tinting_import.api.submit")) return "IMT-2610-0001";
 		if (method.endsWith("tinting_import.api.report")) return report;
@@ -216,7 +232,7 @@ describe("PemakaianTintaDialog", () => {
 	it("opens on the shift warehouse with its upload history and template link", async () => {
 		respond(PREVIEW_OK);
 		const wrapper = await open();
-		expect(wrapper.find("select").element.value).toBe("WH B");
+		expect(wrapper.find('[data-test="gudang-upload"]').element.value).toBe("WH B");
 		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.list_uploads", { warehouse: "WH B" });
 		expect(wrapper.text()).toContain("PMT-0001");
 		expect(wrapper.text()).toContain("1 pending");
@@ -233,9 +249,9 @@ describe("PemakaianTintaDialog", () => {
 		expect(options).toEqual([
 			"Pilih format",
 			"DULUX — File mesin Dulux Colorlab",
-			"NIPPON — Template manual",
-			"PROPAN — Template manual",
-			"(Tanpa Brand) — Template manual",
+			"NIPPON — Template global",
+			"PROPAN — Template global",
+			"(Tanpa Brand) — Template global",
 		]);
 		expect(wrapper.find('[data-test="download-template"]').exists()).toBe(false);
 		expect(wrapper.find('[data-test="download-template-nonaktif"]').exists()).toBe(true);
@@ -294,36 +310,71 @@ describe("PemakaianTintaDialog", () => {
 		});
 	});
 
-	it("previews the file and submits it", async () => {
-		respond(PREVIEW_OK);
+	it("template global: previews per job and submits without approval", async () => {
+		respond(GLOBAL_OK);
 		const wrapper = await open();
 		await chooseFile(wrapper);
 
-		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.preview_upload", {
+		expect(call).toHaveBeenCalledWith("nextend.tinting_import.template_global.preview", {
 			warehouse: "WH B",
 			brand: "PROPAN",
-			periode_dari: "2026-09-30",
-			periode_sampai: "2026-09-30",
+			tanggal: "2026-09-30",
 			file_url: "/private/files/pakai.xlsx",
 		});
-		expect(wrapper.text()).toContain("akan Pending");
+		expect(call).not.toHaveBeenCalledWith("nextend.pemakaian_tinta.preview_upload", expect.anything());
+		expect(wrapper.text()).toContain("Template Global PROPAN");
+		expect(wrapper.find('[data-test="cek-nota"]').exists()).toBe(true);
 		expect(ajukan(wrapper).element.disabled).toBe(false);
 
 		await ajukan(wrapper).trigger("click");
 		await flushPromises();
-		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.submit_upload", expect.objectContaining({
+		expect(call).toHaveBeenCalledWith("nextend.tinting_import.template_global.submit", {
+			warehouse: "WH B",
+			brand: "PROPAN",
+			tanggal: "2026-09-30",
 			file_url: "/private/files/pakai.xlsx",
-		}));
+		});
 		expect(ajukan(wrapper)).toBeUndefined(); // preview cleared
 	});
 
-	it("blocks submitting while the preview has errors", async () => {
-		respond(PREVIEW_BAD);
+	it("blocks submitting while the template has errors", async () => {
+		respond(GLOBAL_BAD);
 		const wrapper = await open();
 		await chooseFile(wrapper);
-		expect(wrapper.text()).toContain("Periode beririsan");
-		expect(wrapper.text()).toContain("tidak ditemukan");
+		expect(wrapper.text()).toContain("Nama Colorant XX tidak dikenal");
 		expect(ajukan(wrapper).element.disabled).toBe(true);
+	});
+
+	it("warehouse sits next to the date; Riwayat has its own warehouse, period and brand filter", async () => {
+		respond(GLOBAL_OK);
+		const wrapper = await open();
+		expect(wrapper.find('select[aria-label="Gudang Riwayat"]').exists()).toBe(true);
+		const filter = wrapper.find('[data-test="filter-riwayat"]');
+		expect(filter.find('[data-test="riwayat-brand"]').findAll("option").map((o) => o.text())).toEqual([
+			"Semua",
+			"DULUX",
+			"NIPPON",
+			"PROPAN",
+			"(Tanpa Brand)",
+		]);
+
+		call.mockClear();
+		await filter.find('[data-test="riwayat-dari"]').setValue("2026-10-01");
+		await filter.find('[data-test="riwayat-sampai"]').setValue("2026-10-31");
+		await filter.find('[data-test="riwayat-brand"]').setValue("PROPAN");
+		await flushPromises();
+		expect(call).toHaveBeenLastCalledWith("nextend.tinting_import.api.get_formats", { warehouse: "WH B" });
+		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.list_uploads", {
+			warehouse: "WH B",
+			periode_dari: "2026-10-01",
+			periode_sampai: "2026-10-31",
+			brand: "PROPAN",
+		});
+
+		await wrapper.find('select[aria-label="Gudang Riwayat"]').setValue("WH A");
+		await flushPromises();
+		expect(wrapper.find('[data-test="gudang-upload"]').element.value).toBe("WH A");
+		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.list_uploads", expect.objectContaining({ warehouse: "WH A" }));
 	});
 
 	it("shows a failed upload instead of a preview", async () => {
@@ -450,12 +501,15 @@ describe("PemakaianTintaDialog", () => {
 
 	// -- mesin tinting ------------------------------------------------------
 
-	it("template manual reads the manual preview", async () => {
-		respond(PREVIEW_OK);
+	it("template global reads through its own endpoint, not the machine one", async () => {
+		respond(GLOBAL_OK);
 		const wrapper = await open();
 		await chooseFile(wrapper);
-		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.preview_upload", expect.anything());
+		expect(call).toHaveBeenCalledWith("nextend.tinting_import.template_global.preview", expect.anything());
 		expect(call).not.toHaveBeenCalledWith("nextend.tinting_import.api.preview", expect.anything());
+		expect(wrapper.find('[data-test="download-template"]').attributes("href")).toContain(
+			"/api/method/nextend.tinting_import.template_global.download_template?"
+		);
 	});
 
 	it("reads a machine file for one date; template of its brand still downloadable", async () => {

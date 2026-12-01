@@ -128,8 +128,8 @@
 									)
 								}}
 							</p>
-							<p v-if="selectedFormat && !cutsStock(selectedFormat)" class="text-xs text-blue-700">
-								{{ __("Format ini hanya mencatat job dan cost. Stok tinta brand ini tetap lewat Template Manual.") }}
+							<p v-if="selectedFormat" class="text-xs text-blue-700">
+								{{ __("Upload file mesin hanya riwayat pembanding. Stok tinta dipotong lewat Tuang Tinta yang disetujui Kepala Toko.") }}
 							</p>
 						</template>
 						<p v-if="error" class="text-sm text-red-600">{{ error }}</p>
@@ -214,9 +214,6 @@
 								{{ processLabel(preview.format) }} · {{ __("versi {0}", [preview.format.versi]) }}
 							</span>
 						</div>
-						<p v-if="!cutsStock(preview.format)" class="text-xs text-blue-700">
-							{{ __("Dicatat saja, stok tidak berubah") }}
-						</p>
 						<ul v-if="preview.errors.length" class="text-sm text-red-600 list-disc ps-5">
 							<li v-for="message in preview.errors" :key="message">{{ message }}</li>
 						</ul>
@@ -520,7 +517,7 @@
 							<div class="flex flex-wrap items-center gap-3 text-sm">
 								<span class="font-semibold text-gray-900">{{ entry.brand }}</span>
 								<span class="text-gray-500">
-									{{ entry.potong_stok ? __("memotong stok tinta") : __("dicatat saja") }}
+									{{ __("riwayat") }}
 								</span>
 								<span>{{ __("{0} job", [entry.jobs]) }}</span>
 								<span>{{ __("{0} kaleng", [entry.kaleng]) }}</span>
@@ -735,12 +732,12 @@ async function loadReport() {
 	}
 }
 
-function cutsStock(machine) {
-	return machine?.jenis_proses === "Potong Stok";
+function readsTinta(machine) {
+	return machine?.jenis_proses === "Rincian Tinta";
 }
 
 function processLabel(machine) {
-	return cutsStock(machine) ? __("memotong stok tinta") : __("dicatat saja, stok tidak berubah");
+	return readsTinta(machine) ? __("riwayat dengan rincian tinta") : __("riwayat tanpa rincian tinta");
 }
 
 function formatLabel(machine) {

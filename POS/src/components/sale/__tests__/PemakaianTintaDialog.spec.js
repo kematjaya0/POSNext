@@ -36,13 +36,13 @@ const PREVIEW_BAD = {
 const MACHINE_FORMAT = {
 	name: "Dulux Colorlab",
 	brand: "DULUX",
-	jenis_proses: "Potong Stok",
+	jenis_proses: "Rincian Tinta",
 	satuan_mesin: "Shot Dulux",
 };
 const MACHINE_OK = {
 	can_submit: true,
 	errors: [],
-	format: { name: "Dulux Colorlab", brand: "DULUX", jenis_proses: "Potong Stok", versi: 1, satuan_mesin: "Shot Dulux" },
+	format: { name: "Dulux Colorlab", brand: "DULUX", jenis_proses: "Rincian Tinta", versi: 1, satuan_mesin: "Shot Dulux" },
 	alasan: [],
 	sheet: {
 		baris_header: 1,
@@ -448,17 +448,17 @@ describe("PemakaianTintaDialog", () => {
 		expect(call).not.toHaveBeenCalledWith("nextend.tinting_import.api.preview", expect.anything());
 	});
 
-	it("names each format by what it does to stock", async () => {
+	it("names each format by what it records", async () => {
 		respond(MACHINE_OK, ["DULUX"], [MACHINE_FORMAT, { ...MACHINE_FORMAT, name: "Propan Dispense", jenis_proses: "Hanya Riwayat" }]);
 		const wrapper = await open();
 		const options = formatSelect(wrapper).findAll("option").map((o) => o.text());
 		expect(options).toEqual([
 			"Template Manual",
-			"Dulux Colorlab — memotong stok tinta",
-			"Propan Dispense — dicatat saja, stok tidak berubah",
+			"Dulux Colorlab — riwayat dengan rincian tinta",
+			"Propan Dispense — riwayat tanpa rincian tinta",
 		]);
 		await formatSelect(wrapper).setValue("Propan Dispense");
-		expect(wrapper.text()).toContain("Stok tinta brand ini tetap lewat Template Manual.");
+		expect(wrapper.text()).toContain("Stok tinta dipotong lewat Tuang Tinta");
 		await formatSelect(wrapper).setValue("Dulux Colorlab");
 		expect(wrapper.text()).not.toContain("tetap lewat Template Manual");
 	});
@@ -581,7 +581,7 @@ describe("PemakaianTintaDialog", () => {
 		expect(call).toHaveBeenCalledWith("nextend.tinting_import.api.submit", MACHINE_ARGS);
 	});
 
-	it("says a history-only format does not change stock", async () => {
+	it("says machine uploads never change stock", async () => {
 		respond({
 			...MACHINE_OK,
 			format: { ...MACHINE_OK.format, name: "Avian Dispense", jenis_proses: "Hanya Riwayat" },
@@ -589,7 +589,8 @@ describe("PemakaianTintaDialog", () => {
 		const wrapper = await open();
 		await chooseMachineFile(wrapper, "Dulux Colorlab");
 
-		expect(wrapper.text()).toContain("Dicatat saja, stok tidak berubah");
+		expect(wrapper.text()).toContain("riwayat tanpa rincian tinta");
+		expect(wrapper.text()).toContain("Upload file mesin hanya riwayat pembanding.");
 	});
 
 	it("lists a history-only upload without a Batalkan button", async () => {
@@ -651,7 +652,7 @@ describe("PemakaianTintaDialog", () => {
 			expect(dulux.text()).toContain("6.188,75");
 			expect(dulux.text()).toContain("IMT-26-10-0001");
 
-			expect(avian.text()).toContain("dicatat saja");
+			expect(avian.text()).toContain("riwayat");
 			expect(avian.text()).toContain("Cost -");
 			expect(avian.text()).toContain("Tanpa rincian tinta");
 		});

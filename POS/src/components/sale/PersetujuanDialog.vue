@@ -1,0 +1,135 @@
+<template>
+	<Dialog v-model="show" :options="{ title: __('Perlu Persetujuan'), size: '4xl' }">
+		<template #body-content>
+			<div class="flex flex-col gap-3 text-start" data-test="kotak-persetujuan">
+				<div class="flex flex-wrap items-center gap-2">
+					<div class="inline-flex rounded-lg bg-gray-100 p-1" role="tablist">
+						<button
+							v-for="row in ringkasan.jenis"
+							:key="row.key"
+							type="button"
+							role="tab"
+							:aria-selected="jenis === row.key"
+							:data-test="`jenis-${row.key}`"
+							class="flex h-8 items-center gap-2 rounded-md px-3 text-sm"
+							:class="jenis === row.key ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+							@click="jenis = row.key"
+						>
+							{{ row.label }}
+							<span
+								class="min-w-[1.25rem] rounded-full px-1.5 text-xs leading-5"
+								:class="row.jumlah ? 'bg-red-500 text-white' : 'bg-gray-200 text-gray-500'"
+							>
+								{{ row.jumlah }}
+							</span>
+						</button>
+					</div>
+					<div class="flex-1" />
+					<Button variant="subtle" :loading="loading" @click="muat">
+						<template #prefix><FeatherIcon name="refresh-cw" class="h-4 w-4" /></template>
+						{{ __("Segarkan") }}
+					</Button>
+				</div>
+
+				<p v-if="error" class="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 whitespace-pre-line" data-test="kotak-error">
+					{{ error }}
+				</p>
+				<p v-if="notice" class="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800" data-test="kotak-notice">
+					{{ notice }}
+				</p>
+
+				<TuangTintaDaftar
+					v-if="jenis === 'tuang_tinta'"
+					:items="items"
+					:loading="loading"
+					:kosong="__('Tidak ada permohonan tuang yang menunggu persetujuan Anda.')"
+					show-cabang
+					@done="selesai"
+					@error="(pesan) => (error = pesan)"
+				/>
+			</div>
+		</template>
+	</Dialog>
+</template>
+
+<script setup>
+import { call } from "@/utils/apiWrapper";
+import { Button, Dialog, FeatherIcon } from "frappe-ui";
+import { ref, watch } from "vue";
+import TuangTintaDaftar from "./TuangTintaDaftar.vue";
+
+const METHOD = "nextend.persetujuan";
+
+const props = defineProps({
+	modelValue: Boolean,
+	// Ringkasan dari POSSale (angka menu/banner); dialog memuat ulang sendiri saat dibuka.
+	initial: { type: Object, default: () => ({ total: 0, jenis: [] }) },
+});
+const emit = defineEmits(["update:modelValue", "changed"]);
+
+const show = ref(props.modelValue);
+const ringkasan = ref(props.initial);
+const jenis = ref("");
+const items = ref([]);
+const loading = ref(false);
+const error = ref("");
+const notice = ref("");
+
+watch(
+	() => props.modelValue,
+	(value) => {
+		show.value = value;
+		if (value) {
+			notice.value = "";
+			muat();
+		}
+	},
+	{ immediate: true }
+);
+watch(show, (value) => emit("update:modelValue", value));
+watch(jenis, () => muatDaftar());
+
+function pesanDari(err) {
+	return err?.messages?.join("\n") || err?.message || String(err);
+}
+
+async function muat() {
+	loading.value = true;
+	error.value = "";
+	try {
+		ringkasan.value = (await call(`${METHOD}.ringkasan`)) || ringkasan.value;
+		emit("changed", ringkasan.value);
+		// Buka jenis pertama yang punya antrean, atau tetap di jenis yang sedang dibuka.
+		const pertama = ringkasan.value.jenis.find((row) => row.jumlah) || ringkasan.value.jenis[0];
+		if (!jenis.value || !ringkasan.value.jenis.some((row) => row.key === jenis.value)) {
+			jenis.value = pertama?.key || "";
+		} else {
+			await muatDaftar();
+		}
+	} catch (err) {
+		error.value = pesanDari(err);
+	} finally {
+		loading.value = false;
+	}
+}
+
+async function muatDaftar() {
+	if (!jenis.value) return;
+	loading.value = true;
+	try {
+		items.value = (await call(`${METHOD}.daftar`, { jenis: jenis.value })) || [];
+	} catch (err) {
+		error.value = pesanDari(err);
+	} finally {
+		loading.value = false;
+	}
+}
+
+async function selesai({ message }) {
+	error.value = "";
+	notice.value = message;
+	await muat();
+}
+
+defineExpose({ muat });
+</script>

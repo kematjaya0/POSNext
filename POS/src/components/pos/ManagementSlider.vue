@@ -60,6 +60,34 @@
 			</div>
 		</button>
 
+		<!-- Perlu Persetujuan (nextend.persetujuan): penyetuju saja, angka = antrean -->
+		<button
+			v-if="showApproval"
+			data-test="sidebar-persetujuan"
+			@click="handleMenuClick('persetujuan')"
+			:class="[
+				'w-12 h-12 rounded-lg flex items-center justify-center transition-all relative group',
+				activeMenu === 'persetujuan'
+					? 'bg-red-100 text-red-600'
+					: 'text-gray-600 hover:bg-gray-100 hover:text-gray-900',
+			]"
+			:title="__('Perlu Persetujuan')"
+		>
+			<FeatherIcon name="check-square" class="w-5 h-5" />
+			<span
+				v-if="approvalCount"
+				class="absolute -top-1 -end-1 min-w-[1.25rem] rounded-full bg-red-500 px-1 text-center text-[11px] font-semibold leading-5 text-white"
+				data-test="badge-persetujuan"
+			>
+				{{ approvalCount > 99 ? "99+" : approvalCount }}
+			</span>
+			<div
+				class="absolute start-full ms-2 px-2 py-1 bg-gray-900 text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50"
+			>
+				{{ __("Perlu Persetujuan") }}
+			</div>
+		</button>
+
 		<!-- Pemakaian Tinta (nextend): SPG & kepala toko -->
 		<button
 			v-if="showTintaUsage"
@@ -151,6 +179,8 @@ import { FeatherIcon } from "frappe-ui";
 import { ref } from "vue";
 
 defineProps({
+	showApproval: { type: Boolean, default: false },
+	approvalCount: { type: Number, default: 0 },
 	showTintaUsage: { type: Boolean, default: false },
 	showCashExpense: { type: Boolean, default: false },
 });

@@ -63,7 +63,7 @@ describe("TuangTintaPanel", () => {
 	it("langsung menampilkan permohonan berstatus Baru dengan jumlahnya", async () => {
 		respond({ items: [BARU] });
 		const wrapper = await mountPanel();
-		expect(call).toHaveBeenCalledWith(`${M}.riwayat`, { warehouse_group: "G1", status: "Baru" });
+		expect(call).toHaveBeenCalledWith(`${M}.riwayat`, { status: "Baru" });
 		const filter = wrapper.find('[data-test="filter-status"]');
 		expect(filter.findAll("option").map((o) => o.text())).toEqual(["Baru (1)", "Disetujui", "Batal"]);
 		const row = wrapper.find('[data-test="tuang-TT-0001"]');
@@ -80,7 +80,7 @@ describe("TuangTintaPanel", () => {
 		expect(wrapper.find('[data-test="kosong"]').text()).toBe("Tidak ada permohonan tuang yang menunggu.");
 		await wrapper.find('[data-test="filter-status"]').setValue("Disetujui");
 		await flushPromises();
-		expect(call).toHaveBeenCalledWith(`${M}.riwayat`, { warehouse_group: "G1", status: "Disetujui" });
+		expect(call).toHaveBeenCalledWith(`${M}.riwayat`, { status: "Disetujui" });
 		expect(wrapper.find('[data-test="kosong"]').text()).toBe("Belum ada tuang yang disetujui.");
 	});
 
@@ -152,6 +152,18 @@ describe("TuangTintaPanel", () => {
 		await konfirmasi().trigger("click");
 		await flushPromises();
 		expect(call).toHaveBeenCalledWith(`${M}.batalkan`, { name: "TT-0001", alasan: "jumlah salah" });
+	});
+
+	it("gabungan beberapa cabang: kolom cabang di daftar, cabang dipilih di form", async () => {
+		respond({ groups: ["G1", "G2"], items: [{ ...BARU, cabang: "UTAMA" }] });
+		const wrapper = await mountPanel();
+		expect(wrapper.find('[data-test="tuang-TT-0001"]').text()).toContain("UTAMA");
+		await bukaForm(wrapper);
+		const pilih = wrapper.find('[data-test="pilih-cabang"]');
+		expect(pilih.findAll("option").map((o) => o.text())).toEqual(["Cabang UTAMA", "Cabang DKB"]);
+		await pilih.setValue("G2");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith(`${M}.get_brands`, { warehouse_group: "G2" });
 	});
 
 	it("SPG membatalkan permohonannya sendiri tanpa alasan dan tidak melihat Setujui", async () => {

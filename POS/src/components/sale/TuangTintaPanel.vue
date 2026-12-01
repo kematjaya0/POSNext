@@ -12,16 +12,6 @@
 			<template v-if="mode === 'daftar'">
 				<div class="flex flex-wrap items-center gap-2">
 					<select
-						v-if="context.warehouse_groups.length > 1"
-						v-model="cabang"
-						class="h-9 min-w-[9rem] rounded-md border border-gray-300 pe-8 ps-3 text-sm"
-						:aria-label="__('Cabang')"
-					>
-						<option v-for="name in context.warehouse_groups" :key="name" :value="name">
-							{{ context.labels?.[name] || name }}
-						</option>
-					</select>
-					<select
 						v-model="status"
 						class="h-9 min-w-[9rem] rounded-md border border-gray-300 pe-8 ps-3 text-sm"
 						:aria-label="__('Status')"
@@ -41,96 +31,14 @@
 					{{ notice }}
 				</p>
 
-				<div class="overflow-hidden rounded-lg border border-gray-200" data-test="daftar-tuang">
-					<div v-if="loadingList && !list.length" class="px-4 py-8 text-center text-sm text-gray-500">
-						{{ __("Memuat...") }}
-					</div>
-					<div v-else-if="!list.length" class="px-4 py-8 text-center text-sm text-gray-500" data-test="kosong">
-						{{ __(KOSONG[status]) }}
-					</div>
-					<table v-else class="w-full text-sm">
-						<thead class="bg-gray-50 text-xs text-gray-500">
-							<tr>
-								<th class="px-3 py-2 text-start font-medium">{{ __("Permohonan") }}</th>
-								<th class="px-3 py-2 text-start font-medium">{{ __("Tinta") }}</th>
-								<th class="px-3 py-2 text-start font-medium">{{ __("Oleh") }}</th>
-								<th class="px-3 py-2" />
-							</tr>
-						</thead>
-						<tbody>
-							<template v-for="doc in list" :key="doc.name">
-								<tr class="border-t border-gray-100 align-top" :data-test="`tuang-${doc.name}`">
-									<td class="px-3 py-2.5 whitespace-nowrap">
-										<div class="font-medium text-gray-900">{{ doc.brand }}</div>
-										<div class="text-xs text-gray-500">{{ waktu(doc) }}</div>
-										<div class="text-xs text-gray-400">{{ doc.name }}</div>
-									</td>
-									<td class="px-3 py-2.5">
-										<div v-for="row in doc.tinta" :key="row.item_code" class="text-gray-800">
-											{{ shortName(row.item_name, doc.brand) }}
-											<span class="text-gray-500">{{ row.qty_kemasan }} {{ row.uom }}</span>
-										</div>
-										<div v-if="doc.alasan_batal" class="mt-1 text-xs text-gray-500">
-											{{ __("Alasan: {0}", [doc.alasan_batal]) }}
-										</div>
-									</td>
-									<td class="px-3 py-2.5 text-gray-700">
-										<div>{{ doc.diajukan_oleh }}</div>
-										<div v-if="doc.diputuskan_oleh && doc.status !== 'Baru'" class="text-xs text-gray-500">
-											{{ doc.status === "Disetujui" ? __("Disetujui {0}", [doc.diputuskan_oleh]) : __("Dibatalkan {0}", [doc.diputuskan_oleh]) }}
-										</div>
-									</td>
-									<td class="px-3 py-2.5">
-										<div class="flex justify-end gap-2">
-											<Button
-												v-if="doc.bisa_setujui && batal.name !== doc.name"
-												variant="solid"
-												theme="blue"
-												:loading="acting === doc.name"
-												data-test="setujui"
-												@click="setujui(doc)"
-											>
-												{{ __("Setujui") }}
-											</Button>
-											<Button
-												v-if="doc.bisa_batal && batal.name !== doc.name"
-												variant="subtle"
-												data-test="batalkan"
-												@click="mintaBatal(doc)"
-											>
-												{{ __("Batalkan") }}
-											</Button>
-										</div>
-									</td>
-								</tr>
-								<tr v-if="batal.name === doc.name" class="bg-red-50/50" data-test="form-batal">
-									<td colspan="4" class="px-3 py-2.5">
-										<div class="flex flex-wrap items-center gap-2">
-											<input
-												v-model="batal.alasan"
-												class="h-9 min-w-[16rem] flex-1 rounded-md border border-gray-300 px-2 text-sm"
-												:placeholder="doc.perlu_alasan ? __('Alasan pembatalan (wajib)') : __('Alasan (boleh dikosongkan)')"
-												:aria-label="__('Alasan')"
-												data-test="alasan"
-											/>
-											<Button variant="subtle" @click="batal.name = ''">{{ __("Tidak jadi") }}</Button>
-											<Button
-												variant="solid"
-												theme="red"
-												:loading="acting === doc.name"
-												:disabled="doc.perlu_alasan && !batal.alasan.trim()"
-												data-test="konfirmasi-batal"
-												@click="konfirmasiBatal(doc)"
-											>
-												{{ doc.status === "Disetujui" ? __("Batalkan & kembalikan stok") : __("Batalkan permohonan") }}
-											</Button>
-										</div>
-									</td>
-								</tr>
-							</template>
-						</tbody>
-					</table>
-				</div>
+				<TuangTintaDaftar
+					:items="list"
+					:loading="loadingList"
+					:kosong="__(KOSONG[status])"
+					:show-cabang="context.warehouse_groups.length > 1"
+					@done="selesaiAksi"
+					@error="(pesan) => (error = pesan)"
+				/>
 			</template>
 
 			<!-- ===== Form tuang baru ===== -->
@@ -144,10 +52,19 @@
 					<span v-if="brands.length === 1" class="rounded bg-gray-100 px-2 py-0.5 text-sm font-medium text-gray-700">
 						{{ brands[0] }}
 					</span>
-					<span v-if="context.warehouse_groups.length > 1" class="text-sm text-gray-500">
-						{{ context.labels?.[cabang] || cabang }}
-					</span>
 				</div>
+
+				<select
+					v-if="context.warehouse_groups.length > 1"
+					v-model="cabang"
+					class="h-9 w-fit min-w-[12rem] rounded-md border border-gray-300 pe-8 ps-3 text-sm"
+					:aria-label="__('Cabang')"
+					data-test="pilih-cabang"
+				>
+					<option v-for="name in context.warehouse_groups" :key="name" :value="name">
+						{{ __("Cabang {0}", [context.labels?.[name] || name]) }}
+					</option>
+				</select>
 
 				<p v-if="loaded && !brands.length" class="text-sm text-gray-500">
 					{{ __("Belum ada tinta add on di cabang ini.") }}
@@ -241,6 +158,7 @@
 import { call } from "@/utils/apiWrapper";
 import { Button, FeatherIcon } from "frappe-ui";
 import { computed, reactive, ref, watch } from "vue";
+import TuangTintaDaftar from "./TuangTintaDaftar.vue";
 
 const METHOD = "nextend.tuang_tinta";
 const KOSONG = {
@@ -259,8 +177,6 @@ const status = ref("Baru");
 const list = ref([]);
 const jumlahBaru = ref(0);
 const loadingList = ref(false);
-const acting = ref("");
-const batal = reactive({ name: "", alasan: "" });
 const brands = ref([]);
 const brand = ref("");
 const tinta = ref([]);
@@ -287,18 +203,20 @@ const ringkasan = computed(() => {
 
 watch(
 	() => props.active,
-	(value) => value && !loaded.value && init(),
+	(value) => {
+		if (!value) return;
+		// Dibuka lagi: daftar disegarkan supaya permohonan terbaru ikut tampil.
+		if (!loaded.value) init();
+		else if (context.value.allowed && mode.value === "daftar") muatDaftar();
+	},
 	{ immediate: true }
 );
-watch(cabang, () => {
+watch(cabang, async () => {
 	brands.value = [];
 	brand.value = "";
-	muatDaftar();
+	if (mode.value === "form") await muatBrand();
 });
-watch(status, () => {
-	batal.name = "";
-	muatDaftar();
-});
+watch(status, () => muatDaftar());
 watch(brand, async (value) => {
 	kosongkanPilihan();
 	tinta.value = value
@@ -312,14 +230,6 @@ function newRequestId() {
 
 function angka(value) {
 	return Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 3 });
-}
-
-function waktu(doc) {
-	const tanggal = new Date(`${doc.posting_date}T00:00:00`).toLocaleDateString("id-ID", {
-		day: "numeric",
-		month: "short",
-	});
-	return `${tanggal}, ${String(doc.posting_time || "").slice(0, 5)}`;
 }
 
 // "TINTA PROPAN  BLUE" -> "BLUE": nama brand sudah tampil di atasnya.
@@ -358,15 +268,13 @@ async function init() {
 	context.value = (await aman(() => call(`${METHOD}.get_context`), null)) || context.value;
 	loaded.value = true;
 	cabang.value = context.value.warehouse_groups[0] || "";
+	if (context.value.allowed) await muatDaftar();
 }
 
 async function muatDaftar() {
-	if (!cabang.value) return;
 	loadingList.value = true;
-	const result = await aman(
-		() => call(`${METHOD}.riwayat`, { warehouse_group: cabang.value, status: status.value }),
-		null
-	);
+	// Gabungan semua cabang user: cabang terdaftar dan cabang yang ia pimpin.
+	const result = await aman(() => call(`${METHOD}.riwayat`, { status: status.value }), null);
 	list.value = result?.items || [];
 	jumlahBaru.value = result?.jumlah_baru || 0;
 	loadingList.value = false;
@@ -376,10 +284,22 @@ async function bukaForm() {
 	error.value = "";
 	notice.value = "";
 	mode.value = "form";
-	if (!brands.value.length) {
-		brands.value = await aman(() => call(`${METHOD}.get_brands`, { warehouse_group: cabang.value }), []);
-	}
+	if (!brands.value.length) await muatBrand();
+	else if (!brand.value && brands.value.length === 1) brand.value = brands.value[0];
+}
+
+async function muatBrand() {
+	brands.value = await aman(() => call(`${METHOD}.get_brands`, { warehouse_group: cabang.value }), []);
 	if (!brand.value && brands.value.length === 1) brand.value = brands.value[0];
+}
+
+async function selesaiAksi({ message }) {
+	error.value = "";
+	notice.value = message;
+	await muatDaftar();
+	// Stok berubah setelah disetujui/dibatalkan: muat ulang kartu tinta saat form dibuka lagi.
+	tinta.value = [];
+	brand.value = "";
 }
 
 function tutupForm() {
@@ -422,44 +342,6 @@ async function ajukan() {
 		error.value = pesanDari(err);
 	} finally {
 		saving.value = false;
-	}
-}
-
-async function aksi(doc, method, args) {
-	acting.value = doc.name;
-	error.value = "";
-	notice.value = "";
-	try {
-		await call(`${METHOD}.${method}`, { name: doc.name, ...args });
-		batal.name = "";
-		await muatDaftar();
-		return true;
-	} catch (err) {
-		error.value = pesanDari(err);
-		return false;
-	} finally {
-		acting.value = "";
-	}
-}
-
-async function setujui(doc) {
-	if (await aksi(doc, "setujui", {})) {
-		notice.value = __("Tuang {0} disetujui, stok sudah dipotong.", [doc.name]);
-		tinta.value = [];
-		brand.value = "";
-	}
-}
-
-function mintaBatal(doc) {
-	Object.assign(batal, { name: doc.name, alasan: "" });
-}
-
-async function konfirmasiBatal(doc) {
-	if (await aksi(doc, "batalkan", { alasan: batal.alasan.trim() })) {
-		notice.value =
-			doc.status === "Disetujui"
-				? __("Tuang {0} dibatalkan, stok dikembalikan.", [doc.name])
-				: __("Permohonan {0} dibatalkan.", [doc.name]);
 	}
 }
 </script>

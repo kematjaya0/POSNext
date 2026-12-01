@@ -47,6 +47,13 @@
 					@done="selesai"
 					@error="(pesan) => (error = pesan)"
 				/>
+				<ApprovalPenjualanDaftar
+					v-else-if="jenis === 'approval_penjualan'"
+					:items="items"
+					:loading="loading"
+					@done="selesai"
+					@error="(pesan) => (error = pesan)"
+				/>
 			</div>
 		</template>
 	</Dialog>
@@ -56,6 +63,7 @@
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { ref, watch } from "vue";
+import ApprovalPenjualanDaftar from "./ApprovalPenjualanDaftar.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";
 
 const METHOD = "nextend.persetujuan";
@@ -71,6 +79,7 @@ const show = ref(props.modelValue);
 const ringkasan = ref(props.initial);
 const jenis = ref("");
 const items = ref([]);
+const itemsJenis = ref("");
 const loading = ref(false);
 const error = ref("");
 const notice = ref("");
@@ -115,9 +124,12 @@ async function muat() {
 
 async function muatDaftar() {
 	if (!jenis.value) return;
+	// Baris jenis lain punya bentuk berbeda; jangan dirender di daftar jenis ini.
+	if (itemsJenis.value !== jenis.value) items.value = [];
 	loading.value = true;
 	try {
 		items.value = (await call(`${METHOD}.daftar`, { jenis: jenis.value })) || [];
+		itemsJenis.value = jenis.value;
 	} catch (err) {
 		error.value = pesanDari(err);
 	} finally {

@@ -11,6 +11,7 @@ declare module 'vue' {
     ActionButton: typeof import('./src/components/common/ActionButton.vue')['default']
     AmbilPesananDialog: typeof import('./src/components/sale/AmbilPesananDialog.vue')['default']
     ApprovalPendingDialog: typeof import('./src/components/sale/ApprovalPendingDialog.vue')['default']
+    ApprovalPenjualanDaftar: typeof import('./src/components/sale/ApprovalPenjualanDaftar.vue')['default']
     AuthorizationDialog: typeof import('./src/components/common/AuthorizationDialog.vue')['default']
     AutocompleteSelect: typeof import('./src/components/common/AutocompleteSelect.vue')['default']
     BatchSerialDialog: typeof import('./src/components/sale/BatchSerialDialog.vue')['default']

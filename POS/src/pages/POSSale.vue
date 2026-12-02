@@ -34,11 +34,26 @@
 			>
 				<template #menu-items>
 					<button
+						v-if="persetujuan.penyetuju"
+						data-test="menu-persetujuan"
+						@click="bukaPersetujuan"
+						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-red-50 flex items-center gap-3 transition-colors"
+					>
+						<FeatherIcon name="check-square" class="w-5 h-5 text-red-600" />
+						<span class="flex-1">{{ __("Perlu Persetujuan") }}</span>
+						<span
+							v-if="persetujuan.total"
+							class="min-w-[1.25rem] rounded-full bg-red-500 px-1.5 text-center text-xs leading-5 text-white"
+						>
+							{{ persetujuan.total }}
+						</span>
+					</button>
+					<button
 						v-if="tintaUsage.allowed"
 						@click="showPemakaianTintaDialog = true"
 						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3 transition-colors"
 					>
-						<span>{{ __("Pemakaian Tinta") }}</span>
+						<span>{{ __("Tinta") }}</span>
 					</button>
 					<button
 						v-if="pengeluaranKas.allowed && !offlineStore.isOffline"
@@ -376,6 +391,33 @@
 				</template>
 			</POSHeader>
 
+			<!-- Kotak Persetujuan (nextend): banner selama ada antrean, sampai ditutup -->
+			<div
+				v-if="persetujuan.total && persetujuan.total > bannerDitutupPada"
+				class="flex items-center gap-3 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
+				data-test="banner-persetujuan"
+			>
+				<FeatherIcon name="bell" class="h-4 w-4 flex-shrink-0" />
+				<span class="flex-1">
+					{{ __("Ada {0} permohonan menunggu persetujuan Anda: {1}.", [persetujuan.total, rincianPersetujuan]) }}
+				</span>
+				<button
+					type="button"
+					class="rounded-md bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700"
+					@click="bukaPersetujuan"
+				>
+					{{ __("Lihat") }}
+				</button>
+				<button
+					type="button"
+					class="rounded p-1 hover:bg-red-100"
+					:aria-label="__('Tutup')"
+					@click="bannerDitutupPada = persetujuan.total"
+				>
+					<FeatherIcon name="x" class="h-4 w-4" />
+				</button>
+			</div>
+
 			<!-- Main Content: Responsive Layout -->
 			<div
 				v-if="shiftStore.hasOpenShift"
@@ -384,6 +426,8 @@
 			>
 				<!-- Icon-Only Management Slider - Always Visible -->
 				<ManagementSlider
+					:show-approval="persetujuan.penyetuju"
+					:approval-count="persetujuan.total"
 					:show-tinta-usage="tintaUsage.allowed"
 					:show-cash-expense="pengeluaranKas.allowed && !offlineStore.isOffline"
 					@menu-clicked="handleManagementMenuClick"
@@ -735,6 +779,11 @@
 				:currency="shiftStore.profileCurrency"
 				@orders-changed="setSpgOrders"
 				@edit-order="handleEditSpgOrder"
+			/>
+			<PersetujuanDialog
+				v-model="showPersetujuanDialog"
+				:initial="persetujuan"
+				@changed="(data) => (persetujuan = data)"
 			/>
 			<PemakaianTintaDialog
 				v-model="showPemakaianTintaDialog"
@@ -1335,6 +1384,7 @@ let _posInitPromise = null;
 import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
+import PersetujuanDialog from "@/components/sale/PersetujuanDialog.vue";
 import PengeluaranKasDialog from "@/components/sale/PengeluaranKasDialog.vue";
 import PanduanDialog from "@/components/sale/PanduanDialog.vue";
 import AmbilPesananDialog from "@/components/sale/AmbilPesananDialog.vue";
@@ -1400,7 +1450,7 @@ import {
 } from "@/utils/printInvoice";
 import { qzConnected, connect as qzConnect, disconnect as qzDisconnect } from "@/utils/qzTray";
 
-import { Button, Dialog, createResource } from "frappe-ui";
+import { Button, Dialog, FeatherIcon, createResource } from "frappe-ui";
 import { call } from "@/utils/apiWrapper";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 
@@ -1458,11 +1508,17 @@ function handleTransferRejected(payload) {
 onMounted(() => {
 	window.frappe?.realtime?.on(APPROVAL_EVENT, handleApprovalRealtime);
 	window.frappe?.realtime?.on(TRANSFER_REJECTED_EVENT, handleTransferRejected);
+	window.frappe?.realtime?.on(PERSETUJUAN_EVENT, handlePersetujuanRealtime);
+	loadPersetujuan();
+	// Cadangan bila socket putus: tetap segar tiap menit.
+	persetujuanTimer = setInterval(() => persetujuan.value.penyetuju && loadPersetujuan({ kabari: true }), PERSETUJUAN_POLL_MS);
 });
 
 onUnmounted(() => {
 	window.frappe?.realtime?.off(APPROVAL_EVENT, handleApprovalRealtime);
 	window.frappe?.realtime?.off(TRANSFER_REJECTED_EVENT, handleTransferRejected);
+	window.frappe?.realtime?.off(PERSETUJUAN_EVENT, handlePersetujuanRealtime);
+	clearInterval(persetujuanTimer);
 });
 
 /**
@@ -1552,7 +1608,7 @@ const {
 } = usePOSEvents();
 
 // Initialize toast
-const { showSuccess, showError, showWarning } = useToast();
+const { showSuccess, showError, showWarning, showInfo } = useToast();
 
 // Initialize logger
 const log = logger.create("POSSale");
@@ -1731,6 +1787,45 @@ const spgOrdersDialogRef = ref(null);
 // SPG: invoices credited to their Sales Person (instead of the cashier's history)
 const showSpgInvoicesDialog = ref(false);
 const showPemakaianTintaDialog = ref(false);
+
+// nextend.persetujuan: antrean keputusan Kepala Toko (angka menu, banner, toast real-time)
+const PERSETUJUAN_EVENT = "nextend_persetujuan";
+const PERSETUJUAN_POLL_MS = 60_000;
+const showPersetujuanDialog = ref(false);
+const persetujuan = ref({ penyetuju: false, total: 0, jenis: [] });
+// Banner muncul lagi bila antrean bertambah setelah ditutup.
+const bannerDitutupPada = ref(0);
+let persetujuanTimer = null;
+const rincianPersetujuan = computed(() =>
+	persetujuan.value.jenis
+		.filter((row) => row.jumlah)
+		.map((row) => `${row.label} ${row.jumlah}`)
+		.join(", ")
+);
+
+async function loadPersetujuan({ kabari = false } = {}) {
+	try {
+		const data = await call("nextend.persetujuan.ringkasan");
+		if (!data) return;
+		const sebelum = persetujuan.value.total;
+		persetujuan.value = data;
+		if (data.total < bannerDitutupPada.value) bannerDitutupPada.value = data.total;
+		if (kabari && data.total > sebelum) {
+			showInfo(__("Permohonan baru menunggu persetujuan Anda ({0}).", [data.total]));
+		}
+	} catch {
+		// Offline atau nextend tanpa fitur ini - menu tetap tersembunyi
+	}
+}
+
+function handlePersetujuanRealtime(payload) {
+	if (!persetujuan.value.penyetuju) return;
+	loadPersetujuan({ kabari: payload?.action === "baru" });
+}
+
+function bukaPersetujuan() {
+	showPersetujuanDialog.value = true;
+}
 // nextend.pemakaian_tinta: menu only for SPG / kepala toko, online only
 const tintaUsage = ref({ allowed: false, warehouses: [] });
 
@@ -3906,6 +4001,8 @@ function handleManagementMenuClick(menuItem) {
 		showInvoiceManagement.value = true;
 	} else if (menuItem === "tinta") {
 		showPemakaianTintaDialog.value = true;
+	} else if (menuItem === "persetujuan") {
+		bukaPersetujuan();
 	} else if (menuItem === "pengeluaran") {
 		showPengeluaranKasDialog.value = true;
 	} else if (menuItem === "panduan") {

@@ -196,4 +196,47 @@ describe("OpnameKanisterDaftar", () => {
 		expect(card.find('[data-test="periksa"]').exists()).toBe(false);
 		expect(card.find('[data-test="setujui"]').exists()).toBe(false);
 	});
+
+	it("memakai bahasa biasa, bukan istilah akuntansi", async () => {
+		respond();
+		const wrapper = await mountDaftar();
+		await periksa(wrapper);
+		const blue = wrapper.find('[data-test="baris-PRP-BLUE"]').text();
+		expect(blue).toContain("Jadi biaya penyesuaian Rp 2.700");
+		expect(wrapper.text()).not.toMatch(/reklas/i);
+	});
+
+	it("HPP awal tampil format Indonesia dan HPP 450,5 terkirim sebagai 450.5", async () => {
+		const items = PRATINJAU.items.map((row) =>
+			row.item_code === "PRP-RED" ? { ...row, hpp_per_ml: 466.6666667 } : row
+		);
+		respond({ pratinjau: { ...PRATINJAU, items } });
+		const wrapper = await mountDaftar();
+		await periksa(wrapper);
+		const hpp = wrapper.find('[data-test="hpp-PRP-RED"]');
+		expect(hpp.element.value).toBe("466,6666667");
+
+		await hpp.setValue("450,5");
+		await wrapper.find('[data-test="catatan-PRP-RED"]').setValue("isi lama");
+		await wrapper.find('[data-test="setujui"]').trigger("click");
+		await flushPromises();
+		const send = call.mock.calls.find(([method]) => method === `${M}.setujui`)[1];
+		const red = JSON.parse(send.items).find((row) => row.item_code === "PRP-RED");
+		expect(red.hpp_per_ml).toBe(450.5);
+	});
+
+	it("HPP yang tidak bisa dibaca menahan Setujui dengan alasannya", async () => {
+		respond();
+		const wrapper = await mountDaftar();
+		await periksa(wrapper);
+		await wrapper.find('[data-test="catatan-PRP-RED"]').setValue("isi lama");
+		await wrapper.find('[data-test="hpp-PRP-RED"]').setValue("abc");
+
+		expect(wrapper.find('[data-test="setujui"]').element.disabled).toBe(true);
+		const alasan = wrapper.find('[data-test="alasan-setujui"]').text();
+		expect(alasan).toContain("HPP");
+		expect(alasan).toContain("RED");
+		await wrapper.find('[data-test="setujui"]').trigger("click");
+		expect(call.mock.calls.some(([method]) => method === `${M}.setujui`)).toBe(false);
+	});
 });

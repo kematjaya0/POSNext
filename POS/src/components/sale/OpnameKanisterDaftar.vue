@@ -93,7 +93,7 @@
 					>
 						<div class="text-sm font-medium text-gray-900">{{ shortName(row.item_name, doc.brand) }}</div>
 						<div class="text-xs text-gray-600">
-							{{ __("Fisik {0} ml · Komputer {1} ml · Susut {2} · {3}% · Reklas {4}", [angka(row.sisa_ml), angka(row.saldo_ml), susut(row.susut_ml), angka(row.susut_persen), rupiah(row.rp_reklas)]) }}
+							{{ __("Fisik {0} ml · Komputer {1} ml · Susut {2} · {3}% · Jadi biaya penyesuaian {4}", [angka(row.sisa_ml), angka(row.saldo_ml), susut(row.susut_ml), angka(row.susut_persen), rupiah(row.rp_reklas)]) }}
 						</div>
 						<div class="mt-1 flex flex-wrap items-end gap-2">
 							<label v-if="row.perlu_hpp || row.susut_ml < 0" class="flex flex-col gap-1 text-xs text-gray-600">
@@ -147,6 +147,7 @@
 </template>
 
 <script setup>
+import { formatAngkaId, parseAngkaId } from "@/utils/angkaId";
 import { call } from "@/utils/apiWrapper";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
@@ -202,6 +203,10 @@ function alasanSetujui(doc) {
 	const hasil = preview[doc.name];
 	if (!hasil) return "";
 	if (hasil.hambatan.length) return hasil.hambatan[0];
+	for (const row of hasil.items) {
+		const { error } = parseAngkaId(hpp[doc.name][row.item_code]);
+		if (error) return __("HPP per ml {0} belum bisa dibaca: {1}", [shortName(row.item_name, doc.brand), error]);
+	}
 	const kurang = hasil.items.find((row) => row.perlu_catatan && !(catatan[doc.name][row.item_code] || "").trim());
 	if (kurang) return __("Wajib: catatan {0} diisi karena fisik lebih dari komputer.", [kurang.item_name || kurang.item_code]);
 	return "";
@@ -215,7 +220,7 @@ async function periksa(doc) {
 		hpp[doc.name] = {};
 		catatan[doc.name] = {};
 		for (const row of hasil.items) {
-			hpp[doc.name][row.item_code] = row.hpp_per_ml;
+			hpp[doc.name][row.item_code] = formatAngkaId(row.hpp_per_ml);
 			catatan[doc.name][row.item_code] = "";
 		}
 	} catch (err) {
@@ -235,7 +240,7 @@ async function setujui(doc) {
 			items: JSON.stringify(
 				hasil.items.map((row) => ({
 					item_code: row.item_code,
-					hpp_per_ml: Number(hpp[doc.name][row.item_code]) || 0,
+					hpp_per_ml: parseAngkaId(hpp[doc.name][row.item_code]).nilai || 0,
 					catatan: (catatan[doc.name][row.item_code] || "").trim(),
 				}))
 			),

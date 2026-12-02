@@ -68,7 +68,7 @@
 										<span class="font-medium">{{ shortName(row.item_name, doc.brand) }}</span>
 										<span>{{ __("Sisa {0} ml", [angka(row.sisa_ml)]) }}</span>
 										<span v-if="row.saldo_ml !== undefined && row.saldo_ml !== null" class="text-xs text-gray-500">
-											{{ __("Komputer {0} ml · Susut {1} ml · Reklas {2}", [angka(row.saldo_ml), angka(row.susut_ml), rupiah(row.rp_reklas)]) }}
+											{{ __("Komputer {0} ml · Susut {1} ml · Jadi biaya penyesuaian {2}", [angka(row.saldo_ml), angka(row.susut_ml), rupiah(row.rp_reklas)]) }}
 										</span>
 									</div>
 								</div>
@@ -164,6 +164,13 @@
 							/>
 							<span class="text-xs text-gray-500">ml</span>
 						</div>
+						<p
+							v-if="bacaan[row.item_code]?.error"
+							class="mt-1 text-xs text-red-700"
+							:data-test="`salah-${row.item_code}`"
+						>
+							{{ bacaan[row.item_code].error }}
+						</p>
 					</label>
 				</div>
 
@@ -173,11 +180,11 @@
 				>
 					<div class="flex flex-wrap items-center gap-3">
 						<div class="flex-1 text-sm">
-							<div v-if="dipilih.length" class="font-medium text-gray-900">
-								{{ __("{0} tinta diisi.", [dipilih.length]) }}
+							<div v-if="alasanNonaktif" :class="salah.length ? 'text-red-700' : 'text-gray-500'" data-test="alasan-nonaktif">
+								{{ alasanNonaktif }}
 							</div>
-							<div v-else class="text-gray-500" data-test="alasan-nonaktif">
-								{{ __("Isi sisa fisik minimal satu tinta dulu.") }}
+							<div v-else class="font-medium text-gray-900">
+								{{ __("{0} tinta diisi.", [dipilih.length]) }}
 							</div>
 							<div class="text-xs text-gray-500">{{ __("Opname diputuskan Kepala Toko.") }}</div>
 						</div>
@@ -185,7 +192,7 @@
 							variant="solid"
 							theme="blue"
 							:loading="saving"
-							:disabled="saving || !dipilih.length"
+							:disabled="saving || Boolean(alasanNonaktif)"
 							data-test="ajukan-opname"
 							@click="ajukan"
 						>
@@ -199,6 +206,7 @@
 </template>
 
 <script setup>
+import { parseAngkaId } from "@/utils/angkaId";
 import { call } from "@/utils/apiWrapper";
 import { Button, FeatherIcon } from "frappe-ui";
 import { computed, reactive, ref, watch } from "vue";
@@ -231,9 +239,17 @@ const notice = ref("");
 // Satu ID per isi form: kirim ulang (tombol ganda, jaringan putus) tidak membuat opname baru.
 let requestId = newRequestId();
 
-const dipilih = computed(() =>
-	tinta.value.filter((row) => isi[row.item_code] !== "" && isi[row.item_code] !== null && isi[row.item_code] !== undefined)
-);
+// Isian dibaca format Indonesia (titik ribuan, koma desimal); kosong = tinta tidak ikut opname.
+const bacaan = computed(() => Object.fromEntries(tinta.value.map((row) => [row.item_code, parseAngkaId(isi[row.item_code])])));
+const dipilih = computed(() => tinta.value.filter((row) => bacaan.value[row.item_code].nilai !== null));
+const salah = computed(() => tinta.value.filter((row) => bacaan.value[row.item_code].error));
+const alasanNonaktif = computed(() => {
+	if (salah.value.length) {
+		const row = salah.value[0];
+		return __("Isian {0} belum bisa dibaca: {1}", [shortName(row.item_name, brand.value), bacaan.value[row.item_code].error]);
+	}
+	return dipilih.value.length ? "" : __("Isi sisa fisik minimal satu tinta dulu.");
+});
 
 watch(
 	() => props.active,
@@ -351,7 +367,7 @@ function kosongkanIsi() {
 }
 
 async function ajukan() {
-	if (saving.value || !dipilih.value.length) return;
+	if (saving.value || alasanNonaktif.value) return;
 	saving.value = true;
 	error.value = "";
 	try {
@@ -359,7 +375,7 @@ async function ajukan() {
 			warehouse_group: cabang.value,
 			brand: brand.value,
 			items: JSON.stringify(
-				dipilih.value.map((row) => ({ item_code: row.item_code, sisa_ml: Number(isi[row.item_code]) }))
+				dipilih.value.map((row) => ({ item_code: row.item_code, sisa_ml: bacaan.value[row.item_code].nilai }))
 			),
 			client_request_id: requestId,
 		});

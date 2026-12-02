@@ -90,9 +90,10 @@ describe("OpnameKanisterPanel", () => {
 		expect(row.text()).toContain("BLUE");
 		expect(row.text()).toContain("120 ml");
 		expect(row.text()).toContain("SPG UTAMA");
-		// Penyetuju melihat saldo komputer dan Rp reklas.
+		// Penyetuju melihat saldo komputer dan Rp yang jadi biaya penyesuaian.
 		expect(row.text()).toContain("150 ml");
-		expect(row.text()).toContain("2.700");
+		expect(row.text()).toContain("Jadi biaya penyesuaian Rp 2.700");
+		expect(row.text()).not.toMatch(/reklas/i);
 	});
 
 	it("form tidak menampilkan saldo meski server mengirimnya", async () => {
@@ -180,5 +181,42 @@ describe("OpnameKanisterPanel", () => {
 		await wrapper.find('[data-test="opname-OPN-0002"] [data-test="tarik"]').trigger("click");
 		await flushPromises();
 		expect(call).toHaveBeenCalledWith(`${M}.batalkan`, { name: "OPN-0002" });
+	});
+
+	it("membaca angka format Indonesia: 12,5 dan 1.250", async () => {
+		respond();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		await isi(wrapper, "PRP-BLUE", "12,5");
+		await isi(wrapper, "PRP-RED", "1.250");
+
+		await wrapper.find('[data-test="ajukan-opname"]').trigger("click");
+		await flushPromises();
+		const send = call.mock.calls.find(([method]) => method === `${M}.simpan`)[1];
+		expect(JSON.parse(send.items)).toEqual([
+			{ item_code: "PRP-BLUE", sisa_ml: 12.5 },
+			{ item_code: "PRP-RED", sisa_ml: 1250 },
+		]);
+	});
+
+	it("isian yang tidak bisa dibaca ditandai dan menahan Ajukan", async () => {
+		respond();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		await isi(wrapper, "PRP-BLUE", "120");
+		await isi(wrapper, "PRP-RED", "12.5");
+
+		expect(wrapper.find('[data-test="salah-PRP-RED"]').text()).toContain("koma");
+		expect(wrapper.find('[data-test="ajukan-opname"]').element.disabled).toBe(true);
+		expect(wrapper.find('[data-test="alasan-nonaktif"]').text()).toContain("RED");
+		await wrapper.find('[data-test="ajukan-opname"]').trigger("click");
+		await flushPromises();
+		expect(call.mock.calls.some(([method]) => method === `${M}.simpan`)).toBe(false);
+
+		await isi(wrapper, "PRP-RED", "abc");
+		expect(wrapper.find('[data-test="salah-PRP-RED"]').exists()).toBe(true);
+		await isi(wrapper, "PRP-RED", "12,5");
+		expect(wrapper.find('[data-test="salah-PRP-RED"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="ajukan-opname"]').element.disabled).toBe(false);
 	});
 });

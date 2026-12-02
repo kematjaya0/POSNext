@@ -29,6 +29,10 @@
 					<TuangTintaPanel :active="show && tab === 'tuang'" />
 				</div>
 
+				<div v-show="tab === 'opname'" role="tabpanel" data-test="panel-opname">
+					<OpnameKanisterPanel :active="show && tab === 'opname'" />
+				</div>
+
 				<div v-show="tab === 'upload'" class="flex flex-col gap-3" role="tabpanel" data-test="panel-upload">
 					<!-- New upload -->
 					<div class="border border-gray-200 rounded-lg p-3 flex flex-col gap-2" data-test="upload">
@@ -580,6 +584,7 @@ import { call } from "@/utils/apiWrapper";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import TuangTintaPanel from "./TuangTintaPanel.vue";
+import OpnameKanisterPanel from "./OpnameKanisterPanel.vue";
 
 const METHOD = "nextend.pemakaian_tinta";
 const IMPORT = "nextend.tinting_import.api";
@@ -588,6 +593,7 @@ const MANUAL = "__manual__";
 const ROW_CLASS = { error: "bg-red-50", warning: "bg-yellow-50", ok: "" };
 const TABS = [
 	{ key: "tuang", label: "Tuang" },
+	{ key: "opname", label: "Opname" },
 	{ key: "upload", label: "Upload" },
 	{ key: "riwayat", label: "Riwayat" },
 	{ key: "laporan", label: "Laporan" },

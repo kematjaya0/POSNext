@@ -43,6 +43,7 @@ declare module 'vue' {
     NumberField: typeof import('./src/components/settings/NumberField.vue')['default']
     OffersDialog: typeof import('./src/components/sale/OffersDialog.vue')['default']
     OfflineInvoicesDialog: typeof import('./src/components/sale/OfflineInvoicesDialog.vue')['default']
+    OpnameKanisterPanel: typeof import('./src/components/sale/OpnameKanisterPanel.vue')['default']
     OrderQrCameraDialog: typeof import('./src/components/sale/OrderQrCameraDialog.vue')['default']
     PanduanDialog: typeof import('./src/components/sale/PanduanDialog.vue')['default']
     PartialPayments: typeof import('./src/components/partials/PartialPayments.vue')['default']

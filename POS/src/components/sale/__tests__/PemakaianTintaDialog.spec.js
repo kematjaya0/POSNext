@@ -392,6 +392,11 @@ describe("PemakaianTintaDialog", () => {
 			const wrapper = await open();
 			expect(shown(wrapper, "tuang")).toBe(true);
 			expect(wrapper.find('[data-test="tab-tuang"]').attributes("aria-selected")).toBe("true");
+			expect(wrapper.find('[data-test="tab-opname"]').exists()).toBe(true);
+
+			await openTab(wrapper, "opname");
+			expect(shown(wrapper, "opname")).toBe(true);
+			await openTab(wrapper, "tuang");
 
 			await openTab(wrapper, "upload");
 			expect([shown(wrapper, "upload"), shown(wrapper, "riwayat"), shown(wrapper, "laporan")]).toEqual([

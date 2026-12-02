@@ -125,6 +125,36 @@ function respondPenjualan() {
 	});
 }
 
+describe("PersetujuanDialog - Opname Kanister", () => {
+	beforeEach(() => call.mockReset());
+
+	it("merender daftar opname untuk jenis opname_kanister", async () => {
+		const opname = {
+			name: "OPN-0001",
+			brand: "PROPAN",
+			cabang: "UTAMA",
+			posting_date: "2026-12-01",
+			posting_time: "10:00:00",
+			status: "Baru",
+			diajukan_oleh: "SPG UTAMA",
+			bisa_setujui: true,
+			bisa_batal: true,
+			tinta: [{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", sisa_ml: 120 }],
+		};
+		call.mockImplementation(async (method, args) => {
+			if (method === "nextend.persetujuan.ringkasan")
+				return { penyetuju: true, total: 1, jenis: [{ key: "opname_kanister", label: "Opname Kanister", jumlah: 1 }] };
+			if (method === "nextend.persetujuan.daftar") return args.jenis === "opname_kanister" ? [opname] : [];
+			return null;
+		});
+		const wrapper = await open();
+		expect(call).toHaveBeenCalledWith("nextend.persetujuan.daftar", { jenis: "opname_kanister" });
+		expect(wrapper.find('[data-test="daftar-opname-persetujuan"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test="opname-OPN-0001"]').text()).toContain("UTAMA");
+		expect(wrapper.find('[data-test="opname-OPN-0001"]').text()).toContain("SPG UTAMA");
+	});
+});
+
 describe("PersetujuanDialog - Approval Penjualan", () => {
 	beforeEach(() => call.mockReset());
 

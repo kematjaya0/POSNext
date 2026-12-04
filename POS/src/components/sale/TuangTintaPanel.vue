@@ -66,6 +66,22 @@
 					</option>
 				</select>
 
+				<label v-if="gudangList.length > 1" class="flex flex-col gap-1 text-sm text-gray-700">
+					{{ __("Ambil dari gudang") }}
+					<select
+						v-model="gudang"
+						class="h-9 w-fit min-w-[12rem] rounded-md border border-gray-300 pe-8 ps-3 text-sm"
+						data-test="pilih-gudang"
+					>
+						<option v-for="row in gudangList" :key="row.warehouse" :value="row.warehouse">
+							{{ row.label }}
+						</option>
+					</select>
+				</label>
+				<p v-else-if="gudangList.length" class="text-sm text-gray-700" data-test="gudang-tunggal">
+					{{ __("Ambil dari gudang {0}", [gudangLabel]) }}
+				</p>
+
 				<p v-if="loaded && !brands.length" class="text-sm text-gray-500">
 					{{ __("Belum ada tinta add on di cabang ini.") }}
 				</p>
@@ -136,6 +152,14 @@
 					</div>
 				</div>
 
+				<FotoDokumentasi
+					v-if="brand"
+					v-model="foto"
+					:judul="__('Foto saat menuang ({0}/{1})', [foto.length, MAKS_FOTO])"
+					:maks="MAKS_FOTO"
+					@error="(pesan) => (error = pesan)"
+				/>
+
 				<div
 					class="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2.5 shadow-sm"
 					data-test="ringkasan"
@@ -145,13 +169,16 @@
 							{{ ringkasan }}
 						</div>
 						<div v-else class="text-gray-500">{{ __("Ketuk tinta yang dituang.") }}</div>
+						<div v-if="dipilih.length && !fotoSiap.length" class="text-xs text-orange-600">
+							{{ __("Lampirkan minimal 1 foto saat menuang.") }}
+						</div>
 						<div class="text-xs text-gray-500">{{ __("Stok dipotong setelah disetujui Kepala Toko.") }}</div>
 					</div>
 					<Button
 						variant="solid"
 						theme="blue"
 						:loading="saving"
-						:disabled="saving || !dipilih.length"
+						:disabled="saving || !bisaAjukan"
 						data-test="ajukan-tuang"
 						@click="ajukan"
 					>
@@ -167,6 +194,7 @@
 import { call } from "@/utils/apiWrapper";
 import { Button, FeatherIcon } from "frappe-ui";
 import { computed, reactive, ref, watch } from "vue";
+import FotoDokumentasi from "./FotoDokumentasi.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";
 
 const METHOD = "nextend.tuang_tinta";
@@ -176,7 +204,9 @@ const KOSONG = {
 	Batal: "Tidak ada tuang yang batal.",
 };
 
-const props = defineProps({ active: Boolean });
+const MAKS_FOTO = 5;
+
+const props = defineProps({ active: Boolean, defaultWarehouse: { type: String, default: "" } });
 
 const context = ref({ allowed: false, warehouse_groups: [], labels: {} });
 const loaded = ref(false);
@@ -189,6 +219,9 @@ const loadingList = ref(false);
 const brands = ref([]);
 const brand = ref("");
 const tinta = ref([]);
+const gudangList = ref([]);
+const gudang = ref("");
+const foto = ref([]);
 const qty = reactive({});
 const saving = ref(false);
 const error = ref("");
@@ -197,6 +230,11 @@ const notice = ref("");
 let requestId = newRequestId();
 
 const dipilih = computed(() => tinta.value.filter((row) => qty[row.item_code]));
+const gudangLabel = computed(() => gudangList.value.find((row) => row.warehouse === gudang.value)?.label || gudang.value);
+const fotoSiap = computed(() => foto.value.filter((row) => row.name));
+const bisaAjukan = computed(
+	() => dipilih.value.length > 0 && fotoSiap.value.length > 0 && !foto.value.some((row) => row.uploading)
+);
 const ringkasan = computed(() => {
 	const perUom = {};
 	let ml = 0;
@@ -207,7 +245,7 @@ const ringkasan = computed(() => {
 	const kemasan = Object.entries(perUom)
 		.map(([uom, n]) => `${n} ${uom}`)
 		.join(", ");
-	return __("{0} tinta · {1} ({2} ml)", [dipilih.value.length, kemasan, angka(ml)]);
+	return __("{0} tinta · {1} ({2} ml) dari {3}", [dipilih.value.length, kemasan, angka(ml), gudangLabel.value]);
 });
 
 watch(
@@ -223,14 +261,21 @@ watch(
 watch(cabang, async () => {
 	brands.value = [];
 	brand.value = "";
+	gudangList.value = [];
+	gudang.value = "";
 	if (mode.value === "form") await muatBrand();
 });
 watch(status, () => muatDaftar());
-watch(brand, async (value) => {
+// Stok di kartu tinta ikut gudang yang dipilih.
+watch([brand, gudang], async ([value, warehouse]) => {
 	kosongkanPilihan();
-	tinta.value = value
-		? await aman(() => call(`${METHOD}.get_tinta`, { warehouse_group: cabang.value, brand: value }), [])
-		: [];
+	tinta.value =
+		value && warehouse
+			? await aman(
+					() => call(`${METHOD}.get_tinta`, { warehouse_group: cabang.value, brand: value, warehouse }),
+					[]
+				)
+			: [];
 });
 
 function newRequestId() {
@@ -308,7 +353,15 @@ async function bukaForm() {
 }
 
 async function muatBrand() {
-	brands.value = await aman(() => call(`${METHOD}.get_brands`, { warehouse_group: cabang.value }), []);
+	const [daftarBrand, daftarGudang] = await Promise.all([
+		aman(() => call(`${METHOD}.get_brands`, { warehouse_group: cabang.value }), []),
+		aman(() => call(`${METHOD}.get_gudang`, { warehouse_group: cabang.value }), []),
+	]);
+	brands.value = daftarBrand || [];
+	gudangList.value = daftarGudang || [];
+	// Default gudang POS Profile bila ada di cabang ini.
+	const names = gudangList.value.map((row) => row.warehouse);
+	gudang.value = names.includes(props.defaultWarehouse) ? props.defaultWarehouse : names[0] || "";
 	if (!brand.value && brands.value.length === 1) brand.value = brands.value[0];
 }
 
@@ -347,12 +400,15 @@ async function ajukan() {
 	try {
 		const name = await call(`${METHOD}.simpan`, {
 			warehouse_group: cabang.value,
+			warehouse: gudang.value,
 			brand: brand.value,
 			items: JSON.stringify(dipilih.value.map((row) => ({ item_code: row.item_code, qty_kemasan: qty[row.item_code] }))),
 			client_request_id: requestId,
+			foto: JSON.stringify(fotoSiap.value.map((row) => row.name)),
 		});
 		requestId = newRequestId();
 		kosongkanPilihan();
+		foto.value = [];
 		notice.value = __("Permohonan {0} terkirim, menunggu persetujuan Kepala Toko.", [name]);
 		mode.value = "daftar";
 		if (status.value === "Baru") await muatDaftar();

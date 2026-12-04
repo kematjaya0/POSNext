@@ -28,6 +28,7 @@
 							{{ shortName(row.item_name, doc.brand) }}
 							<span class="font-semibold">{{ angka(row.sisa_ml) }} ml</span>
 						</span>
+						<FotoDaftar :foto="doc.foto" />
 					</div>
 					<div class="flex w-full justify-end gap-2 sm:w-auto">
 						<Button
@@ -151,6 +152,7 @@ import { formatAngkaId, parseAngkaId } from "@/utils/angkaId";
 import { call } from "@/utils/apiWrapper";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
+import FotoDaftar from "./FotoDaftar.vue";
 
 const METHOD = "nextend.opname_kanister";
 

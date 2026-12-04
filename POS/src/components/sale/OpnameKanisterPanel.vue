@@ -71,6 +71,7 @@
 											{{ __("Komputer {0} ml · Susut {1} ml · Jadi biaya penyesuaian {2}", [angka(row.saldo_ml), angka(row.susut_ml), rupiah(row.rp_reklas)]) }}
 										</span>
 									</div>
+									<FotoDaftar :foto="doc.foto" />
 								</div>
 								<div v-if="doc.bisa_tarik" class="flex w-full justify-end sm:w-auto">
 									<Button
@@ -174,6 +175,14 @@
 					</label>
 				</div>
 
+				<FotoDokumentasi
+					v-if="brand"
+					v-model="foto"
+					:judul="__('Foto kanister saat opname ({0}, minimal {1})', [foto.length, dipilih.length || 1])"
+					:maks="MAKS_FOTO"
+					@error="(pesan) => (error = pesan)"
+				/>
+
 				<div
 					class="sticky bottom-0 flex flex-col gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 shadow-sm"
 					data-test="ringkasan"
@@ -210,6 +219,8 @@ import { parseAngkaId } from "@/utils/angkaId";
 import { call } from "@/utils/apiWrapper";
 import { Button, FeatherIcon } from "frappe-ui";
 import { computed, reactive, ref, watch } from "vue";
+import FotoDaftar from "./FotoDaftar.vue";
+import FotoDokumentasi from "./FotoDokumentasi.vue";
 
 const CONTEXT = "nextend.tuang_tinta";
 const METHOD = "nextend.opname_kanister";
@@ -218,6 +229,9 @@ const KOSONG = {
 	Disetujui: "Belum ada opname yang disetujui.",
 	Batal: "Tidak ada opname yang batal.",
 };
+
+// Server: minimal satu foto per tinta yang diisi, maksimal 30.
+const MAKS_FOTO = 30;
 
 const props = defineProps({ active: Boolean });
 
@@ -232,6 +246,7 @@ const brands = ref([]);
 const brand = ref("");
 const tinta = ref([]);
 const isi = reactive({});
+const foto = ref([]);
 const saving = ref(false);
 const acting = ref("");
 const error = ref("");
@@ -242,13 +257,17 @@ let requestId = newRequestId();
 // Isian dibaca format Indonesia (titik ribuan, koma desimal); kosong = tinta tidak ikut opname.
 const bacaan = computed(() => Object.fromEntries(tinta.value.map((row) => [row.item_code, parseAngkaId(isi[row.item_code])])));
 const dipilih = computed(() => tinta.value.filter((row) => bacaan.value[row.item_code].nilai !== null));
+const fotoSiap = computed(() => foto.value.filter((row) => row.name));
 const salah = computed(() => tinta.value.filter((row) => bacaan.value[row.item_code].error));
 const alasanNonaktif = computed(() => {
 	if (salah.value.length) {
 		const row = salah.value[0];
 		return __("Isian {0} belum bisa dibaca: {1}", [shortName(row.item_name, brand.value), bacaan.value[row.item_code].error]);
 	}
-	return dipilih.value.length ? "" : __("Isi sisa fisik minimal satu tinta dulu.");
+	if (!dipilih.value.length) return __("Isi sisa fisik minimal satu tinta dulu.");
+	if (foto.value.some((row) => row.uploading)) return __("Tunggu foto selesai diunggah.");
+	const kurang = dipilih.value.length - fotoSiap.value.length;
+	return kurang > 0 ? __("Lampirkan {0} foto lagi: minimal satu foto per tinta yang diisi.", [kurang]) : "";
 });
 
 watch(
@@ -274,7 +293,7 @@ watch(brand, async (value) => {
 	if (value && mode.value === "form") await muatTinta();
 });
 watch(
-	isi,
+	[isi, foto],
 	() => {
 		requestId = newRequestId();
 	},
@@ -378,9 +397,11 @@ async function ajukan() {
 				dipilih.value.map((row) => ({ item_code: row.item_code, sisa_ml: bacaan.value[row.item_code].nilai }))
 			),
 			client_request_id: requestId,
+			foto: JSON.stringify(fotoSiap.value.map((row) => row.name)),
 		});
 		requestId = newRequestId();
 		kosongkanIsi();
+		foto.value = [];
 		notice.value = __("Opname {0} diajukan, menunggu persetujuan Kepala Toko.", [name]);
 		mode.value = "daftar";
 		if (status.value === "Baru") await muatDaftar();

@@ -19,6 +19,9 @@
 						</div>
 						<div class="text-xs text-gray-500">{{ waktu(doc) }} · {{ doc.diajukan_oleh }}</div>
 						<div class="text-xs text-gray-400">{{ doc.name }}</div>
+						<div v-if="doc.warehouse" class="text-xs text-gray-500" data-test="gudang">
+							{{ __("Dari {0}", [doc.gudang || doc.warehouse]) }}
+						</div>
 						<div v-if="doc.diputuskan_oleh && doc.status !== 'Baru'" class="text-xs text-gray-500">
 							{{
 								doc.status === "Disetujui"
@@ -36,6 +39,7 @@
 							{{ shortName(row.item_name, doc.brand) }}
 							<span class="font-semibold">{{ row.qty_kemasan }} {{ row.uom }}</span>
 						</span>
+						<FotoDaftar :foto="doc.foto" />
 					</div>
 					<div
 						v-if="batal.name !== doc.name && (doc.bisa_setujui || doc.bisa_batal)"
@@ -99,6 +103,7 @@
 import { call } from "@/utils/apiWrapper";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
+import FotoDaftar from "./FotoDaftar.vue";
 
 const METHOD = "nextend.tuang_tinta";
 

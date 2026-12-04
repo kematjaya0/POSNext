@@ -89,6 +89,14 @@ async function periksa(wrapper, name = "OPN-0001") {
 describe("OpnameKanisterDaftar", () => {
 	beforeEach(() => call.mockReset());
 
+	it("penyetuju melihat foto opname sebelum memeriksa", async () => {
+		respond();
+		const wrapper = await mountDaftar([{ ...DOC, foto: ["/private/files/o1.jpg"] }]);
+		const link = wrapper.find('[data-test="opname-OPN-0001"] [data-test="daftar-foto"] a');
+		expect(link.attributes("href")).toBe("/private/files/o1.jpg");
+		expect(link.attributes("target")).toBe("_blank");
+	});
+
 	it("Periksa menampilkan baris tinta dan ambang", async () => {
 		respond();
 		const wrapper = await mountDaftar();

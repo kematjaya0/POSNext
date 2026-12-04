@@ -26,7 +26,7 @@
 				</div>
 
 				<div v-show="tab === 'tuang'" role="tabpanel" data-test="panel-tuang">
-					<TuangTintaPanel :active="show && tab === 'tuang'" />
+					<TuangTintaPanel :active="show && tab === 'tuang'" :default-warehouse="defaultWarehouse" />
 				</div>
 
 				<div v-show="tab === 'opname'" role="tabpanel" data-test="panel-opname">

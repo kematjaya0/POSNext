@@ -15,6 +15,7 @@ vi.mock("frappe-ui", () => ({
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
 import OpnameKanisterPanel from "@/components/sale/OpnameKanisterPanel.vue";
+import { lampirkanFoto, mockUpload } from "./fotoUpload.js";
 
 const M = "nextend.opname_kanister";
 const TINTA = [
@@ -80,7 +81,10 @@ async function isi(wrapper, code, value) {
 }
 
 describe("OpnameKanisterPanel", () => {
-	beforeEach(() => call.mockReset());
+	beforeEach(() => {
+		call.mockReset();
+		mockUpload();
+	});
 
 	it("memuat daftar Baru saat tab aktif", async () => {
 		respond({ items: [BARU] });
@@ -115,6 +119,7 @@ describe("OpnameKanisterPanel", () => {
 		await bukaForm(wrapper);
 		await isi(wrapper, "PRP-BLUE", "120");
 		await isi(wrapper, "PRP-RED", "0");
+		await lampirkanFoto(wrapper, 2);
 
 		await wrapper.find('[data-test="ajukan-opname"]').trigger("click");
 		await flushPromises();
@@ -124,6 +129,7 @@ describe("OpnameKanisterPanel", () => {
 			{ item_code: "PRP-RED", sisa_ml: 0 },
 		]);
 		expect(send.client_request_id).toBeTruthy();
+		expect(JSON.parse(send.foto)).toEqual(["FILE-1", "FILE-2"]);
 		expect(wrapper.find('[data-test="opname-notice"]').text()).toContain("OPN-0002 diajukan");
 		expect(wrapper.find('[data-test="daftar-opname"]').exists()).toBe(true);
 	});
@@ -133,6 +139,7 @@ describe("OpnameKanisterPanel", () => {
 		const wrapper = await mountPanel();
 		await bukaForm(wrapper);
 		await isi(wrapper, "PRP-BLUE", "120");
+		await lampirkanFoto(wrapper);
 
 		call.mockImplementationOnce(async () => {
 			throw new Error("Jaringan putus");
@@ -158,11 +165,43 @@ describe("OpnameKanisterPanel", () => {
 		expect(wrapper.find('[data-test="alasan-nonaktif"]').text()).toContain("Isi sisa fisik minimal satu tinta");
 	});
 
+	it("foto wajib minimal sejumlah tinta yang diisi", async () => {
+		respond();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		await isi(wrapper, "PRP-BLUE", "120");
+		await isi(wrapper, "PRP-RED", "0");
+		await isi(wrapper, "PRP-0", "5");
+		const ajukan = () => wrapper.find('[data-test="ajukan-opname"]').element;
+		const alasan = () => wrapper.find('[data-test="alasan-nonaktif"]').text();
+		expect(ajukan().disabled).toBe(true);
+		expect(alasan()).toContain("Lampirkan 3 foto lagi");
+
+		await lampirkanFoto(wrapper, 2);
+		expect(alasan()).toContain("Lampirkan 1 foto lagi");
+		await lampirkanFoto(wrapper);
+		expect(ajukan().disabled).toBe(false);
+
+		// Tinta yang dikosongkan lagi menurunkan syaratnya; foto yang dihapus menaikkannya.
+		await wrapper.find('[data-test="foto-0"] button').trigger("click");
+		expect(alasan()).toContain("Lampirkan 1 foto lagi");
+		await isi(wrapper, "PRP-0", "");
+		expect(ajukan().disabled).toBe(false);
+	});
+
+	it("daftar menampilkan foto opname", async () => {
+		respond({ items: [{ ...BARU, foto: ["/private/files/o1.jpg", "/private/files/o2.jpg"] }] });
+		const wrapper = await mountPanel();
+		const links = wrapper.findAll('[data-test="opname-OPN-0001"] [data-test="daftar-foto"] a');
+		expect(links.map((a) => a.attributes("href"))).toEqual(["/private/files/o1.jpg", "/private/files/o2.jpg"]);
+	});
+
 	it("menampilkan pesan error server apa adanya", async () => {
 		respond();
 		const wrapper = await mountPanel();
 		await bukaForm(wrapper);
 		await isi(wrapper, "PRP-BLUE", "120");
+		await lampirkanFoto(wrapper);
 		call.mockImplementationOnce(async () => {
 			throw { messages: ["Opname OPN-0001 untuk kanister ini masih menunggu persetujuan."] };
 		});
@@ -189,6 +228,7 @@ describe("OpnameKanisterPanel", () => {
 		await bukaForm(wrapper);
 		await isi(wrapper, "PRP-BLUE", "12,5");
 		await isi(wrapper, "PRP-RED", "1.250");
+		await lampirkanFoto(wrapper, 2);
 
 		await wrapper.find('[data-test="ajukan-opname"]').trigger("click");
 		await flushPromises();
@@ -217,6 +257,7 @@ describe("OpnameKanisterPanel", () => {
 		expect(wrapper.find('[data-test="salah-PRP-RED"]').exists()).toBe(true);
 		await isi(wrapper, "PRP-RED", "12,5");
 		expect(wrapper.find('[data-test="salah-PRP-RED"]').exists()).toBe(false);
+		await lampirkanFoto(wrapper, 2);
 		expect(wrapper.find('[data-test="ajukan-opname"]').element.disabled).toBe(false);
 	});
 });

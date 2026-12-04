@@ -15,12 +15,17 @@ vi.mock("frappe-ui", () => ({
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
 import TuangTintaPanel from "@/components/sale/TuangTintaPanel.vue";
+import { lampirkanFoto, mockUpload } from "./fotoUpload.js";
 
 const M = "nextend.tuang_tinta";
 const TINTA = [
 	{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", uom: "Liter", isi: 1000, stok_kemasan: 3, saldo_kanister: 1250.4, error: null },
 	{ item_code: "PRP-RED", item_name: "TINTA PROPAN  RED", uom: "Liter", isi: 1000, stok_kemasan: 1, saldo_kanister: -40, error: null },
 	{ item_code: "PRP-BLACK", item_name: "TINTA PROPAN  BLACK", uom: null, isi: null, stok_kemasan: 0, error: "belum punya kemasan" },
+];
+const GUDANG = [
+	{ warehouse: "Gudang - MJP", label: "Gudang (PT · MJP)", company: "MJP" },
+	{ warehouse: "Toko - BISC", label: "Toko (CV · BISC)", company: "BISC" },
 ];
 const BARU = {
 	name: "TT-0001",
@@ -39,6 +44,7 @@ function respond({ groups = ["G1"], items = [], baru = items.length } = {}) {
 	call.mockImplementation(async (method, args) => {
 		if (method === `${M}.get_context`) return { allowed: true, warehouse_groups: groups, labels: { G1: "UTAMA", G2: "DKB" } };
 		if (method === `${M}.get_brands`) return ["PROPAN"];
+		if (method === `${M}.get_gudang`) return GUDANG;
 		if (method === `${M}.get_tinta`) return TINTA;
 		if (method === `${M}.riwayat`) return { items: args.status === "Baru" ? items : [], jumlah_baru: baru, bisa_menyetujui: true };
 		if (method === `${M}.simpan`) return "TT-0002";
@@ -46,8 +52,8 @@ function respond({ groups = ["G1"], items = [], baru = items.length } = {}) {
 	});
 }
 
-async function mountPanel() {
-	const wrapper = mount(TuangTintaPanel, { props: { active: true }, global: { mocks: { __: globalThis.__ } } });
+async function mountPanel(props = {}) {
+	const wrapper = mount(TuangTintaPanel, { props: { active: true, ...props }, global: { mocks: { __: globalThis.__ } } });
 	await flushPromises();
 	return wrapper;
 }
@@ -88,7 +94,7 @@ describe("TuangTintaPanel", () => {
 		respond();
 		const wrapper = await mountPanel();
 		await bukaForm(wrapper);
-		expect(call).toHaveBeenCalledWith(`${M}.get_tinta`, { warehouse_group: "G1", brand: "PROPAN" });
+		expect(call).toHaveBeenCalledWith(`${M}.get_tinta`, { warehouse_group: "G1", brand: "PROPAN", warehouse: "Gudang - MJP" });
 
 		const black = wrapper.find('[data-test="tinta-PRP-BLACK"]');
 		expect(black.text()).toContain("Kemasan belum diatur");
@@ -102,7 +108,7 @@ describe("TuangTintaPanel", () => {
 		const stepper = wrapper.find('[data-test="pilih-PRP-RED"]');
 		expect(stepper.find('[data-test="qty"]').text()).toBe("1");
 		expect(stepper.find('button[aria-label="Tambah"]').element.disabled).toBe(true);
-		expect(wrapper.find('[data-test="ringkasan"]').text()).toContain("1 tinta · 1 Liter (1.000 ml)");
+		expect(wrapper.find('[data-test="ringkasan"]').text()).toContain("1 tinta · 1 Liter (1.000 ml) dari Gudang (PT · MJP)");
 
 		await stepper.find('button[aria-label="Kurangi"]').trigger("click");
 		expect(wrapper.find('[data-test="pilih-PRP-RED"]').exists()).toBe(false);
@@ -125,10 +131,12 @@ describe("TuangTintaPanel", () => {
 
 	it("ajukan memakai id permintaan yang sama saat dikirim ulang, lalu kembali ke daftar", async () => {
 		respond();
-		const wrapper = await mountPanel();
+		mockUpload();
+		const wrapper = await mountPanel({ defaultWarehouse: "Toko - BISC" });
 		await bukaForm(wrapper);
 		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
 		await wrapper.find('[data-test="pilih-PRP-BLUE"]').find('button[aria-label="Tambah"]').trigger("click");
+		await lampirkanFoto(wrapper, 2);
 
 		call.mockImplementationOnce(async () => {
 			throw new Error("Jaringan putus");
@@ -145,8 +153,76 @@ describe("TuangTintaPanel", () => {
 		expect(sends).toHaveLength(2);
 		expect(sends[0][1].client_request_id).toBe(sends[1][1].client_request_id);
 		expect(JSON.parse(sends[1][1].items)).toEqual([{ item_code: "PRP-BLUE", qty_kemasan: 2 }]);
+		expect(sends[1][1].warehouse).toBe("Toko - BISC");
+		expect(JSON.parse(sends[1][1].foto)).toEqual(["FILE-1", "FILE-2"]);
 		expect(wrapper.find('[data-test="tuang-notice"]').text()).toContain("TT-0002 terkirim");
 		expect(wrapper.find('[data-test="daftar-tuang"]').exists()).toBe(true);
+	});
+
+	it("gudang default POS Profile, mengganti gudang memuat stok gudang itu", async () => {
+		respond();
+		const wrapper = await mountPanel({ defaultWarehouse: "Toko - BISC" });
+		await bukaForm(wrapper);
+		const pilih = wrapper.find('[data-test="pilih-gudang"]');
+		expect(pilih.element.value).toBe("Toko - BISC");
+		expect(pilih.findAll("option").map((o) => o.text())).toEqual(["Gudang (PT · MJP)", "Toko (CV · BISC)"]);
+		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
+
+		await pilih.setValue("Gudang - MJP");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith(`${M}.get_tinta`, { warehouse_group: "G1", brand: "PROPAN", warehouse: "Gudang - MJP" });
+		// Pilihan tinta dikosongkan: stok gudang lain bisa berbeda.
+		expect(wrapper.find('[data-test="pilih-PRP-BLUE"]').exists()).toBe(false);
+	});
+
+	it("satu gudang di cabang tampil sebagai teks, bukan pilihan", async () => {
+		respond();
+		const panggil = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => (method === `${M}.get_gudang` ? [GUDANG[1]] : panggil(method, args)));
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		expect(wrapper.find('[data-test="pilih-gudang"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="gudang-tunggal"]').text()).toBe("Ambil dari gudang Toko (CV · BISC)");
+	});
+
+	it("ajukan baru aktif setelah ada foto, foto bisa dihapus, maksimal 5", async () => {
+		respond();
+		mockUpload();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
+		const ajukan = () => wrapper.find('[data-test="ajukan-tuang"]').element;
+		expect(ajukan().disabled).toBe(true);
+		expect(wrapper.find('[data-test="ringkasan"]').text()).toContain("minimal 1 foto");
+
+		await lampirkanFoto(wrapper);
+		expect(ajukan().disabled).toBe(false);
+		await wrapper.find('[data-test="foto-0"] button').trigger("click");
+		expect(ajukan().disabled).toBe(true);
+
+		await lampirkanFoto(wrapper, 7);
+		expect(wrapper.findAll('[data-test^="foto-"]')).toHaveLength(5);
+		expect(wrapper.find('[data-test="input-foto"]').exists()).toBe(false);
+	});
+
+	it("foto gagal diunggah: pesan tampil dan foto tidak ikut", async () => {
+		respond();
+		mockUpload({ gagal: true });
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
+		await lampirkanFoto(wrapper);
+		expect(wrapper.find('[data-test="tuang-error"]').text()).toContain("Foto gagal diunggah");
+		expect(wrapper.find('[data-test="foto-0"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="ajukan-tuang"]').element.disabled).toBe(true);
+	});
+
+	it("daftar menampilkan gudang asal dan foto untuk diperiksa penyetuju", async () => {
+		respond({ items: [{ ...BARU, warehouse: "Toko - BISC", gudang: "Toko (CV · BISC)", foto: ["/private/files/a.jpg"] }] });
+		const wrapper = await mountPanel();
+		const row = wrapper.find('[data-test="tuang-TT-0001"]');
+		expect(row.find('[data-test="gudang"]').text()).toBe("Dari Toko (CV · BISC)");
+		expect(row.find('[data-test="daftar-foto"] a').attributes("href")).toBe("/private/files/a.jpg");
 	});
 
 	it("kepala toko menyetujui, atau membatalkan dengan alasan wajib", async () => {

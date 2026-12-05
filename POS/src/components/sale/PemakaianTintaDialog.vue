@@ -228,8 +228,8 @@
 						<div class="flex flex-wrap gap-3 text-sm">
 							<span>{{ __("{0} job baru", [preview.counts.baru]) }}</span>
 							<span>{{ __("{0} kaleng", [preview.counts.kaleng]) }}</span>
-							<span v-if="preview.counts.punya_cost" class="font-semibold">
-								{{ __("Cost {0}", [money(preview.counts.cost)]) }}
+							<span v-if="preview.counts.punya_hpp_mesin" class="font-semibold">
+								{{ __("HPP Mesin {0}", [money(preview.counts.hpp_mesin_total)]) }}
 							</span>
 							<span class="text-gray-500">
 								{{ __("{0} sudah pernah diunggah", [preview.counts.sudah_diimpor]) }}
@@ -517,9 +517,6 @@
 								</span>
 								<span>{{ __("{0} job", [entry.jobs]) }}</span>
 								<span>{{ __("{0} kaleng", [entry.kaleng]) }}</span>
-								<span class="font-semibold">
-									{{ __("Cost {0}", [entry.punya_cost ? money(entry.cost) : "-"]) }}
-								</span>
 							</div>
 							<table v-if="entry.tinta.length" class="w-full text-xs">
 								<thead class="text-gray-500 border-b border-gray-200">
@@ -563,7 +560,6 @@
 											<th class="py-1 pe-2 text-start">{{ __("Waktu") }}</th>
 											<th class="py-1 pe-2 text-start">{{ __("Warna") }}</th>
 											<th class="py-1 pe-2 text-end">{{ __("Kaleng") }}</th>
-											<th class="py-1 pe-2 text-end">{{ __("Cost") }}</th>
 											<th class="py-1 pe-2 text-start">{{ __("Nota") }}</th>
 											<th class="py-1 text-start">{{ __("No. Upload") }}</th>
 										</tr>
@@ -574,9 +570,6 @@
 											<td class="py-1 pe-2 whitespace-nowrap">{{ job.waktu }}</td>
 											<td class="py-1 pe-2">{{ job.warna }}</td>
 											<td class="py-1 pe-2 text-end">{{ job.kaleng }}</td>
-											<td class="py-1 pe-2 text-end whitespace-nowrap">
-												{{ job.cost === null ? "-" : money(job.cost) }}
-											</td>
 											<td class="py-1 pe-2">{{ job.sales_invoice || "-" }}</td>
 											<td class="py-1">{{ job.impor }}</td>
 										</tr>

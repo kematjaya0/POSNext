@@ -60,7 +60,7 @@ const MACHINE_OK = {
 	},
 	counts: {
 		baru: 5, sudah_diimpor: 0, sebelum_mulai: 1, di_luar_periode: 2, penyesuaian: 0,
-		punya_cost: true, punya_hpp_mesin: true, cost: 65041.17, kaleng: 8,
+		punya_hpp_mesin: true, hpp_mesin_total: 58750.5, kaleng: 8,
 	},
 	periode: { dari: "2026-10-12", sampai: "2026-10-14" },
 	rows: [
@@ -108,20 +108,20 @@ const REPORT = {
 	periode: { dari: "2026-10-12", sampai: "2026-10-14" },
 	brands: [
 		{
-			brand: "DULUX", potong_stok: true, jobs: 5, kaleng: 8, cost: 65041.17, punya_cost: true,
+			brand: "DULUX", potong_stok: true, jobs: 5, kaleng: 8,
 			tinta: [
 				{ kode: "NO1", item_code: "IMT-NO1", item_name: "Tinta NO1", jobs: 5, jumlah_mesin: 605.61,
 					satuan_mesin: "Shot Dulux", faktor: 0.4620937, qty_stok: 279.849, stock_uom: "Mililiter" },
 			],
 			daftar_job: [
 				{ no_job: "824247", waktu: "2026-10-12 09:36:16", warna: "Light Charcoal", base: "T911A", kaleng: 3,
-					cost: 6188.75, impor: "IMT-26-10-0001", pemakaian_tinta: "PMT-0003", status_cocok: "Tanpa Nota",
+					impor: "IMT-26-10-0001", pemakaian_tinta: "PMT-0003", status_cocok: "Tanpa Nota",
 					sales_invoice: null },
 			],
 			daftar_job_total: 5,
 		},
 		{
-			brand: "AVIAN", potong_stok: false, jobs: 2, kaleng: 2, cost: 0, punya_cost: false, tinta: [],
+			brand: "AVIAN", potong_stok: false, jobs: 2, kaleng: 2, tinta: [],
 			daftar_job: [], daftar_job_total: 2,
 		},
 	],
@@ -566,13 +566,15 @@ describe("PemakaianTintaDialog", () => {
 		expect(options).toEqual(["Pilih format", "DULUX — File mesin Dulux Colorlab", "PROPAN — File mesin Propan Dispense"]);
 	});
 
-	it("shows cans and cost per job and in total", async () => {
+	it("shows cans and total HPP Mesin, never the cost from the file", async () => {
 		respond(MACHINE_OK);
 		const wrapper = await open();
 		await chooseMachineFile(wrapper);
 
 		expect(wrapper.text()).toContain("8 kaleng");
-		expect(wrapper.text()).toContain("Cost 65.041,17");
+		expect(wrapper.text()).toContain("HPP Mesin 58.750,50");
+		expect(wrapper.text()).not.toContain("Cost");
+		expect(wrapper.text()).not.toContain("65.041,17");
 		// Tabel Cek Nota membandingkan HPP mesin (jumlah x harga stok), bukan kolom biaya di file.
 		expect(wrapper.text()).toContain("HPP Mesin");
 		expect(wrapper.text()).toContain("19.500,25");
@@ -582,12 +584,13 @@ describe("PemakaianTintaDialog", () => {
 		expect(wrapper.text()).toContain("0 sudah pernah diunggah");
 	});
 
-	it("hides cost when the format has no cost column", async () => {
-		respond({ ...MACHINE_OK, counts: { ...MACHINE_OK.counts, punya_cost: false, cost: 0 } });
+	it("hides total HPP Mesin when no job could be valued", async () => {
+		respond({ ...MACHINE_OK, counts: { ...MACHINE_OK.counts, punya_hpp_mesin: false, hpp_mesin_total: 0 } });
 		const wrapper = await open();
 		await chooseMachineFile(wrapper);
 
 		expect(wrapper.text()).not.toContain("Cost");
+		expect(wrapper.text()).not.toContain("HPP Mesin");
 		expect(wrapper.text()).not.toContain("18.460,99");
 	});
 
@@ -740,7 +743,7 @@ describe("PemakaianTintaDialog", () => {
 			});
 		});
 
-		it("shows tinta with machine and stock units, and cost per job and in total", async () => {
+		it("shows tinta with machine and stock units, without cost from the file", async () => {
 			respond(MACHINE_OK);
 			const wrapper = await open();
 			await tampilkan(wrapper).trigger("click");
@@ -750,16 +753,15 @@ describe("PemakaianTintaDialog", () => {
 			expect(dulux.text()).toContain("DULUX");
 			expect(dulux.text()).toContain("5 job");
 			expect(dulux.text()).toContain("8 kaleng");
-			expect(dulux.text()).toContain("Cost 65.041,17");
+			expect(dulux.text()).not.toContain("Cost");
 			expect(dulux.text()).toContain("605.61 Shot Dulux");
 			expect(dulux.text()).toContain("0.4620937");
 			expect(dulux.text()).toContain("279.849 Mililiter");
 			expect(dulux.text()).toContain("Daftar job (5)");
-			expect(dulux.text()).toContain("6.188,75");
+			expect(dulux.text()).not.toContain("6.188,75");
 			expect(dulux.text()).toContain("IMT-26-10-0001");
 
 			expect(avian.text()).toContain("riwayat");
-			expect(avian.text()).toContain("Cost -");
 			expect(avian.text()).toContain("Tanpa rincian tinta");
 		});
 

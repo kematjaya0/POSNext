@@ -863,9 +863,8 @@ export function useInvoice() {
 	/**
 	 * Mark the line matching item_code + uom as tinted, or clear it with null.
 	 * The HPP tinta is a cost for Sales Approval, not part of the price.
-	 * @param {{ job: string, hpp_tinta: number, tinta?: Array } | null} tinting
-	 *   `tinta` is what the dialog was filled with (cart only - the invoice
-	 *   gets the total).
+	 * @param {{ job: string, hpp_tinta: number } | null} tinting one total HPP
+	 *   tinta; the per tinta detail comes from the machine file.
 	 */
 	function setItemTinting(itemCode, uom, tinting) {
 		const item = invoiceItems.value.find(
@@ -874,7 +873,7 @@ export function useInvoice() {
 		if (!item) return;
 		const hpp = roundCurrency(Number.parseFloat(tinting?.hpp_tinta) || 0);
 		const job = String(tinting?.job || "").trim();
-		item.tinting = hpp > 0 && job ? { job, hpp_tinta: hpp, tinta: tinting.tinta || [] } : null;
+		item.tinting = hpp > 0 && job ? { job, hpp_tinta: hpp } : null;
 	}
 
 	function rebuildIncrementalCache() {

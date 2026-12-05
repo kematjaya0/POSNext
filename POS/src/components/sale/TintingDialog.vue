@@ -17,6 +17,7 @@
 						class="h-9 border border-gray-300 rounded px-2"
 						:placeholder="hint?.contoh_no_job || ''"
 						data-test="tinting-job"
+						@input="error = ''"
 					/>
 					<span v-if="hint && !hint.pengait_unik" class="text-xs text-gray-500">
 						{{
@@ -44,87 +45,26 @@
 					}}</span>
 				</label>
 
-				<p class="text-xs text-gray-500 text-start">
-					{{
+				<label v-if="tintable" class="flex flex-col gap-1 text-sm text-start">
+					<span class="font-medium text-gray-700">{{ __("HPP Tinta") }}</span>
+					<input
+						:value="hpp"
+						type="text"
+						inputmode="decimal"
+						class="h-9 text-end font-semibold border border-gray-300 rounded px-2"
+						data-test="tinting-hpp"
+						@input="setHpp"
+					/>
+					<span class="text-xs text-gray-500">{{
 						__(
-							"Isi HPP tinta dari layar mesin. HPP tidak menambah harga jual dan tidak dicetak di struk; kosong atau 0 tidak disimpan."
+							"Isi total HPP tinta dari layar mesin. Rincian per tinta dibaca dari file mesin. HPP tidak menambah harga jual dan tidak dicetak di struk."
 						)
-					}}
-				</p>
-
-				<div
-					v-if="groups.length || items.length"
-					class="max-h-80 overflow-y-auto border border-gray-200 rounded divide-y divide-gray-100"
-				>
-					<!-- Gelondongan: one HPP for every tinta of the group, or per tinta below it -->
-					<div v-for="group in groups" :key="group.addon_group">
-						<div class="flex items-center gap-2 px-2 py-1.5 bg-gray-50">
-							<span class="flex-1 min-w-0 text-sm font-semibold text-start truncate">
-								{{ group.addon_group }}
-								<span class="text-xs font-normal text-gray-400">{{
-									__("Gelondongan")
-								}}</span>
-							</span>
-							<input
-								:value="headerLocked(group) ? '' : group.amount"
-								type="text"
-								inputmode="decimal"
-								:disabled="headerLocked(group)"
-								:aria-label="__('HPP tinta')"
-								class="w-28 h-8 text-end text-sm border border-gray-300 rounded px-2 disabled:bg-gray-100"
-								@input="setAmount(group, $event)"
-							/>
-						</div>
-						<div
-							v-for="row in group.members"
-							:key="row.item_code"
-							class="flex items-center gap-2 ps-6 pe-2 py-1.5"
-						>
-							<span class="flex-1 min-w-0 text-sm text-start truncate">
-								{{ row.item_name }}
-								<span class="text-xs text-gray-400">{{ row.item_code }}</span>
-							</span>
-							<input
-								:value="row.amount"
-								type="text"
-								inputmode="decimal"
-								:disabled="amountOf(group) > 0"
-								:aria-label="__('HPP tinta')"
-								class="w-28 h-8 text-end text-sm border border-gray-300 rounded px-2 disabled:bg-gray-100"
-								@input="setAmount(row, $event)"
-							/>
-						</div>
-					</div>
-
-					<div
-						v-for="row in items"
-						:key="row.item_code"
-						class="flex items-center gap-2 px-2 py-1.5"
-					>
-						<span class="flex-1 min-w-0 text-sm text-start truncate">
-							{{ row.item_name }}
-							<span class="text-xs text-gray-400">{{ row.item_code }}</span>
-						</span>
-						<input
-							:value="row.amount"
-							type="text"
-							inputmode="decimal"
-							:aria-label="__('HPP tinta')"
-							class="w-28 h-8 text-end text-sm border border-gray-300 rounded px-2"
-							@input="setAmount(row, $event)"
-						/>
-					</div>
-				</div>
-				<p v-else class="text-sm text-gray-500 text-start">
+					}}</span>
+				</label>
+				<p v-else class="text-sm text-gray-500 text-start" data-test="tinting-none">
 					{{ __("No add on available for this item in this warehouse.") }}
 				</p>
 
-				<div class="flex items-center justify-between text-sm">
-					<span class="text-gray-600">{{ __("Total HPP tinta") }}</span>
-					<span class="font-bold" data-test="tinting-total">{{
-						formatCurrency(selectedTotal)
-					}}</span>
-				</div>
 				<p v-if="error" class="text-xs text-red-600 text-start" data-test="tinting-error">
 					{{ error }}
 				</p>
@@ -147,17 +87,17 @@
 <script setup>
 import { formatAmountInput, parseAmountInput } from "@/utils/amountInput";
 import { call } from "@/utils/apiWrapper";
-import { formatCurrency as formatCurrencyUtil } from "@/utils/currency";
-import { JENIS_TINTA, addonKey, getAvailableAddons, isOpenPriceItem } from "@/utils/itemAddons";
+import { JENIS_TINTA, getAvailableAddons, isOpenPriceItem } from "@/utils/itemAddons";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 
 /**
- * Tinta of a tinted base: the machine's job number plus the HPP of the tinta it
- * used, per tinta or gelondongan per group as on the machine's screen. Only the
- * total reaches the invoice (custom_hpp_tinta); the per tinta detail comes from
- * the machine's own export later. The selling price of an open price base is
- * set here too, emitted as the second argument of "save" (null = unchanged).
+ * Tinta of a tinted base: the machine's job number plus ONE total HPP tinta read
+ * off the machine's screen (custom_hpp_tinta). The per tinta detail comes from
+ * the machine's export and is compared per colorant in Desk after Match. The
+ * base must have tinta offered in its warehouse (Item Add On Rule). The selling
+ * price of an open price base is set here too, emitted as the second argument of
+ * "save" (null = unchanged).
  */
 const props = defineProps({
 	modelValue: Boolean,
@@ -172,8 +112,8 @@ const rate = ref("");
 const job = ref("");
 const hint = ref(null);
 const error = ref("");
-const groups = ref([]);
-const items = ref([]);
+const hpp = ref("");
+const tintable = ref(false);
 
 watch(
 	() => props.modelValue,
@@ -216,18 +156,10 @@ function setRate(event) {
 	event.target.value = rate.value;
 }
 
-function amountOf(row) {
-	return parseAmountInput(row.amount);
-}
-
-function setAmount(row, event) {
-	row.amount = formatAmountInput(event.target.value);
-	event.target.value = row.amount;
-}
-
-/** A group HPP is replaced by its members' HPP once any of them is filled. */
-function headerLocked(group) {
-	return group.members.some((row) => amountOf(row) > 0);
+function setHpp(event) {
+	hpp.value = formatAmountInput(event.target.value);
+	event.target.value = hpp.value;
+	error.value = "";
 }
 
 function loadRows() {
@@ -235,67 +167,19 @@ function loadRows() {
 	rate.value = formatAmountInput(String(props.item?.rate ?? ""));
 	const tinting = props.item?.tinting;
 	job.value = tinting?.job || "";
-	const current = new Map(
-		(tinting?.tinta || []).map((a) => [addonKey(a), formatAmountInput(String(a.amount))])
-	);
+	hpp.value = tinting?.hpp_tinta ? formatAmountInput(String(tinting.hpp_tinta)) : "";
 	const available = getAvailableAddons(props.item, JENIS_TINTA);
-	const offered = new Set(available.groups);
-
-	const rows = available.items.map((addon) => ({
-		...addon,
-		amount: current.get(addonKey(addon)) ?? "",
-	}));
-	groups.value = available.groups.map((group) => ({
-		addon_group: group,
-		amount: current.get(addonKey({ addon_group: group })) ?? "",
-		members: rows.filter((row) => row.addon_group === group),
-	}));
-	items.value = rows.filter((row) => !offered.has(row.addon_group));
-
-	// A line loaded back from an order or draft only kept the total
-	if (tinting && !tinting.tinta?.length) {
-		const first = groups.value[0] || items.value[0];
-		if (first) first.amount = formatAmountInput(String(tinting.hpp_tinta));
-	}
-}
-
-function selectedTinta() {
-	const out = [];
-	for (const group of groups.value) {
-		if (headerLocked(group)) {
-			for (const row of group.members) {
-				if (amountOf(row) > 0) out.push(row);
-			}
-		} else if (amountOf(group) > 0) {
-			out.push({
-				item_code: null,
-				addon_group: group.addon_group,
-				item_name: group.addon_group,
-				amount: group.amount,
-			});
-		}
-	}
-	for (const row of items.value) {
-		if (amountOf(row) > 0) out.push(row);
-	}
-	return out.map((row) => ({
-		item_code: row.item_code,
-		addon_group: row.addon_group || null,
-		item_name: row.item_name,
-		amount: amountOf(row),
-	}));
-}
-
-const selectedTotal = computed(() => selectedTinta().reduce((sum, row) => sum + row.amount, 0));
-
-function formatCurrency(amount) {
-	return formatCurrencyUtil(Number.parseFloat(amount || 0), props.currency);
+	tintable.value = Boolean(available.items.length || available.groups.length);
 }
 
 function save() {
 	const code = String(job.value || "").trim();
-	const tinta = selectedTinta();
-	if (!code || !tinta.length) {
+	const total = parseAmountInput(hpp.value);
+	if (!tintable.value) {
+		error.value = __("No add on available for this item in this warehouse.");
+		return;
+	}
+	if (!code || !(total > 0)) {
 		error.value = __("No. job mesin dan HPP tinta (lebih dari 0) wajib diisi.");
 		return;
 	}
@@ -305,7 +189,7 @@ function save() {
 		return;
 	}
 	const rateChanged = canEditRate.value && newRate !== Number(props.item.rate);
-	emit("save", { job: code, hpp_tinta: selectedTotal.value, tinta }, rateChanged ? newRate : null);
+	emit("save", { job: code, hpp_tinta: total }, rateChanged ? newRate : null);
 	show.value = false;
 }
 

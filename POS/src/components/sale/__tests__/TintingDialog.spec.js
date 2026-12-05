@@ -16,6 +16,7 @@ vi.mock("@/utils/itemAddons", async (importOriginal) => {
 		...original,
 		getAvailableAddons: (_item, jenis) => {
 			globalThis.__tintaJenis = jenis;
+			if (globalThis.__tanpaTinta) return { items: [], groups: [] };
 			return {
 				items: [
 					{ item_code: "PRP-YEL", item_name: "Propan Yellow", addon_group: "Tinta Propan" },
@@ -43,12 +44,8 @@ async function open(tinting = null, item = {}) {
 	return wrapper;
 }
 
-// Amount inputs in render order: group header, its members, then the loose tinta.
-function amounts(wrapper) {
-	const [header, yellow, red, loose] = wrapper.findAll(
-		"input[inputmode=decimal]:not([data-test=tinting-rate])"
-	);
-	return { header, yellow, red, loose };
+function hppInput(wrapper) {
+	return wrapper.find("[data-test=tinting-hpp]");
 }
 
 async function save(wrapper, arg = 0) {
@@ -58,11 +55,14 @@ async function save(wrapper, arg = 0) {
 
 async function fill(wrapper) {
 	await wrapper.find("[data-test=tinting-job]").setValue("J-1");
-	await amounts(wrapper).header.setValue("5000");
+	await hppInput(wrapper).setValue("5000");
 }
 
 describe("TintingDialog", () => {
-	beforeEach(() => call.mockReset());
+	beforeEach(() => {
+		call.mockReset();
+		globalThis.__tanpaTinta = false;
+	});
 
 	it("uses the machine's pengait label and placeholder", async () => {
 		call.mockResolvedValue({
@@ -89,62 +89,59 @@ describe("TintingDialog", () => {
 		expect(wrapper.text()).not.toContain("persis seperti di layar mesin");
 	});
 
-	it("lists the Tinta Produksi kind with the old add on layout", async () => {
+	it("asks one HPP tinta, not one per tinta", async () => {
 		const wrapper = await open();
 		expect(globalThis.__tintaJenis).toBe("Tinta Produksi");
-		expect(amounts(wrapper).loose.exists()).toBe(true);
-		expect(wrapper.text()).toContain("Gelondongan");
+		expect(wrapper.findAll("input[inputmode=decimal]:not([data-test=tinting-rate])")).toHaveLength(1);
+		expect(wrapper.text()).not.toContain("Propan Yellow");
+		expect(wrapper.text()).not.toContain("Gelondongan");
 		expect(wrapper.find("[data-test=tinting-job]").attributes("placeholder")).toBe("");
 	});
 
 	it("formats the HPP while typing and saves the total with the job", async () => {
 		const wrapper = await open();
 		await wrapper.find("[data-test=tinting-job]").setValue(" J-77 ");
-		const { header } = amounts(wrapper);
-		await header.setValue("15000");
-		expect(header.element.value).toBe("15,000");
-		expect(wrapper.find("[data-test=tinting-total]").text()).toBe("15000");
-		expect(await save(wrapper)).toEqual({
-			job: "J-77",
-			hpp_tinta: 15000,
-			tinta: [{ item_code: null, addon_group: "Tinta Propan", item_name: "Tinta Propan", amount: 15000 }],
-		});
+		await hppInput(wrapper).setValue("15000");
+		expect(hppInput(wrapper).element.value).toBe("15,000");
+		expect(await save(wrapper)).toEqual({ job: "J-77", hpp_tinta: 15000 });
 	});
 
-	it("sums per tinta HPP and locks the group header", async () => {
+	it("needs a job and an HPP above 0", async () => {
 		const wrapper = await open();
-		await wrapper.find("[data-test=tinting-job]").setValue("J-1");
-		const { header, yellow, loose } = amounts(wrapper);
-		await yellow.setValue("2500");
-		await loose.setValue("1,000");
-		expect(header.element.disabled).toBe(true);
-		const saved = await save(wrapper);
-		expect(saved.hpp_tinta).toBe(3500);
-		expect(saved.tinta.map((t) => t.item_code)).toEqual(["PRP-YEL", "LOOSE"]);
-	});
-
-	it("needs a job and some HPP", async () => {
-		const wrapper = await open();
-		await amounts(wrapper).header.setValue("5000");
+		await hppInput(wrapper).setValue("5000");
 		expect(await save(wrapper)).toBeUndefined();
 		expect(wrapper.find("[data-test=tinting-error]").exists()).toBe(true);
 
 		await wrapper.find("[data-test=tinting-job]").setValue("J-1");
-		await amounts(wrapper).header.setValue("0");
+		await hppInput(wrapper).setValue("0");
+		expect(await save(wrapper)).toBeUndefined();
+		await hppInput(wrapper).setValue("");
 		expect(await save(wrapper)).toBeUndefined();
 	});
 
-	it("reopens with what was filled, or the bare total of a reloaded line", async () => {
-		let wrapper = await open({
+	it("reopens with the saved job and total, including an old per tinta line", async () => {
+		let wrapper = await open({ job: "J-2", hpp_tinta: 12000 });
+		expect(wrapper.find("[data-test=tinting-job]").element.value).toBe("J-2");
+		expect(hppInput(wrapper).element.value).toBe("12,000");
+
+		wrapper = await open({
 			job: "J-1",
 			hpp_tinta: 2500,
 			tinta: [{ item_code: "PRP-YEL", addon_group: "Tinta Propan", item_name: "Y", amount: 2500 }],
 		});
-		expect(wrapper.find("[data-test=tinting-job]").element.value).toBe("J-1");
-		expect(amounts(wrapper).yellow.element.value).toBe("2,500");
+		expect(hppInput(wrapper).element.value).toBe("2,500");
+		await hppInput(wrapper).setValue("3000");
+		expect(await save(wrapper)).toEqual({ job: "J-1", hpp_tinta: 3000 });
+	});
 
-		wrapper = await open({ job: "J-2", hpp_tinta: 12000 });
-		expect(amounts(wrapper).header.element.value).toBe("12,000");
+	it("refuses a base without tinta in its warehouse", async () => {
+		globalThis.__tanpaTinta = true;
+		const wrapper = await open();
+		expect(hppInput(wrapper).exists()).toBe(false);
+		expect(wrapper.find("[data-test=tinting-none]").exists()).toBe(true);
+		await wrapper.find("[data-test=tinting-job]").setValue("J-1");
+		expect(await save(wrapper)).toBeUndefined();
+		expect(wrapper.find("[data-test=tinting-error]").exists()).toBe(true);
 	});
 
 	it("removes the tinta", async () => {

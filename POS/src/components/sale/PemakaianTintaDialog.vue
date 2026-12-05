@@ -73,6 +73,18 @@
 						<p v-if="!pilihanFormat.length && !loadingList" class="text-xs text-yellow-700">
 							{{ __("Belum ada tinta add on yang tercatat di cabang ini.") }}
 						</p>
+						<p v-if="selectedFormat" class="text-xs text-gray-500" data-test="info-satuan">
+							<template v-if="selectedFormat.satuan_mesin">
+								{{ __("Angka tinta di file ini dalam satuan") }}
+								<span class="font-semibold">{{ selectedFormat.satuan_mesin }}</span>
+								<template v-if="selectedFormat.konversi">
+									({{ selectedFormat.konversi }})
+								</template>.
+							</template>
+							<template v-else>
+								{{ __("Satuan tinta brand ini belum diatur. Minta admin mengisi Pengaturan Tinta.") }}
+							</template>
+						</p>
 
 						<div class="border-t border-gray-200" />
 

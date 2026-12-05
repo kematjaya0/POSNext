@@ -39,6 +39,7 @@ const MACHINE_FORMAT = {
 	brand: "DULUX",
 	jenis_proses: "Rincian Tinta",
 	satuan_mesin: "Shot Dulux",
+	konversi: "1 Shot Dulux = 0,462 Mililiter",
 };
 const MACHINE_OK = {
 	can_submit: true,
@@ -384,6 +385,33 @@ describe("PemakaianTintaDialog", () => {
 		await chooseFile(wrapper);
 		expect(wrapper.text()).toContain("Too big");
 		expect(ajukan(wrapper)).toBeUndefined();
+	});
+
+	it("shows the tinta unit and conversion of the chosen machine file", async () => {
+		respond(MACHINE_OK);
+		const wrapper = await open();
+		expect(wrapper.find('[data-test="info-satuan"]').exists()).toBe(false);
+		await formatSelect(wrapper).setValue("f:Dulux Colorlab");
+		await flushPromises();
+		const info = wrapper.find('[data-test="info-satuan"]');
+		expect(info.text()).toContain("Shot Dulux");
+		expect(info.text()).toContain("1 Shot Dulux = 0,462 Mililiter");
+	});
+
+	it("says the brand unit is not set yet instead of blocking the upload", async () => {
+		respond(MACHINE_OK, undefined, [{ ...MACHINE_FORMAT, satuan_mesin: null, konversi: null }]);
+		const wrapper = await open();
+		await formatSelect(wrapper).setValue("f:Dulux Colorlab");
+		await flushPromises();
+		expect(wrapper.find('[data-test="info-satuan"]').text()).toContain("belum diatur");
+	});
+
+	it("does not show the unit info for the manual template", async () => {
+		respond(MACHINE_OK);
+		const wrapper = await open();
+		await formatSelect(wrapper).setValue("m:PROPAN");
+		await flushPromises();
+		expect(wrapper.find('[data-test="info-satuan"]').exists()).toBe(false);
 	});
 
 	describe("tab", () => {

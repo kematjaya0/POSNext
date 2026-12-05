@@ -8,13 +8,23 @@
 				</div>
 
 				<label class="flex flex-col gap-1 text-sm text-start">
-					<span class="font-medium text-gray-700">{{ __("No. Job Mesin") }}</span>
+					<span class="font-medium text-gray-700">{{
+						hint?.label || __("No. Job Mesin")
+					}}</span>
 					<input
 						v-model="job"
 						type="text"
 						class="h-9 border border-gray-300 rounded px-2"
+						:placeholder="hint?.contoh_no_job || ''"
 						data-test="tinting-job"
 					/>
+					<span v-if="hint && !hint.pengait_unik" class="text-xs text-gray-500">
+						{{
+							__("Ketik {0} persis seperti di layar mesin.", [
+								hint.label,
+							])
+						}}
+					</span>
 				</label>
 
 				<label class="flex flex-col gap-1 text-sm text-start">
@@ -136,6 +146,7 @@
 
 <script setup>
 import { formatAmountInput, parseAmountInput } from "@/utils/amountInput";
+import { call } from "@/utils/apiWrapper";
 import { formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { JENIS_TINTA, addonKey, getAvailableAddons, isOpenPriceItem } from "@/utils/itemAddons";
 import { Button, Dialog } from "frappe-ui";
@@ -159,6 +170,7 @@ const emit = defineEmits(["update:modelValue", "save"]);
 const show = ref(props.modelValue);
 const rate = ref("");
 const job = ref("");
+const hint = ref(null);
 const error = ref("");
 const groups = ref([]);
 const items = ref([]);
@@ -167,10 +179,29 @@ watch(
 	() => props.modelValue,
 	(value) => {
 		show.value = value;
-		if (value) loadRows();
+		if (value) {
+			loadRows();
+			loadHint();
+		}
 	}
 );
 watch(show, (value) => emit("update:modelValue", value));
+
+// Petunjuk apa yang diketik SPG (No. Job atau Kolom Pengait). Gagal memanggil
+// tidak boleh memblokir dialog: label default tetap dipakai.
+async function loadHint() {
+	hint.value = null;
+	const item = props.item;
+	if (!item?.item_code || !item?.warehouse) return;
+	try {
+		hint.value = await call("nextend.tinting_import.api.job_hint", {
+			item_code: item.item_code,
+			warehouse: item.warehouse,
+		});
+	} catch {
+		hint.value = null;
+	}
+}
 
 // Same rule as EditItemDialog for an open price item: locked while a promotion applies
 const canEditRate = computed(() => {

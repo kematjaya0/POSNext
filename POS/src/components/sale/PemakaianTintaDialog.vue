@@ -314,7 +314,7 @@
 											<th class="py-1 pe-2 text-start">{{ __("Waktu") }}</th>
 											<th class="py-1 pe-2 text-start">{{ __("Warna") }}</th>
 											<th class="py-1 pe-2 text-end">{{ __("Kaleng") }}</th>
-											<th v-if="preview.counts.punya_cost" class="py-1 pe-2 text-end">{{ __("Cost") }}</th>
+											<th v-if="preview.counts.punya_hpp_mesin" class="py-1 pe-2 text-end">{{ __("HPP Mesin") }}</th>
 											<th class="py-1 pe-2 text-start">{{ __("Nota") }}</th>
 											<th class="py-1 text-start">{{ __("Status") }}</th>
 										</tr>
@@ -330,8 +330,8 @@
 											<td class="py-1 pe-2 whitespace-nowrap">{{ job.waktu }}</td>
 											<td class="py-1 pe-2">{{ job.warna }}</td>
 											<td class="py-1 pe-2 text-end">{{ job.kaleng }}</td>
-											<td v-if="preview.counts.punya_cost" class="py-1 pe-2 text-end whitespace-nowrap">
-												{{ job.biaya === null ? "-" : money(job.biaya) }}
+											<td v-if="preview.counts.punya_hpp_mesin" class="py-1 pe-2 text-end whitespace-nowrap">
+												{{ job.hpp_mesin === null || job.hpp_mesin === undefined ? "-" : money(job.hpp_mesin) }}
 											</td>
 											<td class="py-1 pe-2">{{ job.sales_invoice || "-" }}</td>
 											<td class="py-1">{{ __(job.status_cocok) }}</td>
@@ -614,10 +614,10 @@ const MATCH_CLASS = { "Tanpa Nota": "bg-yellow-50", "Selisih Biaya": "bg-yellow-
 // Urutan = yang perlu dicek dulu di atas. Hanya status yang muncul di file ini yang ditampilkan.
 const MATCH_STATUS = [
 	["Tanpa Nota", "mesin mengaduk cat ini, tapi belum ada nota dengan No. Job-nya. Cek apakah belum dibayar, lupa atau salah ketik No. Job. Tidak menghalangi Ajukan."],
-	["Selisih Biaya", "notanya ada, tapi cost tinta dari mesin berbeda dengan HPP tinta di nota. Cek formula atau tinta di nota."],
+	["Selisih Biaya", "notanya ada, tapi HPP tinta hasil hitung mesin (jumlah tinta x harga stok) berbeda dengan HPP tinta di nota. Cek formula atau tinta di nota."],
 	["Menunggu Nota", "notanya masih draft, belum dibayar. Berubah sendiri setelah nota selesai."],
-	["Cocok", "notanya ada dan cost tinta sama dengan nota."],
-	["Tanpa Biaya", "notanya ada; file mesin ini tidak punya kolom cost, jadi biaya tidak dibandingkan."],
+	["Cocok", "notanya ada dan HPP tinta dari mesin sama dengan nota."],
+	["Tanpa Biaya", "notanya ada; rincian tinta atau harga tintanya belum lengkap, jadi biaya tidak dibandingkan."],
 	["Penyesuaian", "koreksi atau tambahan tinta dari mesin, bukan penjualan baru, jadi tidak dicari notanya."],
 ];
 const STATUS_CLASS = {

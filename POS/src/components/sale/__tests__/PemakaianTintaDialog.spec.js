@@ -60,7 +60,7 @@ const MACHINE_OK = {
 	},
 	counts: {
 		baru: 5, sudah_diimpor: 0, sebelum_mulai: 1, di_luar_periode: 2, penyesuaian: 0,
-		punya_cost: true, cost: 65041.17, kaleng: 8,
+		punya_cost: true, punya_hpp_mesin: true, cost: 65041.17, kaleng: 8,
 	},
 	periode: { dari: "2026-10-12", sampai: "2026-10-14" },
 	rows: [
@@ -80,7 +80,7 @@ const MACHINE_OK = {
 	],
 	summary: { ok: 1, warning: 0, error: 0 },
 	jobs: [
-		{ no_job: "826248", waktu: "2026-10-14 15:36:01", warna: "Light Charcoal", kaleng: 2, biaya: 18460.99,
+		{ no_job: "826248", waktu: "2026-10-14 15:36:01", warna: "Light Charcoal", kaleng: 2, biaya: 18460.99, hpp_mesin: 19500.25,
 			status_cocok: "Tanpa Nota", sales_invoice: null, hpp_nota: 0, selisih_biaya: 0, job_induk: null },
 	],
 	jobs_total: 5,
@@ -573,7 +573,10 @@ describe("PemakaianTintaDialog", () => {
 
 		expect(wrapper.text()).toContain("8 kaleng");
 		expect(wrapper.text()).toContain("Cost 65.041,17");
-		expect(wrapper.text()).toContain("18.460,99");
+		// Tabel Cek Nota membandingkan HPP mesin (jumlah x harga stok), bukan kolom biaya di file.
+		expect(wrapper.text()).toContain("HPP Mesin");
+		expect(wrapper.text()).toContain("19.500,25");
+		expect(wrapper.text()).not.toContain("18.460,99");
 		expect(wrapper.text()).toContain("2 di luar periode");
 		expect(wrapper.text()).toContain("1 sebelum tanggal hitung");
 		expect(wrapper.text()).toContain("0 sudah pernah diunggah");

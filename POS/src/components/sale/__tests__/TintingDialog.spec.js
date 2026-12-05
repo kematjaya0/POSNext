@@ -1,24 +1,33 @@
 // @vitest-environment jsdom
-import { mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const call = vi.fn();
+vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }));
 
 vi.mock("frappe-ui", () => ({
 	Dialog: { template: "<div><slot name='body-content' /><slot name='actions' /></div>" },
 	Button: { template: "<button @click=\"$emit('click')\"><slot /></button>", emits: ["click"] },
 }));
 vi.mock("@/utils/currency", () => ({ formatCurrency: (n) => String(n) }));
-vi.mock("@/utils/itemAddons", async (importOriginal) => ({
-	...(await importOriginal()),
-	getAvailableAddons: (_item, jenis) => ((globalThis.__tintaJenis = jenis), {
-		items: [
-			{ item_code: "PRP-YEL", item_name: "Propan Yellow", addon_group: "Tinta Propan" },
-			{ item_code: "PRP-RED", item_name: "Propan Red", addon_group: "Tinta Propan" },
-			{ item_code: "LOOSE", item_name: "Loose", addon_group: null },
-		],
-		groups: ["Tinta Propan"],
-	}),
-	isOpenPriceItem: (code) => code === "BASE",
-}));
+vi.mock("@/utils/itemAddons", async (importOriginal) => {
+	const original = await importOriginal();
+	return {
+		...original,
+		getAvailableAddons: (_item, jenis) => {
+			globalThis.__tintaJenis = jenis;
+			return {
+				items: [
+					{ item_code: "PRP-YEL", item_name: "Propan Yellow", addon_group: "Tinta Propan" },
+					{ item_code: "PRP-RED", item_name: "Propan Red", addon_group: "Tinta Propan" },
+					{ item_code: "LOOSE", item_name: "Loose", addon_group: null },
+				],
+				groups: ["Tinta Propan"],
+			};
+		},
+		isOpenPriceItem: (code) => code === "BASE",
+	};
+});
 globalThis.__ = (s) => s;
 
 import TintingDialog from "@/components/sale/TintingDialog.vue";
@@ -53,12 +62,39 @@ async function fill(wrapper) {
 }
 
 describe("TintingDialog", () => {
+	beforeEach(() => call.mockReset());
+
+	it("uses the machine's pengait label and placeholder", async () => {
+		call.mockResolvedValue({
+			label: "Formula Name",
+			contoh_no_job: "Devon Cream",
+			pengait_unik: false,
+		});
+		const wrapper = await open();
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.tinting_import.api.job_hint", {
+			item_code: "BASE",
+			warehouse: "W1",
+		});
+		expect(wrapper.text()).toContain("Formula Name");
+		expect(wrapper.find("[data-test=tinting-job]").attributes("placeholder")).toBe("Devon Cream");
+		expect(wrapper.text()).toContain("persis seperti di layar mesin");
+	});
+
+	it("falls back to the default label when the hint fails", async () => {
+		call.mockResolvedValue(null);
+		const wrapper = await open();
+		await flushPromises();
+		expect(wrapper.text()).toContain("No. Job Mesin");
+		expect(wrapper.text()).not.toContain("persis seperti di layar mesin");
+	});
+
 	it("lists the Tinta Produksi kind with the old add on layout", async () => {
 		const wrapper = await open();
 		expect(globalThis.__tintaJenis).toBe("Tinta Produksi");
 		expect(amounts(wrapper).loose.exists()).toBe(true);
 		expect(wrapper.text()).toContain("Gelondongan");
-		expect(wrapper.find("input[placeholder]").exists()).toBe(false);
+		expect(wrapper.find("[data-test=tinting-job]").attributes("placeholder")).toBe("");
 	});
 
 	it("formats the HPP while typing and saves the total with the job", async () => {

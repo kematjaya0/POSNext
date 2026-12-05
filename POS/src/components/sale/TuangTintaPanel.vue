@@ -99,7 +99,7 @@
 					</button>
 				</div>
 
-				<p v-if="brand" class="text-xs text-gray-500">
+				<p v-if="brand && tampilSaldo" class="text-xs text-gray-500" data-test="penjelasan-mesin">
 					{{ __("Di mesin = perkiraan isi kanister: tinta yang sudah dituang dikurangi pemakaian di file mesin yang sudah diupload.") }}
 				</p>
 				<div v-if="brand" class="grid grid-cols-2 gap-2 md:grid-cols-3" data-test="tinta-grid">
@@ -118,9 +118,9 @@
 						</div>
 						<div v-if="row.error" class="mt-1 text-xs text-red-600">{{ __("Kemasan belum diatur di data item") }}</div>
 						<div v-else class="mt-1 text-xs leading-5">
-							<div :class="hampirHabis(row) ? 'font-semibold text-orange-600' : 'text-gray-600'" data-test="isi-mesin">
-								{{ __("Di mesin ± {0} ml", [isiMesin(row)]) }}
-								<span v-if="hampirHabis(row)" class="block">{{ __("Hampir habis") }}</span>
+							<div v-if="hampirHabis(row) || ada(row)" :class="hampirHabis(row) ? 'font-semibold text-orange-600' : 'text-gray-600'" data-test="isi-mesin">
+								<template v-if="ada(row)">{{ __("Di mesin ± {0} ml", [isiMesin(row)]) }}</template>
+								<span v-if="hampirHabis(row)" :class="{ block: ada(row) }" data-test="hampir-habis">{{ __("Hampir habis") }}</span>
 							</div>
 							<div class="text-gray-500">
 								{{ row.stok_kemasan ? __("Stok {0} {1}", [row.stok_kemasan, row.uom]) : __("Stok habis") }}
@@ -231,6 +231,8 @@ let requestId = newRequestId();
 
 const dipilih = computed(() => tinta.value.filter((row) => qty[row.item_code]));
 const gudangLabel = computed(() => gudangList.value.find((row) => row.warehouse === gudang.value)?.label || gudang.value);
+// Angka saldo kanister hanya dikirim server ke penyetuju cabang; SPG cukup tanda "Hampir habis".
+const tampilSaldo = computed(() => tinta.value.some(ada));
 const fotoSiap = computed(() => foto.value.filter((row) => row.name));
 const bisaAjukan = computed(
 	() => dipilih.value.length > 0 && fotoSiap.value.length > 0 && !foto.value.some((row) => row.uploading)
@@ -294,14 +296,18 @@ function shortName(name, brandName) {
 	return rest.length ? rest.join(" ") : name;
 }
 
+function ada(row) {
+	return row.saldo_kanister !== undefined && row.saldo_kanister !== null;
+}
+
 function isiMesin(row) {
 	// Negatif = pemakaian mesin belum ada tuangannya; itu urusan laporan, bagi SPG kanister kosong.
 	return angka(Math.max(0, Math.round(row.saldo_kanister || 0)));
 }
 
-// Kurang dari seperempat kemasan: saatnya menuang lagi.
+// Dihitung server (kurang dari seperempat kemasan: saatnya menuang lagi).
 function hampirHabis(row) {
-	return !row.error && row.isi > 0 && (row.saldo_kanister || 0) < row.isi / 4;
+	return !row.error && Boolean(row.hampir_habis);
 }
 
 function bisaDipilih(row) {

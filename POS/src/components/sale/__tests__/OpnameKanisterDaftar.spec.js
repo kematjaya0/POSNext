@@ -247,4 +247,56 @@ describe("OpnameKanisterDaftar", () => {
 		await wrapper.find('[data-test="setujui"]').trigger("click");
 		expect(call.mock.calls.some(([method]) => method === `${M}.setujui`)).toBe(false);
 	});
+
+	it("opname pertama tampil sebagai saldo awal: tanpa susut, tanpa wajib catatan", async () => {
+		const awal = {
+			item_code: "PRP-RED",
+			item_name: "TINTA PROPAN  RED",
+			sisa_ml: 10,
+			saldo_ml: 0,
+			susut_ml: 0,
+			susut_persen: null,
+			rp_reklas: 0,
+			hpp_per_ml: 30,
+			saldo_awal: true,
+			perlu_hpp: false,
+			perlu_catatan: false,
+		};
+		respond({ pratinjau: { ...PRATINJAU, items: [awal] } });
+		const wrapper = await mountDaftar();
+		await periksa(wrapper);
+
+		const baris = wrapper.find('[data-test="baris-PRP-RED"]');
+		expect(baris.find('[data-test="saldo-awal"]').text()).toContain("Saldo awal 10 ml · Rp 300");
+		expect(baris.text()).not.toContain("Susut");
+		expect(baris.text()).not.toContain("Wajib");
+		expect(wrapper.find('[data-test="alasan-setujui"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="setujui"]').element.disabled).toBe(false);
+
+		// Nilai mengikuti HPP per ml yang diubah penyetuju.
+		await wrapper.find('[data-test="hpp-PRP-RED"]').setValue("40");
+		expect(wrapper.find('[data-test="saldo-awal"]').text()).toContain("Rp 400");
+	});
+
+	it("saldo awal tanpa HPP per ml menahan Setujui", async () => {
+		const awal = {
+			item_code: "PRP-RED",
+			item_name: "TINTA PROPAN  RED",
+			sisa_ml: 10,
+			saldo_ml: 0,
+			susut_ml: 0,
+			rp_reklas: 0,
+			hpp_per_ml: 0,
+			saldo_awal: true,
+			perlu_hpp: true,
+			perlu_catatan: false,
+		};
+		respond({ pratinjau: { ...PRATINJAU, items: [awal] } });
+		const wrapper = await mountDaftar();
+		await periksa(wrapper);
+		expect(wrapper.find('[data-test="setujui"]').element.disabled).toBe(true);
+		expect(wrapper.find('[data-test="alasan-setujui"]').text()).toContain("Isi HPP per ml RED");
+		await wrapper.find('[data-test="hpp-PRP-RED"]').setValue("30");
+		expect(wrapper.find('[data-test="setujui"]').element.disabled).toBe(false);
+	});
 });

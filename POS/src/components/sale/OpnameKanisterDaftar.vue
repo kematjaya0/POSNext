@@ -93,11 +93,15 @@
 						class="border-b border-gray-100 py-2 last:border-0"
 					>
 						<div class="text-sm font-medium text-gray-900">{{ shortName(row.item_name, doc.brand) }}</div>
-						<div class="text-xs text-gray-600">
+						<div v-if="row.saldo_awal" class="text-xs text-gray-600" data-test="saldo-awal">
+							{{ __("Saldo awal {0} ml · {1}", [angka(row.sisa_ml), rupiah(nilaiAwal(doc, row))]) }}
+							<span class="text-gray-400">{{ __("(isi kanister saat mulai dicatat, bukan susut)") }}</span>
+						</div>
+						<div v-else class="text-xs text-gray-600">
 							{{ __("Fisik {0} ml · Komputer {1} ml · Susut {2} · {3}% · Jadi biaya penyesuaian {4}", [angka(row.sisa_ml), angka(row.saldo_ml), susut(row.susut_ml), angka(row.susut_persen), rupiah(row.rp_reklas)]) }}
 						</div>
 						<div class="mt-1 flex flex-wrap items-end gap-2">
-							<label v-if="row.perlu_hpp || row.susut_ml < 0" class="flex flex-col gap-1 text-xs text-gray-600">
+							<label v-if="row.perlu_hpp || row.susut_ml < 0 || (row.saldo_awal && row.sisa_ml > 0)" class="flex flex-col gap-1 text-xs text-gray-600">
 								{{ __("HPP per ml") }}
 								<input
 									v-model="hpp[doc.name][row.item_code]"
@@ -182,6 +186,11 @@ function susut(value) {
 	return ml < 0 ? __("Lebih {0} ml", [angka(-ml)]) : __("{0} ml", [angka(ml)]);
 }
 
+// Nilai saldo awal = sisa fisik x HPP per ml yang sedang diisi penyetuju.
+function nilaiAwal(doc, row) {
+	return Number(row.sisa_ml || 0) * (parseAngkaId(hpp[doc.name]?.[row.item_code]).nilai || 0);
+}
+
 function shortName(name, brandName) {
 	const words = String(name || "").split(/\s+/).filter(Boolean);
 	const skip = new Set(["TINTA", String(brandName || "").toUpperCase()]);
@@ -208,6 +217,10 @@ function alasanSetujui(doc) {
 	for (const row of hasil.items) {
 		const { error } = parseAngkaId(hpp[doc.name][row.item_code]);
 		if (error) return __("HPP per ml {0} belum bisa dibaca: {1}", [shortName(row.item_name, doc.brand), error]);
+		// Saldo awal dinilai dari HPP per ml; tanpa harga nilainya Rp 0.
+		const perluHarga = row.perlu_hpp || (row.saldo_awal && row.sisa_ml > 0);
+		if (perluHarga && !(parseAngkaId(hpp[doc.name][row.item_code]).nilai > 0))
+			return __("Isi HPP per ml {0} untuk menilai isi kanisternya.", [shortName(row.item_name, doc.brand)]);
 	}
 	const kurang = hasil.items.find((row) => row.perlu_catatan && !(catatan[doc.name][row.item_code] || "").trim());
 	if (kurang) return __("Wajib: catatan {0} diisi karena fisik lebih dari komputer.", [kurang.item_name || kurang.item_code]);

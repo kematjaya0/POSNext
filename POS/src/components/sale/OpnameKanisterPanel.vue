@@ -67,7 +67,10 @@
 									>
 										<span class="font-medium">{{ shortName(row.item_name, doc.brand) }}</span>
 										<span>{{ __("Sisa {0} ml", [angka(row.sisa_ml)]) }}</span>
-										<span v-if="row.saldo_ml !== undefined && row.saldo_ml !== null" class="text-xs text-gray-500">
+										<span v-if="row.saldo_awal" class="text-xs text-gray-500" data-test="saldo-awal">
+											{{ __("Saldo awal (isi kanister saat mulai dicatat)") }}
+										</span>
+										<span v-else-if="row.saldo_ml !== undefined && row.saldo_ml !== null" class="text-xs text-gray-500">
 											{{ __("Komputer {0} ml · Susut {1} ml · Jadi biaya penyesuaian {2}", [angka(row.saldo_ml), angka(row.susut_ml), rupiah(row.rp_reklas)]) }}
 										</span>
 									</div>

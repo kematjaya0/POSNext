@@ -418,8 +418,10 @@
 						<div
 							v-for="upload in uploads"
 							:key="upload.name"
-							class="border border-gray-200 rounded-lg p-2 flex items-start justify-between gap-2"
+							class="border border-gray-200 rounded-lg p-2 flex flex-col gap-2"
+							data-test="riwayat-item"
 						>
+						<div class="flex items-start justify-between gap-2">
 							<div class="min-w-0">
 								<div class="text-sm font-semibold text-gray-900">{{ upload.name }}</div>
 								<div class="text-xs text-gray-500">
@@ -450,15 +452,75 @@
 									{{ upload.status }}
 								</span>
 								<Button
+									v-if="['File Mesin', 'Template Global'].includes(upload.sumber)"
+									variant="subtle"
+									size="sm"
+									:loading="detailLoading === upload.name"
+									data-test="riwayat-buka"
+									@click="toggleDetail(upload.name)"
+								>
+									{{ detail?.name === upload.name ? __("Tutup") : __("Lihat isi") }}
+								</Button>
+								<Button
 									v-if="upload.can_cancel"
 									variant="subtle"
 									size="sm"
 									:loading="cancelling === upload.name"
-									@click="cancelUpload(upload.name)"
+									@click="cancelUpload(upload)"
 								>
 									{{ __("Batalkan") }}
 								</Button>
 							</div>
+						</div>
+						<div
+							v-if="detail?.name === upload.name"
+							class="border-t border-gray-100 pt-2 text-xs flex flex-col gap-2"
+							data-test="riwayat-detail"
+						>
+							<p v-if="!detail.jobs.length" class="text-gray-500">
+								{{ detail.status === "Dibatalkan" ? __("Upload ini sudah dibatalkan, jadi tidak ada job yang tercatat.") : __("Tidak ada job di upload ini.") }}
+							</p>
+							<table v-else class="w-full">
+								<thead class="text-gray-500 border-b border-gray-200">
+									<tr>
+										<th class="py-1 pe-2 text-start">{{ __("No. Job") }}</th>
+										<th class="py-1 pe-2 text-start">{{ __("Waktu") }}</th>
+										<th class="py-1 pe-2 text-start">{{ __("Warna") }}</th>
+										<th class="py-1 pe-2 text-end">{{ __("Kaleng") }}</th>
+										<th class="py-1 pe-2 text-start">{{ __("Nota") }}</th>
+										<th class="py-1 text-start">{{ __("Status") }}</th>
+									</tr>
+								</thead>
+								<tbody>
+									<tr v-for="job in detail.jobs" :key="job.no_job" class="border-b border-gray-50">
+										<td class="py-1 pe-2">{{ job.no_job }}</td>
+										<td class="py-1 pe-2 whitespace-nowrap">{{ job.waktu }}</td>
+										<td class="py-1 pe-2">{{ job.warna }}</td>
+										<td class="py-1 pe-2 text-end">{{ job.kaleng }}</td>
+										<td class="py-1 pe-2">{{ job.sales_invoice || "-" }}</td>
+										<td class="py-1">{{ job.status_cocok || "-" }}</td>
+									</tr>
+								</tbody>
+							</table>
+							<table v-if="detail.tinta.length" class="w-full" data-test="riwayat-tinta">
+								<thead class="text-gray-500 border-b border-gray-200">
+									<tr>
+										<th class="py-1 pe-2 text-start">{{ __("Kode") }}</th>
+										<th class="py-1 pe-2 text-start">{{ __("Item") }}</th>
+										<th class="py-1 pe-2 text-end">{{ __("Jumlah Mesin") }}</th>
+										<th class="py-1 text-end">{{ __("Job") }}</th>
+									</tr>
+								</thead>
+								<tbody>
+									<tr v-for="row in detail.tinta" :key="`${row.kode}-${row.item_code}-${row.faktor}`" class="border-b border-gray-50">
+										<td class="py-1 pe-2">{{ row.kode }}</td>
+										<td class="py-1 pe-2">{{ row.item_name || row.item_code }}</td>
+										<td class="py-1 pe-2 text-end whitespace-nowrap">{{ row.jumlah_mesin }} {{ row.satuan_mesin || "" }}</td>
+										<td class="py-1 text-end">{{ row.jobs }}</td>
+									</tr>
+								</tbody>
+							</table>
+						</div>
 						</div>
 					</div>
 				</div>
@@ -655,6 +717,8 @@ const tab = ref("upload");
 const uploads = ref([]);
 const loadingList = ref(false);
 const cancelling = ref("");
+const detail = ref(null);
+const detailLoading = ref("");
 const brandInfo = ref([]);
 const formats = ref([]);
 // null = not chosen yet; "" = tinta without a brand.
@@ -927,12 +991,32 @@ async function submitUpload() {
 	}
 }
 
-async function cancelUpload(name) {
+async function toggleDetail(name) {
+	if (detail.value?.name === name) {
+		detail.value = null;
+		return;
+	}
+	detailLoading.value = name;
+	historyError.value = "";
+	try {
+		detail.value = await call(`${IMPORT}.detail_impor`, { name });
+	} catch (err) {
+		historyError.value = messageOf(err);
+	} finally {
+		detailLoading.value = "";
+	}
+}
+
+async function cancelUpload(upload) {
+	const name = upload.name;
 	if (!window.confirm(__("Batalkan upload {0}? Periodenya bisa diupload ulang.", [name]))) return;
 	cancelling.value = name;
 	historyError.value = "";
 	try {
-		await call(`${METHOD}.cancel_upload`, { name });
+		// Upload file mesin / template global = Impor Mesin Tinting; template manual = Pemakaian Tinta.
+		const riwayat = ["File Mesin", "Template Global"].includes(upload.sumber);
+		await call(riwayat ? `${IMPORT}.cancel_history` : `${METHOD}.cancel_upload`, { name });
+		detail.value = null;
 		await loadUploads();
 	} catch (err) {
 		historyError.value = messageOf(err);

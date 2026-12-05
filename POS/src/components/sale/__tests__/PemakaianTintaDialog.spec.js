@@ -143,6 +143,15 @@ function respond(preview, brands = ["NIPPON", "PROPAN", ""], machines = [MACHINE
 		if (method.endsWith("tinting_import.api.preview")) return preview;
 		if (method.endsWith("tinting_import.api.submit")) return "IMT-2610-0001";
 		if (method.endsWith("tinting_import.api.report")) return report;
+		if (method.endsWith("tinting_import.api.detail_impor")) {
+			return {
+				name: "IMT-2612-0001", status: "Tercatat", brand: "DULUX",
+				jobs: [{ no_job: "824247", waktu: "2026-12-05 09:36:16", warna: "Light Charcoal", kaleng: 3,
+					status_cocok: "Tanpa Nota", sales_invoice: null, hpp_mesin: null }],
+				tinta: [{ kode: "NO1", item_code: "IMT-NO1", item_name: "Tinta NO1", jobs: 1,
+					jumlah_mesin: 12.5, satuan_mesin: "Shot", faktor: 0.46 }],
+			};
+		}
 	});
 }
 
@@ -518,6 +527,68 @@ describe("PemakaianTintaDialog", () => {
 			"nextend.tinting_import.api.get_formats",
 		]);
 		expect(call).toHaveBeenCalledWith("nextend.pemakaian_tinta.cancel_upload", { name: "PMT-0002" });
+	});
+
+	it("opens the jobs of a history upload and keeps Batalkan", async () => {
+		respond(PREVIEW_OK);
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("list_uploads"))
+				return [{ name: "IMT-2612-0001", status: "Tercatat", sumber: "File Mesin", brand: "DULUX", rows: 1, pending: 0, can_cancel: true }];
+			return base(method, args);
+		});
+		const wrapper = await open();
+		expect(wrapper.find('[data-test="riwayat-detail"]').exists()).toBe(false);
+		await wrapper.find('[data-test="riwayat-buka"]').trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.tinting_import.api.detail_impor", { name: "IMT-2612-0001" });
+		const text = wrapper.find('[data-test="riwayat-detail"]').text();
+		expect(text).toContain("824247");
+		expect(text).toContain("Light Charcoal");
+		expect(text).toContain("Tanpa Nota");
+		expect(text).toContain("Tinta NO1");
+		expect(text).not.toMatch(/biaya|cost/i);
+		expect(batalkan(wrapper)).toHaveLength(1);
+
+		await wrapper.find('[data-test="riwayat-buka"]').trigger("click");
+		expect(wrapper.find('[data-test="riwayat-detail"]').exists()).toBe(false);
+	});
+
+	it("cancels a history upload through the Impor endpoint", async () => {
+		respond(PREVIEW_OK);
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("list_uploads"))
+				return [{ name: "IMT-2612-0001", status: "Tercatat", sumber: "File Mesin", rows: 1, pending: 0, can_cancel: true }];
+			return base(method, args);
+		});
+		globalThis.confirm = vi.fn(() => true);
+		const wrapper = await open();
+		await batalkan(wrapper)[0].trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.tinting_import.api.cancel_history", { name: "IMT-2612-0001" });
+		expect(call).not.toHaveBeenCalledWith("nextend.pemakaian_tinta.cancel_upload", expect.anything());
+	});
+
+	it("does not offer Lihat isi on a manual-template upload", async () => {
+		respond(PREVIEW_OK);
+		const wrapper = await open();
+		expect(wrapper.find('[data-test="riwayat-buka"]').exists()).toBe(false);
+	});
+
+	it("shows why opening an upload failed", async () => {
+		respond(PREVIEW_OK);
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("list_uploads"))
+				return [{ name: "IMT-2612-0001", status: "Tercatat", sumber: "File Mesin", rows: 1, pending: 0, can_cancel: false }];
+			if (method.endsWith("detail_impor")) throw new Error("Bukan cabang Anda");
+			return base(method, args);
+		});
+		const wrapper = await open();
+		await wrapper.find('[data-test="riwayat-buka"]').trigger("click");
+		await flushPromises();
+		expect(wrapper.find('[data-test="panel-riwayat"]').text()).toContain("Bukan cabang Anda");
 	});
 
 	it("shows why a withdraw failed", async () => {

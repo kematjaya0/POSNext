@@ -14,6 +14,8 @@ declare module 'vue' {
     ApprovalPenjualanDaftar: typeof import('./src/components/sale/ApprovalPenjualanDaftar.vue')['default']
     AuthorizationDialog: typeof import('./src/components/common/AuthorizationDialog.vue')['default']
     AutocompleteSelect: typeof import('./src/components/common/AutocompleteSelect.vue')['default']
+    BatalNotaDaftar: typeof import('./src/components/sale/BatalNotaDaftar.vue')['default']
+    BatalNotaDialog: typeof import('./src/components/sale/BatalNotaDialog.vue')['default']
     BatchSerialDialog: typeof import('./src/components/sale/BatchSerialDialog.vue')['default']
     CheckboxField: typeof import('./src/components/settings/CheckboxField.vue')['default']
     ClearCacheOverlay: typeof import('./src/components/common/ClearCacheOverlay.vue')['default']

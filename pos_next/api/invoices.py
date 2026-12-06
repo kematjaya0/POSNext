@@ -2672,7 +2672,8 @@ def get_invoices(
 			status,
 			docstatus,
 			is_return,
-			return_against
+			return_against,
+			posa_pos_opening_shift
 		FROM
 			`tabSales Invoice`
 		WHERE

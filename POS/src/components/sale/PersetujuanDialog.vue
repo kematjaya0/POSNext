@@ -54,6 +54,13 @@
 					@done="selesai"
 					@error="(pesan) => (error = pesan)"
 				/>
+				<BatalNotaDaftar
+					v-else-if="jenis === 'batal_nota'"
+					:items="items"
+					:loading="loading"
+					@done="selesai"
+					@error="(pesan) => (error = pesan)"
+				/>
 				<OpnameKanisterDaftar
 					v-else-if="jenis === 'opname_kanister'"
 					:items="items"
@@ -71,6 +78,7 @@ import { call } from "@/utils/apiWrapper";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { ref, watch } from "vue";
 import ApprovalPenjualanDaftar from "./ApprovalPenjualanDaftar.vue";
+import BatalNotaDaftar from "./BatalNotaDaftar.vue";
 import OpnameKanisterDaftar from "./OpnameKanisterDaftar.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";
 

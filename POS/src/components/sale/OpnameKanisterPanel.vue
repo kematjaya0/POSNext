@@ -198,7 +198,7 @@
 							<div v-else class="font-medium text-gray-900">
 								{{ __("{0} tinta diisi.", [dipilih.length]) }}
 							</div>
-							<div class="text-xs text-gray-500">{{ __("Opname diputuskan Kepala Toko.") }}</div>
+							<div class="text-xs text-gray-500">{{ __("Opname diputuskan Auditor.") }}</div>
 						</div>
 						<Button
 							variant="solid"
@@ -405,7 +405,7 @@ async function ajukan() {
 		requestId = newRequestId();
 		kosongkanIsi();
 		foto.value = [];
-		notice.value = __("Opname {0} diajukan, menunggu persetujuan Kepala Toko.", [name]);
+		notice.value = __("Opname {0} diajukan, menunggu persetujuan Auditor.", [name]);
 		mode.value = "daftar";
 		if (status.value === "Baru") await muatDaftar();
 		else status.value = "Baru";

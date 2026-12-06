@@ -87,6 +87,9 @@
 								<p class="text-xs text-gray-500 text-start">
 									{{ formatPaymentModes(invoice) }}
 								</p>
+								<p v-if="statusBatal(invoice)" class="text-xs text-amber-700 text-start" data-test="status-batal">
+									{{ statusBatal(invoice) }}
+								</p>
 							</div>
 
 							<!-- Amount & Actions (End Side) -->
@@ -132,6 +135,16 @@
 										</svg>
 									</Button>
 									<Button
+										v-if="canCancelNota(invoice)"
+										variant="ghost"
+										theme="red"
+										size="sm"
+										data-test="batalkan-nota"
+										@click="openBatalNota(invoice)"
+									>
+										{{ __("Batalkan Nota") }}
+									</Button>
+									<Button
 										v-if="canCreateReturn(invoice)"
 										variant="ghost"
 										theme="orange"
@@ -164,6 +177,8 @@
 		</template>
 	</Dialog>
 
+	<BatalNotaDialog v-model="showBatalNota" :invoice="batalNotaInvoice" @changed="loadPermohonanBatal" />
+
 	<!-- Return Invoice Dialog -->
 	<ReturnInvoiceDialog
 		v-model="showReturnDialog"
@@ -182,6 +197,7 @@ import { DEFAULT_CURRENCY, DEFAULT_LOCALE, formatCurrency as formatCurrencyUtil 
 import { getInvoiceStatusColor } from "@/utils/invoice"
 import { Button, Dialog, Input, call, createResource } from "frappe-ui"
 import { computed, ref, watch } from "vue"
+import BatalNotaDialog from "./BatalNotaDialog.vue"
 import ReturnInvoiceDialog from "./ReturnInvoiceDialog.vue"
 
 const { showError, showSuccess, showWarning } = useToast();
@@ -315,6 +331,7 @@ watch(
 		show.value = val
 		if (val && props.posProfile) {
 			loadInvoices()
+			loadPermohonanBatal()
 		}
 	},
 )
@@ -393,6 +410,43 @@ function canCreateReturn(invoice) {
 	// 2. Not already a return invoice
 	// 3. Status is not "Credit Note Issued" (already has a return)
 	return invoice.docstatus === 1 && !invoice.is_return && invoice.status !== 'Credit Note Issued'
+}
+
+// nextend.batal_nota: kasir membatalkan nota shift yang masih terbuka; server memutuskan boleh/tidaknya.
+const showBatalNota = ref(false)
+const batalNotaInvoice = ref("")
+const permohonanBatal = ref([])
+
+function canCancelNota(invoice) {
+	return (
+		invoice.docstatus === 1 &&
+		!invoice.is_return &&
+		invoice.status !== "Credit Note Issued" &&
+		!!props.posOpeningShift &&
+		invoice.posa_pos_opening_shift === props.posOpeningShift
+	)
+}
+
+function openBatalNota(invoice) {
+	batalNotaInvoice.value = invoice.name
+	showBatalNota.value = true
+}
+
+async function loadPermohonanBatal() {
+	try {
+		permohonanBatal.value = (await call("nextend.batal_nota.daftar_saya")) || []
+	} catch {
+		// offline atau tanpa fitur ini: tanpa penanda
+		permohonanBatal.value = []
+	}
+}
+
+function statusBatal(invoice) {
+	const row = permohonanBatal.value.find((item) => item.nota.includes(invoice.name))
+	if (!row || !["Baru", "Ditolak"].includes(row.status)) return ""
+	return row.status === "Baru"
+		? __("Menunggu keputusan Kepala Toko untuk dibatalkan")
+		: __("Pembatalan ditolak: {0}", [row.alasan_keputusan])
 }
 
 function openReturnModal(invoice) {

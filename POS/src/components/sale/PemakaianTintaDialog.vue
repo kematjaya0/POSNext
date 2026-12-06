@@ -145,7 +145,7 @@
 							</span>
 						</div>
 						<p class="text-xs text-blue-700">
-							{{ __("Upload ini hanya riwayat pembanding. Stok tinta dipotong lewat Tuang Tinta yang disetujui Kepala Toko.") }}
+							{{ __("Upload ini hanya riwayat pembanding. Stok tinta dipotong lewat Tuang Tinta yang disetujui Auditor.") }}
 						</p>
 						<p v-if="error" class="text-sm text-red-600">{{ error }}</p>
 					</div>

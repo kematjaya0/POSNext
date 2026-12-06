@@ -1819,6 +1819,10 @@ async function loadPersetujuan({ kabari = false } = {}) {
 }
 
 function handlePersetujuanRealtime(payload) {
+	// Hasil permohonan batal nota untuk kasir pengaju (Kepala Toko sudah memutuskan).
+	if (payload?.jenis === "batal_nota" && payload.pesan) {
+		showInfo(payload.pesan);
+	}
 	if (!persetujuan.value.penyetuju) return;
 	loadPersetujuan({ kabari: payload?.action === "baru" });
 }

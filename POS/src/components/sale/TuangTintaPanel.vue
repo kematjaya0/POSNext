@@ -172,7 +172,7 @@
 						<div v-if="dipilih.length && !fotoSiap.length" class="text-xs text-orange-600">
 							{{ __("Lampirkan minimal 1 foto saat menuang.") }}
 						</div>
-						<div class="text-xs text-gray-500">{{ __("Stok dipotong setelah disetujui Kepala Toko.") }}</div>
+						<div class="text-xs text-gray-500">{{ __("Stok dipotong setelah disetujui Auditor.") }}</div>
 					</div>
 					<Button
 						variant="solid"
@@ -415,7 +415,7 @@ async function ajukan() {
 		requestId = newRequestId();
 		kosongkanPilihan();
 		foto.value = [];
-		notice.value = __("Permohonan {0} terkirim, menunggu persetujuan Kepala Toko.", [name]);
+		notice.value = __("Permohonan {0} terkirim, menunggu persetujuan Auditor.", [name]);
 		mode.value = "daftar";
 		if (status.value === "Baru") await muatDaftar();
 		else status.value = "Baru";

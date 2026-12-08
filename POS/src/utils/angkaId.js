@@ -47,3 +47,14 @@ export function formatAngkaId(nilai) {
 	if (nilai === null || nilai === undefined || nilai === "") return "";
 	return Number(nilai).toLocaleString("id-ID", { maximumFractionDigits: 9, useGrouping: true });
 }
+
+/**
+ * Rupiah untuk ditampilkan ke kasir, format Indonesia tanpa sen: 1250000 -> "Rp 1.250.000".
+ * Dipakai komponen cek pembayaran (CekBayarDialog, TransaksiMenungguDialog, DanaBatalDaftar)
+ * supaya nominal yang dibacakan ke customer sama dengan di aplikasi bank.
+ */
+export function formatRupiah(nilai) {
+	const angka = Number(nilai) || 0;
+	const teks = `Rp ${Math.abs(angka).toLocaleString("id-ID", { maximumFractionDigits: 0 })}`;
+	return angka < 0 ? `-${teks}` : teks;
+}

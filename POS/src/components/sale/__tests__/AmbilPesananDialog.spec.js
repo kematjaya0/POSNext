@@ -46,6 +46,9 @@ vi.mock("@/components/sale/PaymentDialog.vue", () => ({
 			<button @click="$emit('payment-completed', { payments: grandTotal > 0 ? [{ mode_of_payment: 'Tunai', amount: 1500000 }] : [] })">
 				Selesaikan pembayaran
 			</button>
+			<button @click="$emit('payment-completed', { payments: [{ mode_of_payment: 'Transfer BCA', amount: 1500000 }], transfer: { nextend_transfer_pengirim: 'Budi' } })">
+				Bayar transfer
+			</button>
 		</div>`,
 	},
 }));
@@ -278,6 +281,7 @@ describe("AmbilPesananDialog", () => {
 			pos_profile: "Kasir",
 			qty: JSON.stringify({ "SOD-PT": 15, "SOD-CV": 5 }),
 			pengiriman: null,
+			transfer: null,
 		});
 		expect(wrapper.text()).toContain("TXPJR5-00001");
 	});
@@ -352,6 +356,7 @@ describe("AmbilPesananDialog", () => {
 			pos_profile: "Kasir",
 			qty: JSON.stringify({ "SOD-PT": 15, "SOD-CV": 5 }),
 			pengiriman: null,
+			transfer: null,
 		});
 		expect(wrapper.text()).toContain("TXPJR5-00001");
 		expect(wrapper.text()).toContain("Cetak PJR5-00001");
@@ -621,8 +626,32 @@ describe("AmbilPesananDialog", () => {
 
 		await tombol(wrapper, "Setujui Tutup").trigger("click");
 		await flushPromises();
-		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.setujui_tutup", { kode_grup: "SOG5" });
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.setujui_tutup", {
+			kode_grup: "SOG5",
+			perlakuan: null,
+		});
 		expect(wrapper.text()).not.toContain("TXSO5-00001");
+	});
+
+	it("sisa uang muka wajib dipilih dikembalikan atau dititip sebelum menyetujui", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return beku({ boleh_putuskan_tutup: true, sisa_uang_muka: 500000 });
+			if (method.endsWith("daftar_pesanan_aktif")) return [];
+			if (method.endsWith("setujui_tutup")) return {};
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(wrapper.find('[data-test="pilihan-dana"]').text()).toContain("Dititip");
+		expect(tombol(wrapper, "Setujui Tutup").attributes("disabled")).toBeDefined();
+		expect(wrapper.find('[data-test="tutup-beku"]').text()).toContain("Pilih dulu sisa uang muka");
+		await wrapper.find('[data-test="pilih-Dititip"]').setValue(true);
+		expect(tombol(wrapper, "Setujui Tutup").attributes("disabled")).toBeUndefined();
+		await tombol(wrapper, "Setujui Tutup").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.setujui_tutup", {
+			kode_grup: "SOG5",
+			perlakuan: "Dititip",
+		});
 	});
 
 	it("menampilkan alasan pengajuan tutup yang ditolak", async () => {
@@ -635,5 +664,38 @@ describe("AmbilPesananDialog", () => {
 		await cari(wrapper);
 		expect(wrapper.find('[data-test="tutup-ditolak"]').text()).toContain("Barang datang besok");
 		expect(tombol(wrapper, "Tutup Pesanan")).toBeDefined();
+	});
+
+	it("nota pengiriman dibayar transfer: kirim data transfer dan tunggu cek treasury", async () => {
+		const held = { status: "menunggu_cek", jenis: "pengiriman", name: "PJR5-00001", cek: [] };
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return GRUP;
+			if (method.endsWith("pratinjau_pengiriman")) return preview;
+			if (method.endsWith("buat_nota_dari_grup")) return held;
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		await tombol(wrapper, "Bayar").trigger("click");
+		await flushPromises();
+		await tombol(wrapper, "Bayar transfer").trigger("click");
+		await flushPromises();
+
+		expect(call).toHaveBeenCalledWith(
+			"nextend.penjualan_grup.api.buat_nota_dari_grup",
+			expect.objectContaining({ transfer: JSON.stringify({ nextend_transfer_pengirim: "Budi" }) })
+		);
+		expect(wrapper.emitted("menunggu")).toEqual([[held]]);
+		expect(showSuccess).not.toHaveBeenCalled();
+	});
+
+	it("dibuka dari SO Siap Kirim langsung mencari kode grupnya", async () => {
+		const wrapper = mount(AmbilPesananDialog, {
+			props: { modelValue: false, posProfile: "Kasir", currency: "IDR", initialKode: "SOG5" },
+			global: { mocks: { __: globalThis.__ } },
+		});
+		await wrapper.setProps({ modelValue: true });
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.api.get_pesanan_grup", expect.objectContaining({ kode_grup: "SOG5" }));
+		expect(call).not.toHaveBeenCalledWith(expect.stringMatching(/daftar/), expect.anything());
 	});
 });

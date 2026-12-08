@@ -36,6 +36,12 @@
 					</li>
 				</ul>
 				<FotoDaftar :foto="doc.foto" />
+				<PilihanDana
+					v-if="doc.perlu_pilihan_dana && tolak.name !== doc.name"
+					v-model="pilihan[doc.name]"
+					:nominal="uang(doc.total_non_tunai)"
+					:name="`dana-${doc.name}`"
+				/>
 				<div v-if="tolak.name !== doc.name" class="flex flex-wrap items-center justify-end gap-3">
 					<label class="flex items-center gap-1.5 text-sm text-gray-700">
 						<input v-model="audit[doc.name]" type="checkbox" data-test="perlu-audit" />
@@ -44,7 +50,17 @@
 					<Button variant="subtle" data-test="tolak" @click="Object.assign(tolak, { name: doc.name, alasan: '' })">
 						{{ __("Tolak") }}
 					</Button>
-					<Button variant="solid" theme="blue" :loading="acting === doc.name" data-test="setujui" @click="setujui(doc)">
+					<span v-if="alasanNonaktif(doc)" class="basis-full text-end text-xs text-amber-700" data-test="alasan-nonaktif">
+						{{ alasanNonaktif(doc) }}
+					</span>
+					<Button
+						variant="solid"
+						theme="blue"
+						:loading="acting === doc.name"
+						:disabled="Boolean(alasanNonaktif(doc))"
+						data-test="setujui"
+						@click="setujui(doc)"
+					>
 						{{ __("Setujui & Batalkan Nota") }}
 					</Button>
 				</div>
@@ -72,6 +88,7 @@ import { formatCurrency } from "@/utils/currency";
 import { Button } from "frappe-ui";
 import { reactive, ref, watch } from "vue";
 import FotoDaftar from "./FotoDaftar.vue";
+import PilihanDana from "./PilihanDana.vue";
 
 const METHOD = "nextend.batal_nota";
 
@@ -82,6 +99,12 @@ const acting = ref("");
 const tolak = reactive({ name: "", alasan: "" });
 // "Perlu audit" tercentang dari awal; Kepala Toko boleh mematikannya per permohonan.
 const audit = reactive({});
+// Uang transfer: dikembalikan atau dititip, wajib dipilih (nextend.dana_batal).
+const pilihan = reactive({});
+const alasanNonaktif = (doc) =>
+	doc.perlu_pilihan_dana && !pilihan[doc.name]
+		? __("Pilih dulu uang transfer pelanggan dikembalikan atau dititip.")
+		: "";
 watch(
 	() => props.items,
 	(items) => {
@@ -109,7 +132,12 @@ async function aksi(doc, method, args, message) {
 }
 
 const setujui = (doc) =>
-	aksi(doc, "setujui", { perlu_audit: audit[doc.name] ? 1 : 0 }, __("Nota {0} dibatalkan, stok kembali.", [doc.nota.map((n) => n.name).join(", ")]));
+	aksi(
+		doc,
+		"setujui",
+		{ perlu_audit: audit[doc.name] ? 1 : 0, perlakuan: pilihan[doc.name] || null },
+		__("Nota {0} dibatalkan, stok kembali.", [doc.nota.map((n) => n.name).join(", ")])
+	);
 const konfirmasiTolak = (doc) =>
 	aksi(doc, "tolak", { alasan: tolak.alasan.trim() }, __("Permohonan {0} ditolak.", [doc.name]));
 </script>

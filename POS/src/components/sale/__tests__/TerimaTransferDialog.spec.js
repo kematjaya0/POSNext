@@ -137,4 +137,37 @@ describe("TerimaTransferDialog", () => {
 		expect(wrapper.text()).toContain("Kurang");
 		expect(save(wrapper).attributes("disabled")).toBeDefined();
 	});
+
+	it("hands a payment treasury must check to the parent instead of offering a print", async () => {
+		const held = {
+			transfer: "TRF-1",
+			payment_entries: ["PE-1"],
+			uang_muka: 0,
+			status: "menunggu_cek",
+			menunggu_cek: true,
+			doctype: "Payment Entry",
+			jenis: "pelunasan",
+			name: "PE-1",
+		};
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => (method.endsWith("receive_transfer") ? held : base(method, args)));
+		const wrapper = await open();
+		await wrapper.findAll("input[type=checkbox]")[0].setValue(true);
+		await flushPromises();
+		await save(wrapper).trigger("click");
+		await flushPromises();
+		expect(wrapper.emitted("menunggu")[0][0]).toEqual(held);
+		expect(wrapper.text()).not.toContain("Cetak SINV-PT-00401");
+	});
+
+	it("says how much of a bill is already paid by a transfer still being checked", async () => {
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) =>
+			method.endsWith("get_open_bills")
+				? { bills: [{ ...BILLS[1], sisa: 12000000, menunggu_cek: 3000000 }], customer_name: "Toko Sinar" }
+				: base(method, args)
+		);
+		const wrapper = await open();
+		expect(wrapper.find("[data-test=tagihan-menunggu]").text()).toContain("3,000,000");
+	});
 });

@@ -208,6 +208,12 @@
 							<div class="font-semibold">{{ __(grup.status_tutup) }}</div>
 							<p>{{ grup.pesan_beku }}</p>
 							<template v-if="grup.boleh_putuskan_tutup">
+								<PilihanDana
+									v-if="grup.sisa_uang_muka > 0"
+									v-model="perlakuanTutup"
+									:nominal="formatCurrency(grup.sisa_uang_muka)"
+									name="dana-tutup"
+								/>
 								<textarea
 									v-model="alasanTolak"
 									data-test="alasan-tolak"
@@ -215,8 +221,17 @@
 									class="w-full text-sm border border-gray-300 rounded px-2 py-1.5 bg-white"
 									:placeholder="__('Alasan menolak (wajib bila ditolak)')"
 								/>
+								<p v-if="alasanSetujuiNonaktif" class="text-amber-800" data-test="alasan-setujui">
+									{{ alasanSetujuiNonaktif }}
+								</p>
 								<div class="flex gap-2">
-									<Button variant="solid" :loading="memutuskan" @click="putuskanTutup('setujui')">
+									<Button
+										variant="solid"
+										data-test="setujui-tutup"
+										:loading="memutuskan"
+										:disabled="Boolean(alasanSetujuiNonaktif)"
+										@click="putuskanTutup('setujui')"
+									>
 										{{ __("Setujui Tutup") }}
 									</Button>
 									<Button
@@ -497,6 +512,7 @@
 		:pos-profile="posProfile"
 		:currency="currency"
 		@saved="cari"
+		@menunggu="(result) => emit('menunggu', result)"
 	/>
 </template>
 
@@ -508,6 +524,7 @@ import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
 import TambahDpDialog from "@/components/sale/TambahDpDialog.vue";
+import PilihanDana from "@/components/sale/PilihanDana.vue";
 
 const METHOD = "nextend.penjualan_grup.api";
 
@@ -515,8 +532,10 @@ const props = defineProps({
 	modelValue: Boolean,
 	posProfile: { type: String, default: "" },
 	currency: { type: String, default: "IDR" },
+	// Open straight on this group (SO Siap Kirim -> Kirim).
+	initialKode: { type: String, default: "" },
 });
-const emit = defineEmits(["update:modelValue", "print-invoice"]);
+const emit = defineEmits(["update:modelValue", "print-invoice", "menunggu"]);
 const show = computed({
 	get: () => props.modelValue,
 	set: (v) => emit("update:modelValue", v),
@@ -535,6 +554,13 @@ const menandai = ref(false);
 // Close the order and refund the unused down payment (nextend tutup)
 const formTutup = ref(false);
 const alasanTutup = ref("");
+// Sisa uang muka: dikembalikan atau dititip, wajib dipilih penyetuju (nextend.dana_batal).
+const perlakuanTutup = ref("");
+const alasanSetujuiNonaktif = computed(() =>
+	grup.value?.sisa_uang_muka > 0 && !perlakuanTutup.value
+		? __("Pilih dulu sisa uang muka dikembalikan atau dititip.")
+		: ""
+);
 const mengajukan = ref(false);
 const alasanTolak = ref("");
 const memutuskan = ref(false);
@@ -631,6 +657,11 @@ const paymentItems = computed(() =>
 watch(show, (open) => {
 	if (!open) return;
 	reset();
+	if (props.initialKode) {
+		kode.value = props.initialKode;
+		cari();
+		return;
+	}
 	muatDaftar();
 });
 
@@ -681,6 +712,7 @@ function resetKirim() {
 	formTutup.value = false;
 	alasanTutup.value = "";
 	alasanTolak.value = "";
+	perlakuanTutup.value = "";
 	kirimQty.value = Object.fromEntries(allItems.value.map((item) => [item.so_detail, item.sisa_qty]));
 	dikirim.value = false;
 	alamat.value = "";
@@ -771,7 +803,7 @@ async function bayar(paymentData) {
 		showError(error.value);
 		return;
 	}
-	await simpan(payments);
+	await simpan(payments, paymentData?.transfer || null);
 }
 
 async function tandaiDicek() {
@@ -821,8 +853,15 @@ async function putuskanTutup(aksi) {
 			showSuccess(__("Pengajuan tutup pesanan {0} ditolak.", [kodeGrup]));
 			await cari();
 		} else {
-			await call("nextend.penjualan_grup.tutup.setujui_tutup", { kode_grup: kodeGrup });
-			showSuccess(__("Tutup pesanan {0} disetujui.", [kodeGrup]));
+			await call("nextend.penjualan_grup.tutup.setujui_tutup", {
+				kode_grup: kodeGrup,
+				perlakuan: perlakuanTutup.value || null,
+			});
+			showSuccess(
+				perlakuanTutup.value === "Dititip"
+					? __("Tutup pesanan {0} disetujui. Sisa uang muka dititip sebagai saldo customer.", [kodeGrup])
+					: __("Tutup pesanan {0} disetujui.", [kodeGrup])
+			);
 			kembali();
 		}
 	} catch (err) {
@@ -836,7 +875,7 @@ function kirimTanpaBayar() {
 	return simpan([]);
 }
 
-async function simpan(payments) {
+async function simpan(payments, transfer = null) {
 	if (!grup.value || saving.value) return;
 	saving.value = true;
 	error.value = "";
@@ -847,8 +886,16 @@ async function simpan(payments) {
 			pos_profile: props.posProfile,
 			qty: JSON.stringify(pilihan.value),
 			pengiriman: pengirimanPayload.value ? JSON.stringify(pengirimanPayload.value) : null,
+			transfer: transfer ? JSON.stringify(transfer) : null,
 		});
 		showPayment.value = false;
+		if (hasil.value?.status === "menunggu_cek") {
+			// Paid by transfer: the nota waits for treasury like a held sale (nextend cek_bayar).
+			const result = hasil.value;
+			hasil.value = null;
+			emit("menunggu", result);
+			return;
+		}
 		showSuccess(__("Nota pengiriman tersimpan."));
 	} catch (err) {
 		error.value = err.message || __("Nota pengiriman gagal dibuat.");

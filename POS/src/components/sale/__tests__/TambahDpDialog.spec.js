@@ -126,4 +126,19 @@ describe("TambahDpDialog", () => {
 		expect(showError).toHaveBeenCalledWith("Buka shift kasir untuk POS Profile Kasir");
 		expect(wrapper.text()).toContain("Buka shift kasir");
 	});
+
+	it("hands a transfer down payment waiting for treasury to the parent", async () => {
+		const held = { status: "menunggu_cek", menunggu_cek: true, doctype: "Payment Entry", jenis: "pelunasan", name: "PE-1" };
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => (method.endsWith("tambah_dp") ? held : base(method, args)));
+		const wrapper = await open();
+		await wrapper.find('[data-test="dp-mode"]').setValue("Transfer BCA");
+		await wrapper.find('[data-test="dp-nominal"]').setValue("500000");
+		await wrapper.find('[data-test="dp-pengirim"]').setValue("Budi");
+		await flushPromises();
+		await simpan(wrapper).trigger("click");
+		await flushPromises();
+		expect(wrapper.emitted("menunggu")[0][0]).toEqual(held);
+		expect(wrapper.emitted("saved")).toBeTruthy();
+	});
 });

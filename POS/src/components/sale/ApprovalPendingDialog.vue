@@ -190,7 +190,9 @@ async function checkStatus() {
 		const status = await statusResource.submit({ invoice_name: props.info.name });
 		const data = status?.message || status;
 
-		if (data?.invoice_submitted) {
+		// Approved but still held for treasury's transfer check (nextend.cek_bayar):
+		// the parent asks the check status and switches to its dialog.
+		if (data?.invoice_submitted || (data?.status === "Approved" && data?.cek?.length)) {
 			emit("approved", props.info.name);
 			close();
 			return;

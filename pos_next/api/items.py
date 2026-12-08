@@ -754,7 +754,7 @@ def get_item_stock(item_code, warehouse):
 			frappe.db.get_value(
 				"Bin",
 				{"item_code": item_code, "warehouse": warehouse},
-				["actual_qty", "reserved_qty"],
+				["actual_qty", "reserved_stock"],
 				as_dict=True,
 			)
 			or {}
@@ -763,14 +763,15 @@ def get_item_stock(item_code, warehouse):
 		stock_qty = flt(bin_data.get("actual_qty", 0)) - _locked_qty(
 			get_stock_locks([item_code], [warehouse]), item_code, [warehouse]
 		)
-		reserved_qty = flt(bin_data.get("reserved_qty", 0))
+		# Stock reserved for Sales Orders is already one of the stock locks.
+		reserved_qty = flt(bin_data.get("reserved_stock", 0))
 
 		return {
 			"item_code": item_code,
 			"warehouse": warehouse,
 			"stock_qty": stock_qty,
 			"reserved_qty": reserved_qty,
-			"available_qty": stock_qty - reserved_qty,
+			"available_qty": stock_qty,
 		}
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), "Get Item Stock Error")
@@ -2180,7 +2181,7 @@ def get_stock_quantities(item_codes, warehouse, pos_profile=None):
 			.select(
 				Bin.item_code,
 				fn.Coalesce(fn.Sum(Bin.actual_qty), 0).as_("actual_qty"),
-				fn.Coalesce(fn.Sum(Bin.reserved_qty), 0).as_("reserved_qty"),
+				fn.Coalesce(fn.Sum(Bin.reserved_stock), 0).as_("reserved_qty"),
 			)
 			.where(Bin.item_code.isin(normalized_codes))
 			.where(Bin.warehouse.isin(warehouses))
@@ -2216,8 +2217,10 @@ def get_stock_quantities(item_codes, warehouse, pos_profile=None):
 					"warehouse": warehouse,
 					"actual_qty": actual_qty,
 					"stock_qty": actual_qty,  # Alias for frontend convenience
+					# Sellable stock: actual_qty is already net of stock locks, which
+					# include stock reserved for Sales Orders (pos_next_stock_locks).
 					"reserved_qty": reserved_qty,
-					"available_qty": actual_qty - reserved_qty,
+					"available_qty": actual_qty,
 				}
 			)
 
@@ -2230,7 +2233,7 @@ def get_stock_quantities(item_codes, warehouse, pos_profile=None):
 				if row["item_code"] not in bundle_availability_map:
 					_apply_session_stock(row, session_stock)
 					row["stock_qty"] = row["actual_qty"]
-					row["available_qty"] = row["actual_qty"] - row["reserved_qty"]
+					row["available_qty"] = row["actual_qty"]
 
 		return result
 
@@ -2280,8 +2283,10 @@ def _build_stock_entry(
 		"warehouse": warehouse_id,
 		"warehouse_name": wh_name,
 		"actual_qty": flt(actual_qty),
+		# actual_qty is already net of stock locks (incl. stock reserved for Sales
+		# Orders); reserved_qty is shown for information only.
 		"reserved_qty": flt(reserved_qty),
-		"available_qty": flt(actual_qty) - flt(reserved_qty),
+		"available_qty": flt(actual_qty),
 		"company": wh_company,
 	}
 	if item_code:
@@ -2398,7 +2403,7 @@ def get_item_warehouse_availability(item_code=None, item_codes=None, company=Non
 				.select(
 					bin_tbl.warehouse,
 					fn.Sum(bin_tbl.actual_qty).as_("actual_qty"),
-					fn.Sum(bin_tbl.reserved_qty).as_("reserved_qty"),
+					fn.Sum(bin_tbl.reserved_stock).as_("reserved_qty"),
 				)
 				.where(bin_tbl.item_code.isin(regular_items))
 				.where(bin_tbl.warehouse.isin(warehouse_names))

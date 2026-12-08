@@ -119,7 +119,8 @@ const props = defineProps({
 	posProfile: { type: String, default: "" },
 	currency: { type: String, default: "IDR" },
 });
-const emit = defineEmits(["update:modelValue", "saved"]);
+// "menunggu": DP paid by a mode treasury must check stays a draft (nextend.cek_bayar).
+const emit = defineEmits(["update:modelValue", "saved", "menunggu"]);
 const show = computed({
 	get: () => props.modelValue,
 	set: (v) => emit("update:modelValue", v),
@@ -194,7 +195,7 @@ async function simpan() {
 	saving.value = true;
 	error.value = "";
 	try {
-		await call("nextend.penjualan_grup.api.tambah_dp", {
+		const result = await call("nextend.penjualan_grup.api.tambah_dp", {
 			kode_grup: props.grup.kode_grup,
 			payments: [{ mode_of_payment: mode.value, amount: total.value }],
 			pos_profile: props.posProfile,
@@ -207,6 +208,13 @@ async function simpan() {
 					})
 				: null,
 		});
+		if (result?.menunggu_cek) {
+			showSuccess(__("DP {0} tersimpan. Menunggu treasury mengecek transfernya.", [formatCurrency(total.value)]));
+			emit("saved");
+			emit("menunggu", result);
+			show.value = false;
+			return;
+		}
 		showSuccess(__("DP {0} tersimpan.", [formatCurrency(total.value)]));
 		emit("saved");
 		show.value = false;

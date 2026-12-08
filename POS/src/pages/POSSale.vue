@@ -63,6 +63,21 @@
 						<span>{{ __("Pengeluaran Kas") }}</span>
 					</button>
 					<button
+						v-if="shiftStore.hasOpenShift"
+						data-test="menu-so-siap-kirim"
+						@click="bukaSiapKirim"
+						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-green-50 flex items-center gap-3 transition-colors"
+					>
+						<FeatherIcon name="truck" class="w-5 h-5 text-green-600" />
+						<span class="flex-1">{{ __("SO Siap Kirim") }}</span>
+						<span
+							v-if="siapKirim.jumlah"
+							class="min-w-[1.25rem] rounded-full bg-green-600 px-1.5 text-center text-xs leading-5 text-white"
+						>
+							{{ siapKirim.jumlah }}
+						</span>
+					</button>
+					<button
 						v-if="posSettingsStore.allowSelectSalesOrder && !shiftStore.isSpgMode"
 						@click="showAmbilPesananDialog = true"
 						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-indigo-50 flex items-center gap-3 transition-colors"
@@ -81,6 +96,24 @@
 							/>
 						</svg>
 						<span>{{ __("Sales Order Aktif") }}</span>
+					</button>
+					<button
+						v-if="!shiftStore.isSpgMode"
+						data-test="menu-transaksi-menunggu"
+						@click="bukaMenunggu"
+						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-amber-50 flex items-center gap-3 transition-colors"
+					>
+						<FeatherIcon name="clock" class="w-5 h-5 text-amber-600" />
+						<span class="flex-1">{{ __("Transaksi Menunggu") }}</span>
+						<span
+							v-if="menunggu.jumlah"
+							:class="[
+								'min-w-[1.25rem] rounded-full px-1.5 text-center text-xs leading-5 text-white',
+								menungguPerluAksi ? 'bg-red-500' : 'bg-amber-500',
+							]"
+						>
+							{{ menunggu.jumlah }}
+						</span>
 					</button>
 					<button
 						v-if="!shiftStore.isSpgMode"
@@ -415,6 +448,52 @@
 					@click="bannerDitutupPada = persetujuan.total"
 				>
 					<FeatherIcon name="x" class="h-4 w-4" />
+				</button>
+			</div>
+
+			<!-- SO Siap Kirim (nextend): barang pesanan sudah disisihkan, sampai banner ditutup -->
+			<div
+				v-if="siapKirim.jumlah && siapKirim.jumlah > siapKirimDitutupPada"
+				class="flex items-center gap-3 border-b border-green-200 bg-green-50 px-4 py-2 text-sm text-green-800"
+				data-test="banner-so-siap-kirim"
+			>
+				<FeatherIcon name="truck" class="h-4 w-4 flex-shrink-0" />
+				<span class="flex-1">
+					{{ __("Ada {0} pesanan yang barangnya sudah siap dikirim.", [siapKirim.jumlah]) }}
+				</span>
+				<button
+					type="button"
+					class="rounded-md bg-green-600 px-3 py-1 text-xs font-semibold text-white hover:bg-green-700"
+					@click="bukaSiapKirim"
+				>
+					{{ __("Lihat") }}
+				</button>
+				<button
+					type="button"
+					class="rounded p-1 hover:bg-green-100"
+					:aria-label="__('Tutup')"
+					@click="siapKirimDitutupPada = siapKirim.jumlah"
+				>
+					<FeatherIcon name="x" class="h-4 w-4" />
+				</button>
+			</div>
+
+			<!-- Cek bayar (nextend): transfer ditolak / nota gagal terbit menunggu tindakan kasir -->
+			<div
+				v-if="menungguPerluAksi && !shiftStore.isSpgMode"
+				class="flex items-center gap-3 border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
+				data-test="banner-transaksi-menunggu"
+			>
+				<FeatherIcon name="alert-circle" class="h-4 w-4 flex-shrink-0" />
+				<span class="flex-1">
+					{{ __("Ada {0} transaksi transfer yang perlu Anda selesaikan (ditolak treasury atau nota gagal terbit).", [menungguPerluAksi]) }}
+				</span>
+				<button
+					type="button"
+					class="rounded-md bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700"
+					@click="bukaMenunggu"
+				>
+					{{ __("Lihat") }}
 				</button>
 			</div>
 
@@ -794,10 +873,21 @@
 				v-model="showPengeluaranKasDialog"
 				:offline="offlineStore.isOffline"
 			/>
+			<SoSiapKirimDialog
+				v-model="showSiapKirimDialog"
+				:data="siapKirim"
+				:loading="siapKirimLoading"
+				:offline="offlineStore.isOffline"
+				:spg-mode="shiftStore.isSpgMode"
+				@reload="loadSiapKirim"
+				@kirim="kirimSiap"
+			/>
 			<AmbilPesananDialog
 				v-model="showAmbilPesananDialog"
+				:initial-kode="ambilKode"
 				:pos-profile="cartStore.posProfile"
 				:currency="shiftStore.profileCurrency"
+				@menunggu="handleMenungguBaru"
 				@print-invoice="(name) => handlePrintInvoice({ name })"
 			/>
 			<TerimaTransferDialog
@@ -806,6 +896,7 @@
 				:currency="shiftStore.profileCurrency"
 				:initial-customer="cartStore.customer"
 				@print-invoice="(name) => handlePrintInvoice({ name })"
+				@menunggu="handleMenungguBaru"
 			/>
 			<TransferShiftDialog
 				v-model="showTransferShiftDialog"
@@ -849,6 +940,7 @@
 				v-model="uiStore.showCloseShiftDialog"
 				:opening-shift="shiftStore.currentShift?.name"
 				@shift-closed="handleShiftClosed"
+				@open-menunggu="uiStore.showCloseShiftDialog = false; bukaMenunggu()"
 			/>
 
 			<!-- Draft Invoices Dialog -->
@@ -875,6 +967,31 @@
 				:info="approvalInfo"
 				@approved="handleApprovalCompleted"
 				@cancelled="handleApprovalCancelled"
+			/>
+
+			<!-- Cek bayar treasury (nextend) -->
+			<CekBayarDialog
+				v-model="showCekDialog"
+				:info="cekInfo"
+				:start-ganti="cekStartGanti"
+				:pos-profile="cartStore.posProfile"
+				:currency="shiftStore.profileCurrency"
+				:offline="offlineStore.isOffline"
+				:perlu-cek="perluCekModes"
+				@changed="handleCekChanged"
+				@cancelled="loadMenunggu"
+				@print="(names, doctype) => printInvoices(names, { doctype })"
+				@open-list="showCekDialog = false; bukaMenunggu()"
+			/>
+			<TransaksiMenungguDialog
+				v-model="showMenungguDialog"
+				:pos-profile="cartStore.posProfile"
+				:currency="shiftStore.profileCurrency"
+				:offline="offlineStore.isOffline"
+				:reload-key="menungguReloadKey"
+				@changed="(data) => (menunggu = data)"
+				@open="bukaCek"
+				@terbit="handleCekChanged"
 			/>
 
 			<!-- Coupon Dialog -->
@@ -1405,6 +1522,12 @@ import POSFooter from "@/components/common/POSFooter.vue";
 import ManagementSlider from "@/components/pos/ManagementSlider.vue";
 import POSHeader from "@/components/pos/POSHeader.vue";
 import ApprovalPendingDialog from "@/components/sale/ApprovalPendingDialog.vue";
+import CekBayarDialog from "@/components/sale/CekBayarDialog.vue";
+import TransaksiMenungguDialog from "@/components/sale/TransaksiMenungguDialog.vue";
+import SoSiapKirimDialog from "@/components/sale/SoSiapKirimDialog.vue";
+import { EVENT as SIAP_KIRIM_EVENT, kabarBaru as kabarSiapKirim } from "@/utils/soSiapKirim";
+import { useCekBayar } from "@/composables/useCekBayar";
+import { TRANSFER_DITERIMA_EVENT, invoiceNames } from "@/utils/cekBayar";
 import BatchSerialDialog from "@/components/sale/BatchSerialDialog.vue";
 import CouponDialog from "@/components/sale/CouponDialog.vue";
 import CreateCustomerDialog from "@/components/sale/CreateCustomerDialog.vue";
@@ -1496,6 +1619,8 @@ const TRANSFER_REJECTED_EVENT = "nextend_transfer_ditolak";
 
 function handleTransferRejected(payload) {
 	if (!payload) return;
+	loadMenunggu();
+	menungguReloadKey.value += 1;
 	showWarning(
 		__("Transfer {0} {1} ditolak treasury: {2}", [
 			payload.pengirim,
@@ -1505,10 +1630,186 @@ function handleTransferRejected(payload) {
 	);
 }
 
+/**
+ * nextend cek bayar: sales held until treasury accepts the transfer. The count
+ * feeds the menu badge and banner; the dialog shows one sale, the list all of
+ * this shift's (Menunggu / Ditolak / Gagal terbit).
+ */
+const cekBayar = useCekBayar();
+const MENUNGGU_POLL_MS = 60_000;
+const showCekDialog = ref(false);
+const cekInfo = ref({});
+const cekStartGanti = ref(false);
+const showMenungguDialog = ref(false);
+const menunggu = ref({ jumlah: 0, rows: [] });
+const menungguReloadKey = ref(0);
+let menungguTimer = null;
+// Sales the cashier must act on (rejected, or accepted but not issued).
+const menungguPerluAksi = computed(
+	() => (menunggu.value.rows || []).filter((r) => ["ditolak", "gagal_terbit"].includes(r.keadaan)).length
+);
+// Modes treasury checks (nextend get_kasir_setup, cached by the payment dialog).
+const perluCekModes = ref([]);
+
+function readPerluCekModes() {
+	try {
+		const setup = JSON.parse(localStorage.getItem("nextend_transfer_setup") || "null");
+		return setup?.perlu_cek ?? setup?.modes ?? [];
+	} catch {
+		return [];
+	}
+}
+// A sale issued while the payment dialog is open waits for it to close.
+let cekTertunda = null;
+
+async function loadMenunggu() {
+	if (shiftStore.isSpgMode || !shiftStore.hasOpenShift) return;
+	const data = await cekBayar.daftarMenunggu(cartStore.posProfile, { silent: true });
+	if (data) menunggu.value = data;
+}
+
+// The shift is loaded after mount: fill the badge as soon as it is known.
+watch(
+	() => shiftStore.hasOpenShift,
+	(open) => open && loadMenunggu()
+);
+
+function bukaMenunggu() {
+	showMenungguDialog.value = true;
+}
+
+function bukaCek(info, { ganti = false } = {}) {
+	if (uiStore.showPaymentDialog) {
+		cekTertunda = { info, ganti };
+		return;
+	}
+	showMenungguDialog.value = false;
+	perluCekModes.value = readPerluCekModes();
+	cekInfo.value = { ...info };
+	cekStartGanti.value = ganti;
+	showCekDialog.value = true;
+}
+
+watch(
+	() => uiStore.showPaymentDialog,
+	(open) => {
+		if (open || !cekTertunda) return;
+		const { info, ganti } = cekTertunda;
+		cekTertunda = null;
+		bukaCek(info, { ganti });
+	}
+);
+
+// Terima Transfer / Tambah DP paid by a mode treasury must check: shown like a held sale.
+function handleMenungguBaru(result) {
+	showTerimaTransferDialog.value = false;
+	showAmbilPesananDialog.value = false;
+	loadMenunggu();
+	bukaCek(result);
+}
+
+function handleCekChanged(result) {
+	loadMenunggu();
+	if (result?.status !== "terbit") return;
+	stockStore.refresh(null, shiftStore.profileWarehouse).catch(() => {});
+	loadInvoiceHistoryData().catch((err) => log.debug("Background invoice cache refresh failed:", err));
+}
+
+// Treasury accepted a transfer of this cashier: the nota is issued (or failed to).
+// The open dialog updates itself; otherwise show the sale so it can be printed.
+async function handleTransferDiterima(payload) {
+	loadMenunggu();
+	menungguReloadKey.value += 1;
+	const name = payload?.invoices?.[0];
+	if (!name) return;
+	if (showCekDialog.value && invoiceNames(cekInfo.value).some((n) => payload.invoices.includes(n))) return;
+	// The transfer may hold a nota, a Sales Order group or a payment of bills.
+	const doctype = payload.doctypes?.[name] || "Sales Invoice";
+	const result = await cekBayar.statusCek(name, { silent: true, doctype });
+	if (!result) {
+		showSuccess(__("Transfer {0} diterima treasury.", [payload.pengirim || payload.transfer]));
+		return;
+	}
+	handleCekChanged(result);
+	if (result.status === "terbit") {
+		showSuccess(__("Transfer {0} diterima treasury. {1} terbit.", [payload.pengirim || "", result.name]));
+	} else {
+		showWarning(result.message);
+	}
+	bukaCek(result);
+}
+
+/**
+ * nextend SO Siap Kirim: group Sales Orders whose goods are reserved. Badge,
+ * banner on open, toast when the count rises (realtime + poll as fallback).
+ */
+const SIAP_KIRIM_POLL_MS = 5 * 60_000;
+const showSiapKirimDialog = ref(false);
+const siapKirim = ref({ jumlah: 0, rows: [] });
+const siapKirimLoading = ref(false);
+const siapKirimDitutupPada = ref(0);
+const ambilKode = ref("");
+let siapKirimTimer = null;
+
+async function loadSiapKirim({ kabari = false } = {}) {
+	if (!shiftStore.hasOpenShift || offlineStore.isOffline || !cartStore.posProfile) return;
+	siapKirimLoading.value = true;
+	try {
+		const data = await call("nextend.penjualan_grup.siap_kirim.daftar_siap_kirim", {
+			pos_profile: cartStore.posProfile,
+		});
+		if (!data) return;
+		const teks = kabari ? kabarSiapKirim(siapKirim.value.jumlah, data.jumlah) : null;
+		siapKirim.value = data;
+		if (data.jumlah < siapKirimDitutupPada.value) siapKirimDitutupPada.value = data.jumlah;
+		if (teks) showInfo(teks);
+	} catch {
+		// Offline atau nextend tanpa fitur ini: menu tetap tanpa angka.
+	} finally {
+		siapKirimLoading.value = false;
+	}
+}
+
+watch(
+	() => [shiftStore.hasOpenShift, cartStore.posProfile],
+	([open]) => open && loadSiapKirim()
+);
+
+function bukaSiapKirim() {
+	showSiapKirimDialog.value = true;
+}
+
+function kirimSiap(kode) {
+	showSiapKirimDialog.value = false;
+	ambilKode.value = kode;
+	showAmbilPesananDialog.value = true;
+}
+
+function handleSiapKirimRealtime(payload) {
+	if (payload?.status)
+		showInfo(__("{0}: pesanan {1} ({2}). Buka menu SO Siap Kirim.", [payload.status, payload.kode_grup, payload.customer_name || ""]));
+	loadSiapKirim();
+}
+
+onMounted(() => {
+	window.frappe?.realtime?.on(SIAP_KIRIM_EVENT, handleSiapKirimRealtime);
+	loadSiapKirim();
+	siapKirimTimer = setInterval(() => loadSiapKirim({ kabari: true }), SIAP_KIRIM_POLL_MS);
+});
+
+onUnmounted(() => {
+	window.frappe?.realtime?.off(SIAP_KIRIM_EVENT, handleSiapKirimRealtime);
+	clearInterval(siapKirimTimer);
+});
+
 onMounted(() => {
 	window.frappe?.realtime?.on(APPROVAL_EVENT, handleApprovalRealtime);
 	window.frappe?.realtime?.on(TRANSFER_REJECTED_EVENT, handleTransferRejected);
+	window.frappe?.realtime?.on(TRANSFER_DITERIMA_EVENT, handleTransferDiterima);
 	window.frappe?.realtime?.on(PERSETUJUAN_EVENT, handlePersetujuanRealtime);
+	loadMenunggu();
+	// Cadangan bila socket putus: angka Transaksi Menunggu tetap segar.
+	menungguTimer = setInterval(() => !offlineStore.isOffline && loadMenunggu(), MENUNGGU_POLL_MS);
 	loadPersetujuan();
 	// Cadangan bila socket putus: tetap segar tiap menit.
 	persetujuanTimer = setInterval(() => persetujuan.value.penyetuju && loadPersetujuan({ kabari: true }), PERSETUJUAN_POLL_MS);
@@ -1517,6 +1818,8 @@ onMounted(() => {
 onUnmounted(() => {
 	window.frappe?.realtime?.off(APPROVAL_EVENT, handleApprovalRealtime);
 	window.frappe?.realtime?.off(TRANSFER_REJECTED_EVENT, handleTransferRejected);
+	window.frappe?.realtime?.off(TRANSFER_DITERIMA_EVENT, handleTransferDiterima);
+	clearInterval(menungguTimer);
 	window.frappe?.realtime?.off(PERSETUJUAN_EVENT, handlePersetujuanRealtime);
 	clearInterval(persetujuanTimer);
 });
@@ -1539,6 +1842,15 @@ function handleApprovalCancelled(invoiceName) {
 async function handleApprovalCompleted(invoiceName) {
 	cartStore.clearCart();
 	previousCartHash = "";
+
+	// Price approved, but a transfer still waits for treasury (D3: approval first).
+	const doctype = approvalInfo.value?.doctype || "Sales Invoice";
+	const cek = offlineStore.isOffline ? null : await cekBayar.statusCek(invoiceName, { silent: true, doctype });
+	if (cek?.status === "menunggu_cek") {
+		bukaCek(cek);
+		loadMenunggu();
+		return;
+	}
 
 	try {
 		await handlePrintInvoice({ name: invoiceName });
@@ -1860,6 +2172,13 @@ watch(() => shiftStore.currentShift?.name, loadPengeluaranKasContext);
 const showPanduanDialog = ref(false);
 // nextend Treasury: one transfer for several COD notes / Sales Orders
 const showAmbilPesananDialog = ref(false);
+// SO Siap Kirim -> Kirim opens this dialog on one group; refresh the list after.
+watch(showAmbilPesananDialog, (open) => {
+	if (open) return;
+	ambilKode.value = "";
+	loadSiapKirim();
+});
+
 const showTerimaTransferDialog = ref(false);
 // ...and merging several sales paid by one transfer into one for treasury
 const showTransferShiftDialog = ref(false);
@@ -3231,6 +3550,20 @@ async function handlePaymentCompleted(paymentData) {
 				// The cart is deliberately left intact: if the approver rejects,
 				// the cashier has to reprice the same basket, and rebuilding it
 				// from scratch at a busy counter is worse than clearing it.
+				return;
+			}
+
+			// Paid by a mode treasury must check (nextend.cek_bayar): the sale is a
+			// draft until treasury accepts the money - no success dialog, no print.
+			// The basket is saved server-side (a rejection is fixed by replacing the
+			// payment, not the items), so the till is free for the next customer.
+			if (result?.menunggu_cek) {
+				uiStore.showPaymentDialog = false;
+				cartStore.clearCart();
+				previousCartHash = "";
+				if (draftIdToDelete) draftsStore.deleteDraft(draftIdToDelete);
+				bukaCek(result);
+				loadMenunggu();
 				return;
 			}
 

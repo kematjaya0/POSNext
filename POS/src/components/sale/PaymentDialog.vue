@@ -1110,6 +1110,28 @@
 									}}
 								</div>
 							</div>
+							<!-- nextend Fase 5: minimum down payment of the whole order (PT + CV, tax included) -->
+							<div
+								v-if="isSalesOrder && dpMin.minimal > 0"
+								data-test="dp-minimal"
+								:class="[
+									'mt-2 rounded-lg border px-2.5 py-1.5 text-xs text-start',
+									dpMin.kurang > 0
+										? 'border-red-200 bg-red-50 text-red-800'
+										: 'border-green-200 bg-green-50 text-green-800',
+								]"
+							>
+								{{
+									__("DP minimal {0}% dari total pesanan (PT dan CV digabung): {1}.", [
+										dpMinPercent,
+										formatCurrency(dpMin.minimal),
+									])
+								}}
+								<span v-if="dpMin.kurang > 0" class="font-semibold">
+									{{ __("Kurang {0}.", [formatCurrency(dpMin.kurang)]) }}
+								</span>
+								<span v-else class="font-semibold">{{ __("Sudah cukup.") }}</span>
+							</div>
 							<!-- Sales Order down payment per company (nextend POS Terpadu PT/CV) -->
 							<div v-if="isSalesOrder && dpTotal > 0" class="mt-2">
 								<DpSplitInput
@@ -1491,6 +1513,19 @@
 									{{ formatCurrency(getMethodTotal(method.mode_of_payment)) }}
 								</span>
 							</button>
+							<!-- nextend cek bayar (D8): modes treasury must check are hidden offline -->
+							<p
+								v-if="hiddenPerluCek.length"
+								class="w-full text-xs text-amber-700 text-start"
+								data-test="perlu-cek-offline"
+							>
+								{{
+									__(
+										"{0} tidak tersedia saat offline: treasury harus mengecek uangnya dulu sebelum nota terbit.",
+										[hiddenPerluCek.join(", ")]
+									)
+								}}
+							</p>
 							<!-- Credit Balance as Payment Method -->
 							<button
 								v-if="
@@ -2346,6 +2381,7 @@ import { usePaymentNumpad } from "@/composables/usePaymentNumpad";
 import { useResponsivePayment } from "@/composables/useResponsivePayment";
 import { useQuickAmounts } from "@/composables/useQuickAmounts";
 import { transferByCompany } from "@/utils/saleSplit";
+import { dpMinimal, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
 
 const log = logger.create("PaymentDialog");
 const settingsStore = usePOSSettingsStore();
@@ -2825,7 +2861,7 @@ const availableWalletBalance = computed(() => {
 
 // Filter payment methods - hide wallet methods when loyalty is not enabled
 const filteredPaymentMethods = computed(() => {
-	return paymentMethods.value.filter((method) => {
+	return modeTersedia(paymentMethods.value, perluCekModes.value, props.isOffline).filter((method) => {
 		// If it's a wallet payment method, only show when loyalty/wallet is enabled
 		if (isWalletPaymentMethod(method.mode_of_payment)) {
 			return walletInfo.value.wallet_enabled;
@@ -3118,7 +3154,22 @@ watch(
 	}
 );
 // Why the Sales Order cannot be saved yet, worded so the cashier can tell the customer
+// nextend cek bayar (D8): a sale that does not reach the server cannot wait for treasury.
+// Old cached setups have no perlu_cek: every transfer mode needs the check.
+const perluCekModes = computed(
+	() => transferSetup.value?.perlu_cek ?? transferSetup.value?.modes ?? []
+);
+const hiddenPerluCek = computed(() =>
+	props.isOffline
+		? paymentMethods.value
+				.map((m) => m.mode_of_payment)
+				.filter((mode) => perluCekModes.value.includes(mode))
+		: []
+);
+
 const orderBlockReason = computed(() => {
+	const offlineReason = offlineBlockReason(paymentEntries.value, perluCekModes.value, props.isOffline);
+	if (offlineReason) return offlineReason;
 	if (!oneModeOnly.value) return null;
 	const modes = new Set(
 		paymentEntries.value.filter((e) => (e.amount || 0) > 0).map((e) => e.mode_of_payment)
@@ -3128,6 +3179,8 @@ const orderBlockReason = computed(() => {
 			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus salah satu; sisanya bisa ditambahkan lewat Tambah DP."
 		);
 	}
+	// DP minimal (nextend Fase 5); the server refuses it too, with the same numbers.
+	if (isSalesOrder.value && dpMin.value.reason) return dpMin.value.reason;
 	if (!isSalesOrder.value || !isDpSplit.value) return null;
 	const problems = dpSplitProblems(dpTotal.value, dpSplit.value, dpGroups.value, formatCurrency);
 	return problems.total || Object.values(problems.rows)[0] || null;
@@ -3339,6 +3392,13 @@ function deliveryPayload() {
 // the cashier only changes the sender when the account is someone else's.
 const TRANSFER_SETUP_KEY = "nextend_transfer_setup";
 const transferSetup = ref(readTransferSetup());
+// Minimum down payment of a Sales Order, percent of the order total (get_kasir_setup).
+const dpMinPercent = computed(() => Number(transferSetup.value?.min_dp_percent) || 0);
+const dpMin = computed(() =>
+	isSalesOrder.value
+		? dpMinimal(props.grandTotal, dpTotal.value, dpMinPercent.value, formatCurrency)
+		: { minimal: 0, kurang: 0, reason: null }
+);
 const transferPengirim = ref("");
 const transferTanggal = ref("");
 const transferRef = ref("");

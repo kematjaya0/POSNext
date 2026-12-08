@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAngkaId, parseAngkaId } from "@/utils/angkaId";
+import { formatAngkaId, formatRupiah, parseAngkaId } from "@/utils/angkaId";
 
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
@@ -63,5 +63,18 @@ describe("formatAngkaId: angka untuk isian awal", () => {
 
 	it("hasil format bisa dibaca kembali", () => {
 		expect(parseAngkaId(formatAngkaId(1250.5)).nilai).toBe(1250.5);
+	});
+});
+
+describe("formatRupiah: nominal untuk kasir", () => {
+	it.each([
+		[1250000, "Rp 1.250.000"],
+		[700000.4, "Rp 700.000"],
+		["1500000", "Rp 1.500.000"],
+		[0, "Rp 0"],
+		[null, "Rp 0"],
+		[-50000, "-Rp 50.000"],
+	])("%s -> %s", (nilai, teks) => {
+		expect(formatRupiah(nilai)).toBe(teks);
 	});
 });

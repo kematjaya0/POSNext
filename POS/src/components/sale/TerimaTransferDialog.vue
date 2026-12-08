@@ -110,6 +110,9 @@
 											</template>
 											<template v-else>{{ __("sisa {0}", [formatCurrency(b.sisa)]) }}</template>
 										</span>
+										<span v-if="b.menunggu_cek > 0" class="text-xs text-amber-700" data-test="tagihan-menunggu">
+											{{ __("{0} sudah dibayar transfer yang menunggu cek treasury.", [formatCurrency(b.menunggu_cek)]) }}
+										</span>
 									</span>
 								</label>
 								<label class="flex flex-col gap-0.5 text-xs text-gray-600 w-40">
@@ -228,7 +231,9 @@ const props = defineProps({
 	currency: { type: String, default: "IDR" },
 	initialCustomer: { type: [Object, String], default: null },
 });
-const emit = defineEmits(["update:modelValue", "print-invoice"]);
+// "menunggu": paid by a mode treasury must check (nextend.cek_bayar); the payment is a
+// draft until accepted, nothing to print yet. The parent shows it like a held sale.
+const emit = defineEmits(["update:modelValue", "print-invoice", "menunggu"]);
 const show = computed({
 	get: () => props.modelValue,
 	set: (v) => emit("update:modelValue", v),
@@ -420,6 +425,12 @@ async function save() {
 			referensi: referensi.value.trim(),
 			bukti: bukti.value || null,
 		});
+		if (result?.menunggu_cek) {
+			showSuccess(__("Pembayaran tersimpan. Menunggu treasury mengecek transfernya."));
+			reset();
+			emit("menunggu", result);
+			return;
+		}
 		done.value = {
 			...result,
 			nominal: Number(nominal.value),

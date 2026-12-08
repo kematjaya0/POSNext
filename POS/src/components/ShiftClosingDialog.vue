@@ -2,6 +2,44 @@
 	<Dialog v-model="open" :options="{ title: __('Close POS Shift'), size: '4xl' }">
 		<template #body-content>
 			<div class="flex flex-col gap-3 md:gap-6">
+				<!-- nextend cek bayar: shift cannot close while a sale waits for treasury -->
+				<div
+					v-if="cekMenunggu.jumlah > 0"
+					class="rounded-lg border border-red-300 bg-red-50 p-3"
+					data-test="closing-cek-menunggu"
+				>
+					<div class="flex items-start gap-2">
+						<FeatherIcon name="lock" class="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+						<div class="min-w-0 flex-1">
+							<p class="text-sm font-bold text-red-900">
+								{{ __("Shift belum bisa ditutup: {0} transaksi masih menunggu cek treasury", [cekMenunggu.jumlah]) }}
+							</p>
+							<p class="mt-0.5 text-xs text-red-800">
+								{{
+									__(
+										"Notanya belum terbit, jadi belum masuk hitungan shift. Tunggu treasury menerima transfernya, ganti cara bayar yang ditolak, atau batalkan transaksinya dulu."
+									)
+								}}
+							</p>
+							<ul class="mt-2 space-y-1">
+								<li
+									v-for="row in cekMenunggu.rows"
+									:key="row.name"
+									class="flex justify-between gap-3 text-xs text-red-800"
+								>
+									<span class="truncate">
+										{{ row.name }} · {{ row.customer_name }} · {{ __(cekLabel(row)) }}
+									</span>
+									<span class="shrink-0 font-medium">{{ formatCurrency(row.grand_total) }}</span>
+								</li>
+							</ul>
+							<Button class="mt-2" size="sm" variant="solid" theme="red" @click="emit('open-menunggu')">
+								{{ __("Buka transaksi menunggu") }}
+							</Button>
+						</div>
+					</div>
+				</div>
+
 				<div v-if="closingDataResource.loading" class="text-center py-8 md:py-12">
 					<div
 						class="inline-block animate-spin rounded-full h-12 w-12 md:h-16 md:w-16 border-b-4 border-blue-600"
@@ -1047,7 +1085,11 @@
 						v-if="!canSubmit && closingData && !showSuccessReport"
 						class="text-xs md:text-sm text-yellow-600 font-medium text-center sm:text-end"
 					>
-						{{ __("Please enter all closing amounts") }}
+						{{
+							cekMenunggu.jumlah > 0
+								? __("Selesaikan dulu transaksi yang menunggu cek treasury")
+								: __("Please enter all closing amounts")
+						}}
 					</div>
 
 					<!-- Success message (shown in report view) -->
@@ -1104,6 +1146,8 @@ import { usePOSShiftStore } from "../stores/posShift";
 import { printEODReport } from "../utils/printEod";
 import { formatCurrencyNumber } from "../utils/currency";
 import TranslatedHTML from "./common/TranslatedHTML.vue";
+import { useCekBayar } from "../composables/useCekBayar";
+import { KEADAAN, keadaanOf } from "../utils/cekBayar";
 
 const props = defineProps({
 	modelValue: {
@@ -1117,7 +1161,7 @@ const props = defineProps({
 	},
 });
 
-const emit = defineEmits(["update:modelValue", "shift-closed"]);
+const emit = defineEmits(["update:modelValue", "shift-closed", "open-menunggu"]);
 
 const open = computed({
 	get: () => props.modelValue,
@@ -1166,6 +1210,22 @@ async function loadHeldApprovals() {
 		heldApprovals.value = { count: 0, total: 0, rows: [] };
 	}
 }
+/**
+ * Sales held for treasury's check (nextend.cek_bayar). Unlike the approval holds
+ * above, these block the closing (the server refuses it too): their notas are not
+ * issued, so the shift's totals would be wrong.
+ */
+const { daftarMenunggu } = useCekBayar();
+const cekMenunggu = ref({ jumlah: 0, rows: [] });
+
+async function loadCekMenunggu() {
+	const data = await daftarMenunggu(shiftStore.profileName, { silent: true });
+	cekMenunggu.value = data || { jumlah: 0, rows: [] };
+}
+
+function cekLabel(row) {
+	return KEADAAN[keadaanOf(row)]?.label || "";
+}
 const closingDataResource = getClosingShiftData;
 const submitResource = submitClosingShift;
 const showInvoiceDetails = ref(false);
@@ -1192,6 +1252,7 @@ watch(open, async (isOpen) => {
 		await posSettingsStore.reloadSettings();
 		loadClosingData();
 		loadHeldApprovals();
+		loadCekMenunggu();
 	} else {
 		// Resume the shift duration counter
 		shiftStore.shiftTimerPaused = false;
@@ -1281,6 +1342,7 @@ function sumPayments(company, field) {
 
 const canSubmit = computed(() => {
 	if (!allPayments.value.length) return false;
+	if (cekMenunggu.value.jumlah > 0) return false;
 
 	// Check if all closing amounts have been manually entered
 	return allPayments.value.every(

@@ -8,6 +8,63 @@
 	>
 		<template #body-content>
 			<div class="flex flex-col gap-6">
+				<!-- Mobile Number (kunci pencarian & pendaftaran) -->
+				<div>
+					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
+						{{ __("Mobile Number") }} <span class="text-red-500">*</span>
+					</label>
+					<input
+						v-model="phoneNumber"
+						type="tel"
+						inputmode="numeric"
+						placeholder="0812 3456 7890"
+						class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-start"
+						required
+					/>
+
+					<!-- Status nomor: langsung kelihatan customer mana pemiliknya -->
+					<div v-if="cekStatus === 'checking'" class="mt-2 text-xs text-gray-500">
+						{{ __("Checking number...") }}
+					</div>
+					<div
+						v-else-if="cekStatus === 'taken' && cekCustomer && !cekCustomer.disabled"
+						class="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 flex flex-col gap-2 items-start"
+					>
+						<p class="text-sm text-amber-900">
+							{{
+								__(
+									"This number is already registered to {0} ({1}).",
+									[cekCustomer.customer_name, cekCustomer.name]
+								)
+							}}
+						</p>
+						<Button variant="solid" size="sm" @click="useExistingCustomer">
+							{{ __("Use this customer") }}
+						</Button>
+					</div>
+					<div
+						v-else-if="cekStatus === 'taken' && cekCustomer"
+						class="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+					>
+						{{
+							__(
+								"This number belongs to {0} ({1}), who is inactive. Ask the Head of Store to reactivate them.",
+								[cekCustomer.customer_name, cekCustomer.name]
+							)
+						}}
+					</div>
+					<div v-else-if="cekStatus === 'free'" class="mt-2 text-xs text-green-700">
+						{{ __("Number not registered yet") }}
+					</div>
+					<div v-else-if="cekStatus === 'error'" class="mt-2 text-xs text-gray-500">
+						{{
+							__(
+								"Could not check the number now. It will be checked again when you save."
+							)
+						}}
+					</div>
+				</div>
+
 				<!-- Customer Name (Required) -->
 				<div v-if="!miraayaCustomerSync">
 					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
@@ -59,155 +116,6 @@
 					</div>
 				</template>
 
-				<!-- Mobile Number with Country Code Selector -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Mobile Number") }} <span class="text-red-500">*</span>
-					</label>
-					<div class="flex gap-2">
-						<!-- Country Code Dropdown -->
-						<div class="relative" ref="dropdownRef">
-							<button
-								type="button"
-								@click="showCountryDropdown = !showCountryDropdown"
-								class="flex items-center gap-1 w-24 ps-2 pe-1 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white hover:bg-gray-50"
-							>
-								<img
-									v-if="currentCountryCode"
-									:src="`https://flagcdn.com/h24/${currentCountryCode}.png`"
-									:alt="currentCountryCode"
-									class="w-6 h-auto rounded-sm"
-									@error="handleFlagError"
-								/>
-								<svg
-									v-else
-									class="w-4 h-4 text-gray-400"
-									fill="currentColor"
-									viewBox="0 0 20 20"
-								>
-									<path
-										fill-rule="evenodd"
-										d="M10 18a8 8 0 100-16 8 8 0 000 16zM4.332 8.027a6.012 6.012 0 011.912-2.706C6.512 5.73 6.974 6 7.5 6A1.5 1.5 0 019 7.5V8a2 2 0 004 0 2 2 0 011.523-1.943A5.977 5.977 0 0116 10c0 .34-.028.675-.083 1H15a2 2 0 00-2 2v2.197A5.973 5.973 0 0110 16v-2a2 2 0 00-2-2 2 2 0 01-2-2 2 2 0 00-1.668-1.973z"
-										clip-rule="evenodd"
-									/>
-								</svg>
-								<span class="flex-1 text-start">{{
-									selectedCountryCode || "+"
-								}}</span>
-								<svg
-									class="w-4 h-4 text-gray-400"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M19 9l-7 7-7-7"
-									/>
-								</svg>
-							</button>
-
-							<!-- Country Search Dropdown -->
-							<div
-								v-if="showCountryDropdown"
-								class="absolute start-0 z-50 mt-1 w-80 max-h-80 bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden"
-							>
-								<div class="sticky top-0 bg-white border-b border-gray-200 p-2">
-									<input
-										ref="countrySearchRef"
-										v-model="countrySearchQuery"
-										type="text"
-										:placeholder="__('Search country or code...')"
-										class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-										@keydown.escape="showCountryDropdown = false"
-									/>
-								</div>
-								<div class="overflow-y-auto max-h-64">
-									<button
-										v-for="country in filteredCountries"
-										:key="country.code"
-										type="button"
-										@click="selectCountry(country)"
-										class="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 transition-colors text-start"
-										:class="{
-											'bg-blue-50': selectedCountryCode === country.isd,
-										}"
-									>
-										<img
-											:src="`https://flagcdn.com/h24/${country.code.toLowerCase()}.png`"
-											:alt="country.name"
-											class="w-6 h-auto rounded-sm shadow-sm"
-											@error="(e) => (e.target.style.display = 'none')"
-										/>
-										<span class="flex-1 text-sm font-medium text-gray-700">{{
-											country.name
-										}}</span>
-										<span class="text-sm text-gray-500">{{
-											country.isd
-										}}</span>
-									</button>
-									<div
-										v-if="filteredCountries.length === 0"
-										class="px-4 py-8 text-center text-sm text-gray-500"
-									>
-										{{ __("No countries found") }}
-									</div>
-								</div>
-							</div>
-						</div>
-
-						<!-- Phone Number Input -->
-						<input
-							v-model="phoneNumber"
-							type="tel"
-							:placeholder="__('Enter phone number')"
-							class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-start"
-							@input="updateMobileNumber"
-							required
-						/>
-					</div>
-				</div>
-
-				<!-- Email (optional; Magento sync uses a default if blank) -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Email") }}
-					</label>
-					<Input
-						v-model="customerData.email_id"
-						type="email"
-						:placeholder="__('Enter email address (optional)')"
-					/>
-				</div>
-
-				<!-- Faktur Pajak (nextend): optional, new customers only -->
-				<div v-if="!isEditMode" class="rounded-lg border border-gray-200 bg-gray-50 p-3 flex flex-col gap-2">
-					<p class="text-start text-sm font-medium text-gray-700">
-						{{ __("Faktur Pajak (opsional)") }}
-					</p>
-					<p class="text-start text-xs text-gray-500">
-						{{ __("Isi bila customer minta faktur pajak. Bisa dilengkapi nanti saat pembayaran.") }}
-					</p>
-					<Input
-						v-model="customerData.faktur_npwp"
-						type="text"
-						inputmode="numeric"
-						:placeholder="__('NPWP / NIK (16 digit)')"
-					/>
-					<Input
-						v-model="customerData.faktur_alamat"
-						type="text"
-						:placeholder="__('Alamat di faktur')"
-					/>
-					<Input
-						v-model="customerData.faktur_email"
-						type="email"
-						:placeholder="__('Email faktur (kosong = Email di atas)')"
-					/>
-				</div>
-
 				<!-- Customer Group -->
 				<div>
 					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
@@ -224,67 +132,76 @@
 					</select>
 				</div>
 
-				<!-- Territory -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Territory") }}
-					</label>
-					<select
-						v-model="customerData.territory"
-						class="w-full px-8 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+				<!-- Data tambahan: dilipat supaya form utama tidak ramai untuk SPG -->
+				<div class="rounded-lg border border-gray-200">
+					<button
+						type="button"
+						class="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 rounded-lg"
+						@click="showExtra = !showExtra"
 					>
-						<option value="">{{ __("Select Territory") }}</option>
-						<option
-							v-for="territory in territories"
-							:key="territory"
-							:value="territory"
+						<span>{{ __("Additional data (optional)") }}</span>
+						<svg
+							class="w-4 h-4 text-gray-400 transition-transform"
+							:class="{ 'rotate-180': showExtra }"
+							fill="none"
+							stroke="currentColor"
+							viewBox="0 0 24 24"
 						>
-							{{ territory }}
-						</option>
-					</select>
-				</div>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								d="M19 9l-7 7-7-7"
+							/>
+						</svg>
+					</button>
 
-				<!-- Governorate -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Governorate") }}
-					</label>
-					<select
-						v-model="customerData.custom_governorate"
-						class="w-full px-8 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-					>
-						<option value="">{{ __("Select Governorate") }}</option>
-						<option v-for="gov in governorates" :key="gov" :value="gov">
-							{{ gov }}
-						</option>
-					</select>
-				</div>
+					<div v-if="showExtra" class="px-3 pb-3 pt-3 border-t border-gray-100 flex flex-col gap-4">
+						<!-- Email (optional; Magento sync uses a default if blank) -->
+						<div>
+							<label class="block text-start text-sm font-medium text-gray-700 mb-2">
+								{{ __("Email") }}
+							</label>
+							<Input
+								v-model="customerData.email_id"
+								type="email"
+								:placeholder="__('Enter email address (optional)')"
+							/>
+						</div>
 
-				<!-- District (filtered by selected Governorate) -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("District") }}
-					</label>
-					<select
-						v-model="customerData.custom_district"
-						:disabled="!customerData.custom_governorate"
-						class="w-full px-8 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
-					>
-						<option value="">
-							{{
-								customerData.custom_governorate
-									? __("Select District")
-									: __("Select a governorate first")
-							}}
-						</option>
-						<option
-							v-for="district in districts"
-							:key="district.name"
-							:value="district.name"
+						<!-- Faktur Pajak (nextend): optional, new customers only -->
+						<div
+							v-if="!isEditMode"
+							class="rounded-lg border border-gray-200 bg-gray-50 p-3 flex flex-col gap-2"
 						>
-							{{ district.district }}
-						</option>
-					</select>
+							<p class="text-start text-sm font-medium text-gray-700">
+								{{ __("Faktur Pajak (opsional)") }}
+							</p>
+							<p class="text-start text-xs text-gray-500">
+								{{
+									__(
+										"Isi bila customer minta faktur pajak. Bisa dilengkapi nanti saat pembayaran."
+									)
+								}}
+							</p>
+							<Input
+								v-model="customerData.faktur_npwp"
+								type="text"
+								inputmode="numeric"
+								:placeholder="__('NPWP / NIK (16 digit)')"
+							/>
+							<Input
+								v-model="customerData.faktur_alamat"
+								type="text"
+								:placeholder="__('Alamat di faktur')"
+							/>
+							<Input
+								v-model="customerData.faktur_email"
+								type="email"
+								:placeholder="__('Email faktur (kosong = Email di atas)')"
+							/>
+						</div>
+					</div>
 				</div>
 			</div>
 		</template>
@@ -349,23 +266,25 @@
 /**
  * CreateCustomerDialog - Quick customer creation from POS
  *
+ * Alur (keputusan client 2026-12-08): SPG mengetik No HP dulu. Begitu nomornya
+ * lengkap, form memeriksa lewat nextend.cicilan.cari_customer_hp - kalau sudah
+ * terdaftar langsung muncul nama pemiliknya dan tombol [Pakai customer ini].
+ * Nomor selalu disimpan bentuk baku 08xx tanpa kode negara.
+ *
  * Features:
- * - Country code selector with flag icons and search
- * - Default mobile ISD from POS Profile country (Company.country)
- * - Auto-sets territory based on selected country
+ * - Cek nomor ganda saat mengetik (debounce) + tombol pakai customer lama
+ * - Default customer group / territory dari Selling Settings
  * - Permission checking before allowing creation
- * - Lazy loads countries data when dialog opens (not on app startup)
  */
 
 import { usePOSPermissions } from "@/composables/usePermissions";
 import { useToast } from "@/composables/useToast";
-import { useBootstrapStore } from "@/stores/bootstrap";
-import { useCountriesStore } from "@/stores/countries";
 import { usePOSSettingsStore } from "@/stores/posSettings";
-import { usePOSShiftStore } from "@/stores/posShift";
+import { parseError } from "@/utils/errorHandler";
 import { logger } from "@/utils/logger";
+import { normalizeMobile } from "@/utils/mobileNo";
 import { Button, Dialog, Input, call, createResource } from "frappe-ui";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 
 const log = logger.create("CreateCustomerDialog");
 
@@ -373,10 +292,7 @@ const log = logger.create("CreateCustomerDialog");
 // Composables & Stores
 // =============================================================================
 
-const countriesStore = useCountriesStore();
 const posSettingsStore = usePOSSettingsStore();
-const shiftStore = usePOSShiftStore();
-const bootstrapStore = useBootstrapStore();
 const { canCreateCustomer } = usePOSPermissions();
 const { showSuccess, showError } = useToast();
 
@@ -399,19 +315,19 @@ const emit = defineEmits(["update:modelValue", "customer-created", "customer-upd
 
 const hasPermission = ref(true);
 const checkingPermission = ref(false);
-const selectedCountryCode = ref("");
+/** Nomor apa adanya yang diketik pengguna; bentuk bakunya ada di mobileBaku */
 const phoneNumber = ref("");
-const showCountryDropdown = ref(false);
-const countrySearchQuery = ref("");
-const dropdownRef = ref(null);
-const countrySearchRef = ref(null);
-/** Ensures POS Profile default ISD is applied only once per dialog open */
-const defaultCountryApplied = ref(false);
+const showExtra = ref(false);
+
+/** "", "checking", "free", "taken", "error" */
+const cekStatus = ref("");
+const cekCustomer = ref(null);
+let cekTimer = null;
+/** Nomor urut permintaan cek; jawaban dari nomor yang sudah berubah dibuang */
+let cekToken = 0;
 
 const customerGroups = ref([]);
 const territories = ref([]);
-const governorates = ref([]);
-const districts = ref([]);
 
 const customerData = ref({
 	customer_name: "",
@@ -419,8 +335,6 @@ const customerData = ref({
 	email_id: "",
 	customer_group: "",
 	territory: "",
-	custom_governorate: "",
-	custom_district: "",
 	custom_first_name: "",
 	custom_last_name: "",
 	// nextend Faktur Pajak (optional): saved through nextend.tax_portal.lengkapi_data_faktur
@@ -455,160 +369,56 @@ const hasValidCustomerName = computed(() => {
 	return Boolean((customerData.value.customer_name || "").trim());
 });
 
+/** Nomor bentuk baku (08xx) dari apa yang diketik - dipakai untuk cek & kirim */
+const mobileBaku = computed(() => normalizeMobile(phoneNumber.value));
+
+/** Nomor lama milik customer yang sedang diedit; tidak perlu dicek ulang */
+const mobileAwal = computed(() => normalizeMobile(props.customer?.mobile_no || ""));
+
+/** Nomor yang boleh disimpan: terisi, dan minimal 10 angka kecuali tidak diubah */
+const nomorSah = computed(() => {
+	const nomor = mobileBaku.value;
+	if (!nomor) return false;
+	if (isEditMode.value && nomor === mobileAwal.value) return true;
+	return nomor.length >= 10;
+});
+
 const canSubmitCustomer = computed(
-	() => hasValidCustomerName.value && Boolean(phoneNumber.value) && hasPermission.value
+	() =>
+		hasValidCustomerName.value &&
+		nomorSah.value &&
+		hasPermission.value &&
+		cekStatus.value !== "taken"
 );
 
-const currentCountryCode = computed(() => {
-	const country = countriesStore.countries.find((c) => c.isd === selectedCountryCode.value);
-	return country?.code.toLowerCase() || "";
-});
-
-const filteredCountries = computed(() => {
-	if (!countrySearchQuery.value) return countriesStore.countries;
-
-	const query = countrySearchQuery.value.toLowerCase();
-	return countriesStore.countries.filter(
-		(c) =>
-			c.name.toLowerCase().includes(query) ||
-			c.isd.includes(query) ||
-			c.code.toLowerCase().includes(query)
-	);
-});
-
 // =============================================================================
-// Country & Territory Methods
+// Cek nomor HP
 // =============================================================================
 
-const handleFlagError = (e) => (e.target.style.display = "none");
-
-const selectCountry = (country) => {
-	selectedCountryCode.value = country.isd;
-	showCountryDropdown.value = false;
-	countrySearchQuery.value = "";
-	updateMobileNumber();
-	// Manual pick only — do not auto-change territory on open/default
-	updateTerritoryFromCountry();
-};
-
-const updateMobileNumber = () => {
-	customerData.value.mobile_no = phoneNumber.value
-		? `${selectedCountryCode.value}-${phoneNumber.value}`
-		: "";
-};
-
-const handleClickOutside = (event) => {
-	if (dropdownRef.value && !dropdownRef.value.contains(event.target)) {
-		showCountryDropdown.value = false;
-		countrySearchQuery.value = "";
-	}
-};
-
-/** Resolve ISD from country name, ISO code, or ISD itself. */
-const resolveCountryIsd = (value) => {
-	if (!value) return null;
-
-	const byName = countriesStore.countryNameToISDMap[value];
-	if (byName) return byName;
-
-	const byCode = countriesStore.findCountryByCode(value);
-	if (byCode?.isd) return byCode.isd;
-
-	const byIsd = countriesStore.findCountryByISD(value);
-	if (byIsd?.isd) return byIsd.isd;
-
-	// Value may already be an ISD like "+20"
-	if (String(value).startsWith("+")) return value;
-
-	return null;
-};
-
-/** Set selectedCountryCode from POS Profile country / country code (once). */
-const setCountryFromProfileValue = (profileCountry) => {
-	const isd = resolveCountryIsd(profileCountry);
-	if (!isd) {
-		log.warn(`Country "${profileCountry}" not found in countries list`);
-		return false;
-	}
-	selectedCountryCode.value = isd;
-	log.info(`Set country code to ${isd} for ${profileCountry}`);
-	return true;
-};
-
-/** POS Profile country (Company → country), from shift/bootstrap or API. */
-const resolvePosProfileCountry = async () => {
-	const fromShift = shiftStore.currentProfile?.country;
-	if (fromShift) return fromShift;
-
-	const fromBootstrap = bootstrapStore.getPreloadedPOSProfile()?.country;
-	if (fromBootstrap) return fromBootstrap;
-
-	if (!props.posProfile) return null;
-
+async function periksaNomor(nomor) {
+	const token = ++cekToken;
 	try {
-		const data = await posProfileResource.reload();
-		return data?.country || null;
-	} catch (err) {
-		log.error("Error loading POS Profile country", err);
-		return null;
+		const hasil = await call("nextend.cicilan.cari_customer_hp", {
+			mobile_no: nomor,
+			kecuali: isEditMode.value ? props.customer.name : "",
+		});
+		if (token !== cekToken) return; // nomornya sudah berubah saat jawaban datang
+		cekCustomer.value = hasil?.customer || null;
+		cekStatus.value = hasil?.customer ? "taken" : "free";
+	} catch (error) {
+		if (token !== cekToken) return;
+		log.error("Gagal memeriksa nomor HP", error);
+		cekCustomer.value = null;
+		// Tidak memblok: server (validate_customer) tetap jadi penjaga terakhir.
+		cekStatus.value = "error";
 	}
-};
+}
 
-/**
- * Apply default mobile ISD once when opening Create Customer.
- * Does nothing in edit mode, and never re-applies after open / user pick.
- */
-const applyDefaultCountryCode = async () => {
-	if (isEditMode.value || defaultCountryApplied.value || selectedCountryCode.value) {
-		defaultCountryApplied.value = true;
-		return;
-	}
-
-	await countriesStore.loadCountries();
-
-	// Bail if cashier already picked a code while countries were loading
-	if (selectedCountryCode.value) {
-		defaultCountryApplied.value = true;
-		return;
-	}
-
-	const profileCountry = await resolvePosProfileCountry();
-
-	if (selectedCountryCode.value) {
-		defaultCountryApplied.value = true;
-		return;
-	}
-
-	setCountryFromProfileValue(profileCountry);
-	defaultCountryApplied.value = true;
-};
-
-/** Auto-set territory based on selected country (exact or fuzzy match) */
-const updateTerritoryFromCountry = () => {
-	if (!territories.value.length) return;
-
-	const country = countriesStore.countries.find((c) => c.isd === selectedCountryCode.value);
-	if (!country) return;
-
-	// Try exact match first
-	if (territories.value.includes(country.name)) {
-		customerData.value.territory = country.name;
-		log.info(`Territory set to: ${country.name}`);
-		return;
-	}
-
-	// Try fuzzy match
-	const fuzzyMatch = territories.value.find(
-		(t) =>
-			t.toLowerCase().includes(country.name.toLowerCase()) ||
-			country.name.toLowerCase().includes(t.toLowerCase())
-	);
-
-	if (fuzzyMatch) {
-		customerData.value.territory = fuzzyMatch;
-		log.info(`Territory set to fuzzy match: ${fuzzyMatch}`);
-	}
-};
+function useExistingCustomer() {
+	if (!cekCustomer.value) return;
+	emit("customer-created", { ...cekCustomer.value, _existing: true });
+	show.value = false;
+}
 
 // =============================================================================
 // API Resources
@@ -634,7 +444,9 @@ const saveFakturData = async (customer) => {
 	} catch (error) {
 		log.error("Error saving faktur data", error);
 		showError(
-			__("Customer dibuat, tetapi data faktur pajak belum tersimpan: {0}", [error.message || ""])
+			__("Customer dibuat, tetapi data faktur pajak belum tersimpan: {0}", [
+				parseError(error).message,
+			])
 		);
 	}
 };
@@ -645,12 +457,10 @@ const createCustomerResource = createResource({
 		customer_name: miraayaCustomerSync.value
 			? computedCustomerName.value
 			: customerData.value.customer_name,
-		mobile_no: customerData.value.mobile_no || "",
+		mobile_no: mobileBaku.value,
 		email_id: customerData.value.email_id || "",
 		customer_group: customerData.value.customer_group || "",
 		territory: customerData.value.territory || "",
-		custom_governorate: customerData.value.custom_governorate || "",
-		custom_district: customerData.value.custom_district || "",
 		custom_first_name: customerData.value.custom_first_name || "",
 		custom_last_name: customerData.value.custom_last_name || "",
 		custom_is_publish: 1,
@@ -664,7 +474,7 @@ const createCustomerResource = createResource({
 	},
 	onError: (error) => {
 		log.error("Error creating customer", error);
-		showError(error.message || __("Failed to create customer"));
+		showError(parseError(error).message);
 	},
 });
 
@@ -677,10 +487,8 @@ const updateCustomerResource = createResource({
 			customer_name: customerData.value.customer_name,
 			customer_group: customerData.value.customer_group || "",
 			territory: customerData.value.territory || "",
-			mobile_no: customerData.value.mobile_no || "",
+			mobile_no: mobileBaku.value,
 			email_id: customerData.value.email_id || "",
-			custom_governorate: customerData.value.custom_governorate || "",
-			custom_district: customerData.value.custom_district || "",
 		},
 	}),
 	onSuccess: (data) => {
@@ -690,7 +498,7 @@ const updateCustomerResource = createResource({
 	},
 	onError: (error) => {
 		log.error("Error updating customer", error);
-		showError(error.message || __("Failed to update customer"));
+		showError(parseError(error).message);
 	},
 });
 
@@ -733,6 +541,7 @@ const customerGroupsResource = createListResource("Customer Group", (names) => {
 	}
 });
 
+// Wilayah tidak ditampilkan, tapi tetap diisi otomatis dari Selling Settings.
 const territoriesResource = createListResource("Territory", (names) => {
 	territories.value = names;
 	if (!customerData.value.territory && names.length > 0) {
@@ -743,62 +552,23 @@ const territoriesResource = createListResource("Territory", (names) => {
 	}
 });
 
-const governoratesResource = createListResource("Governorate", (names) => {
-	governorates.value = names;
-});
-
-const customerLocationResource = createResource({
-	url: "frappe.client.get_value",
-	makeParams: () => ({
-		doctype: "Customer",
-		filters: { name: props.customer?.name },
-		fieldname: ["custom_governorate", "custom_district"],
-	}),
-	auto: false,
-	onSuccess: (data) => {
-		customerData.value.custom_governorate = data?.custom_governorate || "";
-		customerData.value.custom_district = data?.custom_district || "";
-	},
-	onError: (err) => log.error("Error loading customer location", err),
-});
-
-const districtsResource = createResource({
-	url: "frappe.client.get_list",
-	makeParams: () => ({
-		doctype: "District",
-		fields: ["name", "district"],
-		filters: { governorate: customerData.value.custom_governorate },
-		limit_page_length: 0,
-		order_by: "district asc",
-	}),
-	auto: false,
-	onSuccess: (data) => {
-		districts.value = data || [];
-		// Drop the selected district if it no longer belongs to the governorate
-		if (
-			customerData.value.custom_district &&
-			!districts.value.some((d) => d.name === customerData.value.custom_district)
-		) {
-			customerData.value.custom_district = "";
-		}
-	},
-	onError: (err) => log.error("Error loading Districts", err),
-});
-
-const posProfileResource = createResource({
-	url: "frappe.client.get_value",
-	makeParams: () => ({
-		doctype: "POS Profile",
-		filters: { name: props.posProfile },
-		fieldname: ["country"],
-	}),
-	auto: false,
-	onError: (err) => log.error("Error loading POS Profile", err),
-});
-
 // =============================================================================
 // Dialog Lifecycle
 // =============================================================================
+
+/**
+ * Isian awal dari kotak pencarian: teks berupa nomor masuk ke kolom No HP
+ * (langsung dicek), selain itu ke Nama.
+ */
+function applyInitialName() {
+	const teks = (props.initialName || "").trim();
+	if (!teks) return;
+	if (/^[\d\s+-]+$/.test(teks) && (teks.match(/\d/g) || []).length >= 4) {
+		phoneNumber.value = teks;
+	} else {
+		customerData.value.customer_name = teks;
+	}
+}
 
 const loadDialogData = async () => {
 	await sellingSettingsResource.reload();
@@ -808,23 +578,9 @@ const loadDialogData = async () => {
 		customerData.value.territory = "";
 	}
 
-	// Load form options + countries (awaited so ISD map is ready before default)
-	await Promise.all([
-		countriesStore.loadCountries(),
-		territoriesResource.reload(),
-		customerGroupsResource.reload(),
-		governoratesResource.reload(),
-	]);
-	if (isEditMode.value && props.customer?.name) {
-		await customerLocationResource.reload();
-	}
-	if (customerData.value.custom_governorate) {
-		await districtsResource.reload();
-	}
+	await Promise.all([territoriesResource.reload(), customerGroupsResource.reload()]);
 	checkPermissions();
-
-	// Default mobile country code from POS Profile → Company country
-	await applyDefaultCountryCode();
+	applyInitialName();
 };
 
 const checkPermissions = async () => {
@@ -847,11 +603,22 @@ const handleCreate = async () => {
 		if (!customerData.value.custom_last_name?.trim()) {
 			return showError(__("Last Name is required"));
 		}
-	} else if (!customerData.value.customer_name) {
+	} else if (!hasValidCustomerName.value) {
 		return showError(__("Customer Name is required"));
 	}
-	if (!phoneNumber.value) {
-		return showError(__("Mobile Number is required"));
+	if (!mobileBaku.value) {
+		return showError(__("Mobile number is required"));
+	}
+	if (!nomorSah.value) {
+		return showError(__("Mobile number must be at least 10 digits"));
+	}
+	if (cekStatus.value === "taken") {
+		return showError(
+			__(
+				"This number is already registered to {0} ({1}).",
+				[cekCustomer.value?.customer_name, cekCustomer.value?.name]
+			)
+		);
 	}
 	if (!isEditMode.value && hasFakturData()) {
 		if (String(customerData.value.faktur_npwp || "").replace(/\D/g, "").length !== 16) {
@@ -881,28 +648,23 @@ const resetForm = () => {
 		territory: pickDefault(settings.territory, territories.value, (list) =>
 			list.find((n) => n === "All Territories")
 		),
-		custom_governorate: "",
-		custom_district: "",
 		custom_first_name: "",
 		custom_last_name: "",
 		faktur_npwp: "",
 		faktur_alamat: "",
 		faktur_email: "",
 	});
-	districts.value = [];
-	selectedCountryCode.value = "";
 	phoneNumber.value = "";
-	defaultCountryApplied.value = false;
+	showExtra.value = false;
+	cekStatus.value = "";
+	cekCustomer.value = null;
+	cekToken++; // buang jawaban cek yang masih di jalan
+	if (cekTimer) clearTimeout(cekTimer);
 };
 
 // =============================================================================
 // Watchers
 // =============================================================================
-
-watch(
-	() => props.initialName,
-	(name) => name && (customerData.value.customer_name = name)
-);
 
 // Pre-fill form when customer prop changes (edit mode)
 watch(
@@ -918,54 +680,35 @@ watch(
 				territories.value.find((n) => n === "All Territories") ||
 				territories.value[0] ||
 				"";
-
-			customerData.value.custom_governorate = customer.custom_governorate || "";
-			customerData.value.custom_district = customer.custom_district || "";
-			// Handle mobile_no with country code
-			if (customer.mobile_no) {
-				customerData.value.mobile_no = customer.mobile_no;
-				if (customer.mobile_no.includes("-")) {
-					const [code, ...rest] = customer.mobile_no.split("-");
-					selectedCountryCode.value = code;
-					phoneNumber.value = rest.join("-");
-				} else {
-					phoneNumber.value = customer.mobile_no;
-				}
-			}
+			phoneNumber.value = customer.mobile_no || "";
 		}
 	},
 	{ immediate: true }
 );
 
+// Cek nomor ganda begitu nomor baku berubah (debounce supaya tidak memanggil
+// server tiap ketikan).
 watch(
-	() => customerData.value.mobile_no,
-	(value) => {
-		// Only sync from stored mobile when editing; never overwrite create-mode default
-		if (!isEditMode.value || !value?.includes("-")) return;
-		const [code, ...rest] = value.split("-");
-		selectedCountryCode.value = code;
-		phoneNumber.value = rest.join("-");
-	}
-);
+	mobileBaku,
+	(nomor) => {
+		if (cekTimer) clearTimeout(cekTimer);
+		cekCustomer.value = null;
 
-watch(
-	() => customerData.value.custom_governorate,
-	(governorate) => {
-		if (governorate) {
-			districtsResource.reload();
-		} else {
-			districts.value = [];
-			customerData.value.custom_district = "";
+		if (isEditMode.value && nomor && nomor === mobileAwal.value) {
+			cekToken++; // nomor customer ini sendiri: bukan ganda
+			cekStatus.value = "";
+			return;
 		}
-	}
+		if (nomor.length < 10) {
+			cekToken++;
+			cekStatus.value = "";
+			return;
+		}
+		cekStatus.value = "checking";
+		cekTimer = setTimeout(() => periksaNomor(nomor), 400);
+	},
+	{ immediate: true }
 );
-
-watch(showCountryDropdown, async (isOpen) => {
-	if (isOpen) {
-		await nextTick();
-		countrySearchRef.value?.focus();
-	}
-});
 
 watch(
 	() => props.modelValue,
@@ -973,30 +716,4 @@ watch(
 		isOpen ? await loadDialogData() : resetForm();
 	}
 );
-
-// =============================================================================
-// Lifecycle Hooks
-// =============================================================================
-
-onMounted(() => {
-	document.addEventListener("click", handleClickOutside);
-});
-
-onBeforeUnmount(() => {
-	document.removeEventListener("click", handleClickOutside);
-});
 </script>
-
-<style scoped>
-.sr-only {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	margin: -1px;
-	overflow: hidden;
-	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-	border-width: 0;
-}
-</style>

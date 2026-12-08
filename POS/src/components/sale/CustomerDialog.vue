@@ -216,6 +216,7 @@
 	<CreateCustomerDialog
 		v-model="showCreateDialog"
 		:pos-profile="posProfile"
+		:initial-name="searchTerm"
 		@customer-created="handleCustomerCreated"
 	/>
 </template>

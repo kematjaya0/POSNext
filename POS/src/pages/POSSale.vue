@@ -3637,10 +3637,18 @@ async function handleCustomerCreated(newCustomer) {
 	uiStore.showCreateCustomerDialog = false;
 	editCustomer.value = null; // Clear edit mode
 
-	// Add new customer to IndexedDB cache for instant search availability
-	await customerSearchStore.addCustomerToCache(newCustomer);
+	// Customer lama yang dipakai dari form tidak boleh menimpa cache yang sudah
+	// punya data lebih lengkap (email, dsb.) dengan salinan yang lebih tipis.
+	const sudahAda = customerSearchStore.allCustomers.some((c) => c.name === newCustomer.name);
+	if (!newCustomer._existing || !sudahAda) {
+		await customerSearchStore.addCustomerToCache(newCustomer);
+	}
 
-	showSuccess(__("{0} created and selected", [newCustomer.customer_name]));
+	if (newCustomer._existing) {
+		showSuccess(__("{0} selected", [newCustomer.customer_name]));
+	} else {
+		showSuccess(__("{0} created and selected", [newCustomer.customer_name]));
+	}
 }
 
 async function handleCustomerUpdated(updatedCustomer) {

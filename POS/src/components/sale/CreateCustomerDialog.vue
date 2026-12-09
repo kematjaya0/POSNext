@@ -535,9 +535,13 @@ const createListResource = (doctype, onSuccess) =>
 
 const customerGroupsResource = createListResource("Customer Group", (names) => {
 	customerGroups.value = names;
+	// Default hanya diambil dari Pengaturan Penjualan; bila tidak terbaca
+	// (izin SPG), biarkan kosong supaya server yang menentukan defaultnya.
 	if (!customerData.value.customer_group && names.length > 0) {
 		const settingsDefault = sellingSettingsResource.data?.customer_group;
-		customerData.value.customer_group = pickDefault(settingsDefault, names);
+		if (settingsDefault) {
+			customerData.value.customer_group = pickDefault(settingsDefault, names);
+		}
 	}
 });
 
@@ -546,9 +550,11 @@ const territoriesResource = createListResource("Territory", (names) => {
 	territories.value = names;
 	if (!customerData.value.territory && names.length > 0) {
 		const settingsDefault = sellingSettingsResource.data?.territory;
-		customerData.value.territory = pickDefault(settingsDefault, names, (list) =>
-			list.find((n) => n === "All Territories")
-		);
+		if (settingsDefault) {
+			customerData.value.territory = pickDefault(settingsDefault, names, (list) =>
+				list.find((n) => n === "All Territories")
+			);
+		}
 	}
 });
 
@@ -571,16 +577,29 @@ function applyInitialName() {
 }
 
 const loadDialogData = async () => {
-	await sellingSettingsResource.reload();
+	// Nomor dari kotak pencarian dipasang lebih dulu: pemuatan resource di
+	// bawah bersifat pelengkap (default grup/wilayah) dan bisa gagal — SPG
+	// tidak punya izin baca Selling Settings, dan dulu kegagalan itu memutus
+	// fungsi ini sehingga No HP tidak pernah terisi.
+	applyInitialName();
+
+	try {
+		await sellingSettingsResource.reload();
+	} catch (error) {
+		log.error("Gagal memuat Pengaturan Penjualan", error);
+	}
 
 	if (!isEditMode.value) {
 		customerData.value.customer_group = "";
 		customerData.value.territory = "";
 	}
 
-	await Promise.all([territoriesResource.reload(), customerGroupsResource.reload()]);
+	try {
+		await Promise.all([territoriesResource.reload(), customerGroupsResource.reload()]);
+	} catch (error) {
+		log.error("Gagal memuat wilayah/grup pelanggan", error);
+	}
 	checkPermissions();
-	applyInitialName();
 };
 
 const checkPermissions = async () => {

@@ -170,4 +170,56 @@ describe("TerimaTransferDialog", () => {
 		const wrapper = await open();
 		expect(wrapper.find("[data-test=tagihan-menunggu]").text()).toContain("3,000,000");
 	});
+
+	it("warns about a reference number used before and only saves after confirmation", async () => {
+		const pesan = "No. referensi 123456 sudah dipakai untuk pembayaran SINV-OLD tanggal 05-12-2026 (status: batal, uangnya sudah dikembalikan).";
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("cek_referensi")) return { dobel: true, pesan, transfer: "TRF-OLD" };
+			return base(method, args);
+		});
+		const wrapper = await open();
+		await pickBoth(wrapper);
+		const nominal = wrapper.findAll("input[type=number]").find((i) => !i.attributes("max"));
+		await nominal.setValue(9600000);
+		await nominal.trigger("input");
+		await wrapper.findAll("input[type=text]").find((i) => i.element.value === "").setValue("12 34-56");
+
+		await save(wrapper).trigger("click");
+		await flushPromises();
+		expect(call.mock.calls.some(([m]) => m.endsWith("receive_transfer"))).toBe(false);
+		expect(wrapper.find('[data-test="referensi-dobel-pesan"]').text()).toContain("SINV-OLD");
+
+		await wrapper.find('[data-test="referensi-dobel-catatan"]').setValue("customer transfer lagi");
+		await wrapper.find('[data-test="referensi-dobel-lanjut"]').trigger("click");
+		await flushPromises();
+		const [, args] = call.mock.calls.find(([m]) => m.endsWith("receive_transfer"));
+		expect(args.konfirmasi_dobel).toBe(1);
+		expect(args.catatan_dobel).toBe("customer transfer lagi");
+	});
+
+	it("lets the cashier change the reference instead of continuing", async () => {
+		const base = call.getMockImplementation();
+		call.mockImplementation(async (method, args) =>
+			method.endsWith("cek_referensi") ? { dobel: true, pesan: "dobel" } : base(method, args)
+		);
+		const wrapper = await open();
+		await pickBoth(wrapper);
+		await wrapper.findAll("input[type=text]").find((i) => i.element.value === "").setValue("ABC1");
+		await save(wrapper).trigger("click");
+		await flushPromises();
+		await wrapper.find('[data-test="referensi-dobel-ganti"]').trigger("click");
+		expect(wrapper.find('[data-test="referensi-dobel"]').exists()).toBe(false);
+		expect(call.mock.calls.some(([m]) => m.endsWith("receive_transfer"))).toBe(false);
+	});
+
+	it("does not check an empty reference", async () => {
+		const wrapper = await open();
+		await pickBoth(wrapper);
+		await save(wrapper).trigger("click");
+		await flushPromises();
+		expect(call.mock.calls.some(([m]) => m.endsWith("cek_referensi"))).toBe(false);
+		const [, args] = call.mock.calls.find(([m]) => m.endsWith("receive_transfer"));
+		expect(args.konfirmasi_dobel).toBe(0);
+	});
 });

@@ -561,6 +561,23 @@ export const cacheInvoiceHistory = async (invoices, posProfile) => {
 };
 
 /**
+ * Buang nota dari cache riwayat offline (mis. sudah dibatalkan Kepala Toko): nota yang
+ * batal tidak boleh tampil "Terbayar" sebelum dimuat ulang.
+ * @param {Array<string>} names - Nama Sales Invoice
+ * @returns {Promise<boolean>}
+ */
+export const removeCachedInvoices = async (names) => {
+	if (!names || names.length === 0) return false;
+	try {
+		await db.invoice_history.bulkDelete(names);
+		return true;
+	} catch (error) {
+		log.error("Failed to remove cached invoices", error);
+		return false;
+	}
+};
+
+/**
  * Get cached invoice history for offline viewing
  * @param {string} posProfile - POS Profile name (optional filter)
  * @param {Object} options - Query options

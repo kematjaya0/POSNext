@@ -61,6 +61,9 @@
 							· {{ __("menunggu {0}", [lamaMenunggu(sejakPaling(r), now)]) }}
 						</template>
 					</div>
+					<p v-if="menungguKepala(r)" class="text-xs font-medium text-amber-700" data-test="menunggu-kepala">
+						{{ __("Menunggu persetujuan Kepala Toko: no. referensi transfer ini sudah pernah dipakai.") }}
+					</p>
 					<p v-if="alasan(r)" class="text-xs font-medium text-red-700">
 						{{ __("Alasan") }}: {{ alasan(r) }}
 					</p>
@@ -179,6 +182,7 @@ const now = ref(Date.now());
 const formatCurrency = formatRupiah;
 const label = (k) => KEADAAN[k]?.label || k;
 const badge = (k) => KEADAAN[k]?.badge || "bg-gray-100 text-gray-700";
+const menungguKepala = (r) => (r.cek || []).some((c) => c.menunggu_kepala);
 const alasan = (r) =>
 	r.gagal_terbit || (r.cek || []).find((c) => c.keadaan === keadaanOf(r) && c.alasan)?.alasan || "";
 

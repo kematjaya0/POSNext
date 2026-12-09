@@ -53,14 +53,13 @@ describe("BatalNotaDaftar", () => {
 		expect(t(wrapper, "keterangan").text()).toBe("rak kosong");
 	});
 
-	it("menyetujui dengan Perlu audit tercentang dari awal, bisa dimatikan", async () => {
+	it("tidak ada kotak Perlu audit, dan setujui tidak mengirim perlu_audit", async () => {
 		call.mockResolvedValue(null);
 		const wrapper = await mountDaftar();
-		expect(t(wrapper, "perlu-audit").element.checked).toBe(true);
-		await t(wrapper, "perlu-audit").setValue(false);
+		expect(wrapper.find('[data-test="perlu-audit"]').exists()).toBe(false);
 		await t(wrapper, "setujui").trigger("click");
 		await flushPromises();
-		expect(call).toHaveBeenCalledWith("nextend.batal_nota.setujui", { name: "BN-0001", perlu_audit: 0, perlakuan: null });
+		expect(call).toHaveBeenCalledWith("nextend.batal_nota.setujui", { name: "BN-0001", perlakuan: null });
 		expect(wrapper.emitted("done")[0][0].message).toContain("TXPOS-1 dibatalkan");
 	});
 
@@ -99,7 +98,7 @@ describe("BatalNotaDaftar", () => {
 		expect(t(wrapper, "setujui").attributes("disabled")).toBeUndefined();
 		await t(wrapper, "setujui").trigger("click");
 		await flushPromises();
-		expect(call).toHaveBeenCalledWith("nextend.batal_nota.setujui", { name: "BN-0001", perlu_audit: 1, perlakuan: "Dititip" });
+		expect(call).toHaveBeenCalledWith("nextend.batal_nota.setujui", { name: "BN-0001", perlakuan: "Dititip" });
 	});
 
 	it("tanpa uang transfer tidak ada pilihan", async () => {

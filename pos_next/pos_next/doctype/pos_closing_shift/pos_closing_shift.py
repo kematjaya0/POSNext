@@ -578,6 +578,10 @@ def _process_invoice(invoice, invoice_field, company_currency, cash_mode, paymen
 	base_change = get_base_value(invoice, "change_amount", "base_change_amount", conversion_rate)
 	if base_change:
 		_aggregate_payment(payments, cash_mode, -base_change)
+		# nextend: kembalian ke customer ditampilkan di popup tutup shift (nota non-retur).
+		if not is_return and base_change > 0:
+			summary["change_total"] = summary.get("change_total", 0) + base_change
+			summary["change_count"] = summary.get("change_count", 0) + 1
 
 	return transaction
 
@@ -632,6 +636,8 @@ def make_closing_shift_from_opening(opening_shift):
 		"returns_count",
 		"sales_total",
 		"sales_count",
+		"change_total",
+		"change_count",
 	):
 		result[field] = sum(flt(c.get(field)) for c in closings)
 
@@ -670,6 +676,8 @@ def _build_company_closing(opening_shift, company, invoices, payment_entries, wi
 		"returns_count": 0,
 		"sales_total": 0,
 		"sales_count": 0,
+		"change_total": 0,
+		"change_count": 0,
 	}
 
 	# Seed the shift's payment modes; only the opening company holds the
@@ -739,6 +747,8 @@ def _build_company_closing(opening_shift, company, invoices, payment_entries, wi
 			"returns_count": summary["returns_count"],
 			"sales_total": summary["sales_total"],
 			"sales_count": summary["sales_count"],
+			"change_total": summary["change_total"],
+			"change_count": summary["change_count"],
 			"pos_transactions": pos_transactions,  # Include return info for display
 			"expenses": expenses["rows"],
 			"expenses_total": expenses["total"],

@@ -195,6 +195,7 @@
 									<span class="text-xs">{{ diffNote }}</span>
 								</div>
 							</div>
+							<ReferensiDobelPeringatan v-if="dobel" :peringatan="dobel" @lanjut="lanjutDobel" @ganti="dobel = null" />
 							<Button
 								variant="solid"
 								size="lg"
@@ -218,6 +219,8 @@ import { formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
+import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
+import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
 
 // nextend Treasury: one transfer for several COD notes and Sales Orders.
 // nextend.treasury.transfer makes one Payment Entry per document (down
@@ -252,6 +255,9 @@ const mode = ref("");
 const pengirim = ref("");
 const tanggal = ref("");
 const referensi = ref("");
+const dobel = ref(null);
+const dobelOk = ref(null);
+watch(referensi, () => (dobel.value = null));
 const bukti = ref("");
 const uploading = ref(false);
 const saving = ref(false);
@@ -333,6 +339,8 @@ function reset() {
 	tanggal.value = setup.value.today || new Date().toISOString().slice(0, 10);
 	referensi.value = "";
 	bukti.value = "";
+	dobel.value = null;
+	dobelOk.value = null;
 }
 
 let searchTimer;
@@ -410,9 +418,22 @@ async function uploadBukti(event) {
 	}
 }
 
+
+function lanjutDobel(catatan) {
+	dobelOk.value = { ref: normalisasiReferensi(referensi.value), catatan };
+	dobel.value = null;
+	save();
+}
+
 async function save() {
 	saving.value = true;
 	try {
+		dobel.value = await periksaReferensi(call, {
+			mode: mode.value,
+			referensi: referensi.value,
+			terkonfirmasi: dobelOk.value,
+		});
+		if (dobel.value) return;
 		const chosen = bills.value.filter((b) => b.checked && Number(b.amount) > 0);
 		const result = await call(`${METHOD}.receive_transfer`, {
 			customer: customer.value.name,
@@ -424,6 +445,8 @@ async function save() {
 			tanggal: tanggal.value,
 			referensi: referensi.value.trim(),
 			bukti: bukti.value || null,
+			konfirmasi_dobel: dobelOk.value?.ref === normalisasiReferensi(referensi.value) ? 1 : 0,
+			catatan_dobel: dobelOk.value?.catatan || null,
 		});
 		if (result?.menunggu_cek) {
 			showSuccess(__("Pembayaran tersimpan. Menunggu treasury mengecek transfernya."));

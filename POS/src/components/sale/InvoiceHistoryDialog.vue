@@ -65,6 +65,14 @@
 									>
 										{{ __("Return") }}
 									</span>
+									<!-- Nota yang sudah dibatalkan: bukan "Terbayar" -->
+									<span
+										v-else-if="invoice.docstatus === 2"
+										class="text-xs px-2 py-0.5 rounded-full font-medium bg-red-100 text-red-800"
+										data-test="badge-dibatalkan"
+									>
+										{{ __("Dibatalkan") }}
+									</span>
 									<!-- Status badge -->
 									<span
 										v-else
@@ -90,6 +98,18 @@
 								<p v-if="statusBatal(invoice)" class="text-xs text-amber-700 text-start" data-test="status-batal">
 									{{ statusBatal(invoice) }}
 								</p>
+								<div
+									v-if="invoice.docstatus === 2"
+									class="mt-1 text-xs text-red-800 text-start flex flex-col gap-0.5"
+									data-test="keterangan-batal"
+								>
+									<template v-if="ketBatal[invoice.name]">
+										<span>{{ teksAlasanBatal(ketBatal[invoice.name]) }}</span>
+										<span>{{ teksPenyetujuBatal(ketBatal[invoice.name]) }}</span>
+										<span v-if="ketBatal[invoice.name].uang">{{ ketBatal[invoice.name].uang }}</span>
+									</template>
+									<span v-else>{{ __("Nota ini sudah dibatalkan.") }}</span>
+								</div>
 							</div>
 
 							<!-- Amount & Actions (End Side) -->
@@ -97,7 +117,7 @@
 								<p class="text-sm font-bold text-gray-900 text-end">
 									{{ formatCurrency(invoice.grand_total) }}
 								</p>
-								<div class="flex items-center gap-1 mt-2">
+								<div v-if="invoice.docstatus !== 2" class="flex items-center gap-1 mt-2">
 									<Button
 										variant="ghost"
 										theme="blue"
@@ -195,6 +215,8 @@ import { useFormatters } from "@/composables/useFormatters"
 import { useToast } from "@/composables/useToast"
 import { DEFAULT_CURRENCY, DEFAULT_LOCALE, formatCurrency as formatCurrencyUtil } from "@/utils/currency"
 import { getInvoiceStatusColor } from "@/utils/invoice"
+import { removeCachedInvoices } from "@/utils/offline/sync"
+import { teksAlasanBatal, teksPenyetujuBatal } from "@/utils/riwayatBatal"
 import { Button, Dialog, Input, call, createResource } from "frappe-ui"
 import { computed, ref, watch } from "vue"
 import BatalNotaDialog from "./BatalNotaDialog.vue"
@@ -207,6 +229,8 @@ const props = defineProps({
 	modelValue: Boolean,
 	posProfile: String,
 	posOpeningShift: String,
+	// Naik setiap kali ada nota yang dibatalkan (realtime dari POSSale): riwayat dimuat ulang.
+	refreshToken: { type: Number, default: 0 },
 	currency: {
 		type: String,
 		default: DEFAULT_CURRENCY,
@@ -292,6 +316,8 @@ const invoicesResource = createResource({
 			search: searchTerm.value || undefined,
 			limit: pageSize,
 			offset: page.value * pageSize,
+			// Nota yang dibatalkan tetap tampil (label Dibatalkan); draft tetap tersembunyi.
+			docstatus: [1, 2],
 		}
 	},
 	auto: false,
@@ -311,6 +337,7 @@ const invoicesResource = createResource({
 			}
 
 			loadPkpCompanies()
+			loadKeteranganBatal(newInvoices)
 
 			// Check if there are more results
 			hasMore.value = data.length === pageSize
@@ -440,6 +467,32 @@ async function loadPermohonanBatal() {
 		permohonanBatal.value = []
 	}
 }
+
+// Keterangan nota yang sudah dibatalkan (alasan, penyetuju, nasib uang) dari nextend.batal_nota.
+const ketBatal = ref({})
+
+async function loadKeteranganBatal(rows) {
+	const batal = rows.filter((inv) => inv.docstatus === 2).map((inv) => inv.name)
+	if (!batal.length) return
+	// Salinan offline nota ini (kalau ada) masih berstatus lunas: buang.
+	removeCachedInvoices(batal)
+	try {
+		const data = (await call("nextend.batal_nota.keterangan_nota", { names: JSON.stringify(batal) })) || {}
+		ketBatal.value = { ...ketBatal.value, ...data }
+	} catch {
+		// offline atau tanpa fitur ini: cukup label Dibatalkan
+	}
+}
+
+watch(
+	() => props.refreshToken,
+	() => {
+		if (props.modelValue && props.posProfile) {
+			loadInvoices()
+			loadPermohonanBatal()
+		}
+	}
+)
 
 function statusBatal(invoice) {
 	const row = permohonanBatal.value.find((item) => item.nota.includes(invoice.name))

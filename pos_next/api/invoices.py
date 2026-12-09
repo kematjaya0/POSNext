@@ -2624,6 +2624,9 @@ def get_invoices(
 	]
 	params = {"pos_profile": pos_profile, "limit": limit, "offset": offset}
 
+	if isinstance(docstatus, str) and docstatus.strip().startswith("["):
+		# Dikirim sebagai teks JSON ("[1, 2]") oleh sebagian klien: jangan dibaca sebagai 0 (draft).
+		docstatus = frappe.parse_json(docstatus)
 	if docstatus is not None:
 		if isinstance(docstatus, list | tuple):
 			docstatus_list = [cint(d) for d in docstatus]

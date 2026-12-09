@@ -647,6 +647,12 @@
 								<span v-else-if="transferBukti" class="text-green-700">{{ __("Bukti terlampir") }}</span>
 							</label>
 						</div>
+						<ReferensiDobelPeringatan
+							v-if="dobel"
+							:peringatan="dobel"
+							@lanjut="lanjutDobel"
+							@ganti="dobel = null"
+						/>
 						<p class="text-xs text-gray-500">
 							{{ __("Terisi otomatis. Ubah nama pengirim bila rekening pengirim atas nama orang lain.") }}
 							{{ __("Satu transfer untuk beberapa transaksi: setelah semua dibayar, gabungkan di menu Transfer Shift Ini.") }}
@@ -2382,6 +2388,8 @@ import { useResponsivePayment } from "@/composables/useResponsivePayment";
 import { useQuickAmounts } from "@/composables/useQuickAmounts";
 import { transferByCompany } from "@/utils/saleSplit";
 import { dpMinimal, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
+import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
+import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
 
 const log = logger.create("PaymentDialog");
 const settingsStore = usePOSSettingsStore();
@@ -3482,6 +3490,8 @@ function resetTransfer() {
 	transferTanggal.value = today;
 	transferRef.value = "";
 	transferBukti.value = "";
+	dobel.value = null;
+	dobelOk.value = null;
 }
 
 async function uploadBukti(event) {
@@ -3518,7 +3528,32 @@ function transferPayload() {
 		nextend_transfer_tanggal: transferTanggal.value || today,
 		nextend_transfer_referensi: transferRef.value.trim(),
 		nextend_transfer_bukti: transferBukti.value || null,
+		...payloadDobel(dobelOk.value, transferRef.value),
 	};
+}
+
+// No. referensi yang sudah pernah dipakai: peringatan + konfirmasi kasir sebelum disimpan
+// (nextend.referensi_dobel). `dobelOk` = referensi yang sudah dikonfirmasi kasir.
+const dobel = ref(null);
+const dobelOk = ref(null);
+watch(transferRef, () => (dobel.value = null));
+
+async function referensiAman() {
+	if (props.isOffline || !(transferAmount.value > 0)) return true;
+	const modes = new Set(transferSetup.value?.modes || []);
+	const mode = paymentEntries.value.find((entry) => modes.has(entry.mode_of_payment))?.mode_of_payment;
+	dobel.value = await periksaReferensi(call, {
+		mode,
+		referensi: transferRef.value,
+		terkonfirmasi: dobelOk.value,
+	});
+	return !dobel.value;
+}
+
+function lanjutDobel(catatan) {
+	dobelOk.value = { ref: normalisasiReferensi(transferRef.value), catatan };
+	dobel.value = null;
+	completePayment();
 }
 
 // -- nextend Faktur Pajak ------------------------------------------------------
@@ -4234,7 +4269,7 @@ function clearAll() {
 	customAmount.value = "";
 }
 
-function completePayment() {
+async function completePayment() {
 	log.debug("[PaymentDialog] Complete payment called:", {
 		canComplete: canComplete.value,
 		totalPaid: totalPaid.value,
@@ -4253,6 +4288,7 @@ function completePayment() {
 		log.warn("[PaymentDialog] Cannot complete - validation failed");
 		return;
 	}
+	if (!(await referensiAman())) return;
 
 	// "Pay on Receivable Account": the chosen account holds the unpaid balance (the invoice's
 	// debit_to). Tendered payments are real money; whatever is left (grand_total − tendered)

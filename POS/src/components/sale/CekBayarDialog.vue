@@ -60,6 +60,9 @@
 							<div v-if="c.total_transfer > c.nominal" class="text-gray-500">
 								{{ __("Digabung dengan transaksi lain: satu transfer {0}", [formatCurrency(c.total_transfer)]) }}
 							</div>
+							<div v-if="c.menunggu_kepala" class="font-medium text-amber-700" data-test="menunggu-kepala">
+								{{ __("Menunggu persetujuan Kepala Toko: no. referensi transfer ini sudah pernah dipakai.") }}
+							</div>
 							<div v-if="c.keadaan === 'menunggu' && c.sejak" class="text-gray-600">
 								{{ __("Sudah menunggu") }}: {{ lamaMenunggu(c.sejak, now) }}
 							</div>

@@ -912,6 +912,7 @@
 			<SpgInvoicesDialog
 				v-model="showSpgInvoicesDialog"
 				:currency="shiftStore.profileCurrency"
+				:refresh-token="riwayatRefreshToken"
 				@view-invoice="handleViewInvoice"
 			/>
 			<SpgQueueDialog
@@ -1563,7 +1564,7 @@ import { cacheOfflineReceiptPayload } from "@/utils/offline/offlineReceiptCache"
 import { roundCurrency } from "@/utils/currency";
 import { splitSubmissionItems } from "@/utils/saleSplit";
 import { offlineOrderFields } from "@/utils/offlineOrder";
-import { cacheInvoiceHistory, getCachedInvoiceHistory } from "@/utils/offline/sync";
+import { cacheInvoiceHistory, getCachedInvoiceHistory, removeCachedInvoices } from "@/utils/offline/sync";
 import {
 	hydrateLocalOnlyInvoice,
 	printInvoice,
@@ -1807,6 +1808,8 @@ onMounted(() => {
 	window.frappe?.realtime?.on(TRANSFER_REJECTED_EVENT, handleTransferRejected);
 	window.frappe?.realtime?.on(TRANSFER_DITERIMA_EVENT, handleTransferDiterima);
 	window.frappe?.realtime?.on(PERSETUJUAN_EVENT, handlePersetujuanRealtime);
+	window.frappe?.realtime?.on(NOTA_DIBATALKAN_EVENT, handleNotaDibatalkan);
+	window.frappe?.realtime?.on(REFERENSI_DOBEL_EVENT, handleReferensiDobel);
 	loadMenunggu();
 	// Cadangan bila socket putus: angka Transaksi Menunggu tetap segar.
 	menungguTimer = setInterval(() => !offlineStore.isOffline && loadMenunggu(), MENUNGGU_POLL_MS);
@@ -1821,6 +1824,8 @@ onUnmounted(() => {
 	window.frappe?.realtime?.off(TRANSFER_DITERIMA_EVENT, handleTransferDiterima);
 	clearInterval(menungguTimer);
 	window.frappe?.realtime?.off(PERSETUJUAN_EVENT, handlePersetujuanRealtime);
+	window.frappe?.realtime?.off(NOTA_DIBATALKAN_EVENT, handleNotaDibatalkan);
+	window.frappe?.realtime?.off(REFERENSI_DOBEL_EVENT, handleReferensiDobel);
 	clearInterval(persetujuanTimer);
 });
 
@@ -2127,6 +2132,27 @@ async function loadPersetujuan({ kabari = false } = {}) {
 		}
 	} catch {
 		// Offline atau nextend tanpa fitur ini - menu tetap tersembunyi
+	}
+}
+
+// Nota yang dibatalkan Kepala Toko: riwayat dimuat ulang dan salinan offline-nya dibuang,
+// supaya tidak tampil Terbayar. (nextend.batal_nota)
+const NOTA_DIBATALKAN_EVENT = "nextend_nota_dibatalkan";
+const riwayatRefreshToken = ref(0);
+
+function handleNotaDibatalkan(payload) {
+	removeCachedInvoices(payload?.nota || []);
+	riwayatRefreshToken.value += 1;
+	loadInvoiceHistoryData().catch((err) => log.debug("Refresh riwayat setelah batal nota gagal:", err));
+}
+
+// No. referensi transfer dobel diputuskan Kepala Toko (nextend.referensi_dobel): angka transaksi menunggu.
+const REFERENSI_DOBEL_EVENT = "nextend_referensi_dobel";
+
+function handleReferensiDobel(payload) {
+	loadMenunggu();
+	if (payload?.status === "Disetujui") {
+		showInfo(__("Kepala Toko menyetujui no. referensi transfer {0}. Menunggu treasury mengecek.", [payload.transfer]));
 	}
 }
 

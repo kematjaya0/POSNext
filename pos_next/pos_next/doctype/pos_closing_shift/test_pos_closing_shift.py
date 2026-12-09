@@ -140,6 +140,43 @@ class TestMakeClosingShiftPerCompany(unittest.TestCase):
 		self.assertEqual(pt.pos_payments, [])
 		self.assertEqual([p.payment_entry for p in cv.pos_payments], ["PE-1"])
 
+	def _with_change(self, inv, change):
+		inv.change_amount = change
+		inv.base_change_amount = change
+		inv.payments[0].amount = inv.grand_total + change
+		inv.payments[0].base_amount = inv.grand_total + change
+		return inv
+
+	def test_change_total_per_company_and_combined(self):
+		result = self._make(
+			[
+				self._with_change(_invoice("SI-1", PT, 45000), 5000),
+				self._with_change(_invoice("SI-2", PT, 18000), 2000),
+				_invoice("SI-3", PT, 10000),  # tanpa kembalian
+				self._with_change(_invoice("SI-4", CV, 7000), 3000),
+			]
+		)
+
+		pt, cv = result.companies
+		self.assertEqual((pt.change_total, pt.change_count), (7000, 2))
+		self.assertEqual((cv.change_total, cv.change_count), (3000, 1))
+		self.assertEqual((result.change_total, result.change_count), (10000, 3))
+		# sudah dikurangkan dari uang tunai seharusnya (bukan dihitung dua kali)
+		self.assertEqual(pt.payment_reconciliation[0].expected_amount, 100000 + 73000)
+
+	def test_no_change_gives_zero(self):
+		result = self._make([_invoice("SI-1", PT, 50000)])
+		self.assertEqual((result.change_total, result.change_count), (0, 0))
+
+	def test_return_invoice_change_not_counted_in_display_total(self):
+		ret = self._with_change(_invoice("SI-R", PT, -10000, is_return=1), 1000)
+		result = self._make([ret])
+		self.assertEqual((result.change_total, result.change_count), (0, 0))
+
+	def test_shift_without_any_invoice_has_no_change(self):
+		result = self._make([])
+		self.assertEqual((result.change_total, result.change_count), (0, 0))
+
 
 class TestSubmitClosingShiftPerCompany(unittest.TestCase):
 	def test_opening_company_submitted_last(self):

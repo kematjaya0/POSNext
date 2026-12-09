@@ -59,6 +59,7 @@
 						}}</span>
 						<input v-model="referensi" type="text" class="h-10 rounded border border-gray-300 px-2" />
 					</label>
+					<ReferensiDobelPeringatan v-if="dobel" :peringatan="dobel" @lanjut="lanjutDobel" @ganti="dobel = null" />
 				</template>
 
 				<DpSplitInput
@@ -106,6 +107,8 @@ import { dpSplitProblems } from "@/utils/dpSplit";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import DpSplitInput from "@/components/sale/DpSplitInput.vue";
+import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
+import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
 
 /**
  * Tambah DP: more down payment on the orders of one Sales Order group (nextend
@@ -133,6 +136,9 @@ const mode = ref("");
 const nominal = ref(null);
 const pengirim = ref("");
 const referensi = ref("");
+const dobel = ref(null);
+const dobelOk = ref(null);
+watch(referensi, () => (dobel.value = null));
 const split = ref({});
 const saving = ref(false);
 const error = ref("");
@@ -175,6 +181,8 @@ watch(show, async (open) => {
 	nominal.value = null;
 	pengirim.value = "";
 	referensi.value = "";
+	dobel.value = null;
+	dobelOk.value = null;
 	split.value = {};
 	error.value = "";
 	try {
@@ -190,11 +198,25 @@ watch(show, async (open) => {
 	}
 });
 
+function lanjutDobel(catatan) {
+	dobelOk.value = { ref: normalisasiReferensi(referensi.value), catatan };
+	dobel.value = null;
+	simpan();
+}
+
 async function simpan() {
 	if (blockReason.value || saving.value) return;
 	saving.value = true;
 	error.value = "";
 	try {
+		if (isTransfer.value) {
+			dobel.value = await periksaReferensi(call, {
+				mode: mode.value,
+				referensi: referensi.value,
+				terkonfirmasi: dobelOk.value,
+			});
+			if (dobel.value) return;
+		}
 		const result = await call("nextend.penjualan_grup.api.tambah_dp", {
 			kode_grup: props.grup.kode_grup,
 			payments: [{ mode_of_payment: mode.value, amount: total.value }],
@@ -205,6 +227,7 @@ async function simpan() {
 				? JSON.stringify({
 						nextend_transfer_pengirim: pengirim.value.trim(),
 						nextend_transfer_referensi: referensi.value.trim(),
+						...payloadDobel(dobelOk.value, referensi.value),
 					})
 				: null,
 		});

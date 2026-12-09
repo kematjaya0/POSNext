@@ -455,6 +455,31 @@
 						</div>
 					</div>
 
+					<!-- Kembalian ke customer: tetap tampil di mode sembunyikan jumlah seharusnya -->
+					<div
+						v-if="kembalian"
+						class="bg-amber-50 border border-amber-200 rounded-lg p-3 md:p-4"
+					>
+						<div class="text-start text-xs md:text-sm font-medium text-amber-900">
+							{{ __("Kembalian ke customer") }}: {{ kembalian.teks }}
+						</div>
+						<ul
+							v-if="kembalian.perCompany.length > 1"
+							class="mt-1 text-start text-xs text-amber-800 space-y-0.5"
+						>
+							<li v-for="c in kembalian.perCompany" :key="c.company">
+								{{ c.company }}: {{ c.teks }}
+							</li>
+						</ul>
+						<p class="mt-1 text-start text-xs text-amber-700">
+							{{
+								__(
+									"Uang ini sudah Anda berikan ke customer, jadi sudah dikurangkan dari uang tunai yang seharusnya ada di laci."
+								)
+							}}
+						</p>
+					</div>
+
 					<!-- Payment Reconciliation -->
 					<div
 						class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm"
@@ -1145,6 +1170,7 @@ import { usePOSSettingsStore } from "../stores/posSettings";
 import { usePOSShiftStore } from "../stores/posShift";
 import { printEODReport } from "../utils/printEod";
 import { formatCurrencyNumber } from "../utils/currency";
+import { ringkasKembalian } from "../utils/kembalianShift";
 import TranslatedHTML from "./common/TranslatedHTML.vue";
 import { useCekBayar } from "../composables/useCekBayar";
 import { KEADAAN, keadaanOf } from "../utils/cekBayar";
@@ -1436,6 +1462,8 @@ function closeDialog() {
 }
 
 // UI State Computed Properties
+const kembalian = computed(() => ringkasKembalian(closingData.value));
+
 const shouldShowSummary = computed(() => !hideExpectedAmount.value || showSuccessReport.value);
 
 const isInEntryMode = computed(() => hideExpectedAmount.value && !showSuccessReport.value);

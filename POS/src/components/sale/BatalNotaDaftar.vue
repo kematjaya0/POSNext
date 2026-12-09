@@ -43,10 +43,6 @@
 					:name="`dana-${doc.name}`"
 				/>
 				<div v-if="tolak.name !== doc.name" class="flex flex-wrap items-center justify-end gap-3">
-					<label class="flex items-center gap-1.5 text-sm text-gray-700">
-						<input v-model="audit[doc.name]" type="checkbox" data-test="perlu-audit" />
-						{{ __("Perlu audit") }}
-					</label>
 					<Button variant="subtle" data-test="tolak" @click="Object.assign(tolak, { name: doc.name, alasan: '' })">
 						{{ __("Tolak") }}
 					</Button>
@@ -97,21 +93,12 @@ const emit = defineEmits(["done", "error"]);
 
 const acting = ref("");
 const tolak = reactive({ name: "", alasan: "" });
-// "Perlu audit" tercentang dari awal; Kepala Toko boleh mematikannya per permohonan.
-const audit = reactive({});
 // Uang transfer: dikembalikan atau dititip, wajib dipilih (nextend.dana_batal).
 const pilihan = reactive({});
 const alasanNonaktif = (doc) =>
 	doc.perlu_pilihan_dana && !pilihan[doc.name]
 		? __("Pilih dulu uang transfer pelanggan dikembalikan atau dititip.")
 		: "";
-watch(
-	() => props.items,
-	(items) => {
-		for (const doc of items) if (!(doc.name in audit)) audit[doc.name] = !!doc.perlu_audit;
-	},
-	{ immediate: true }
-);
 
 const uang = (value) => formatCurrency(Number.parseFloat(value || 0), "IDR");
 const waktu = (value) =>
@@ -135,7 +122,7 @@ const setujui = (doc) =>
 	aksi(
 		doc,
 		"setujui",
-		{ perlu_audit: audit[doc.name] ? 1 : 0, perlakuan: pilihan[doc.name] || null },
+		{ perlakuan: pilihan[doc.name] || null },
 		__("Nota {0} dibatalkan, stok kembali.", [doc.nota.map((n) => n.name).join(", ")])
 	);
 const konfirmasiTolak = (doc) =>

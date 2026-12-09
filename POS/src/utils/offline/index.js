@@ -25,6 +25,7 @@ export {
 	saveOfflinePayment,
 	cacheInvoiceHistory,
 	getCachedInvoiceHistory,
+	removeCachedInvoices,
 	clearInvoiceHistoryCache,
 	cacheUnpaidInvoices,
 	getCachedUnpaidInvoices,

@@ -402,7 +402,6 @@ def get_cashiers(doctype, txt, searchfield, start, page_len, filters):
 @frappe.whitelist()
 def get_pos_invoices(pos_opening_shift, doctype=None):
 	if not doctype:
-		pos_profile = frappe.db.get_value("POS Opening Shift", pos_opening_shift, "pos_profile")
 		use_pos_invoice = False
 		doctype = "POS Invoice" if use_pos_invoice else "Sales Invoice"
 	submit_printed_invoices(pos_opening_shift, doctype)
@@ -423,15 +422,6 @@ def get_pos_invoices(pos_opening_shift, doctype=None):
 	data = [frappe.get_doc(doctype, d.name).as_dict() for d in data]
 
 	return data
-
-
-def _shift_expenses(pos_opening_shift, company):
-	"""Pengeluaran kas dari laci shift ini (nextend). Kosong tanpa nextend."""
-	if not frappe.db.table_exists("Pengeluaran Kas"):
-		return {"by_mode": {}, "rows": [], "total": 0}
-	from nextend.pengeluaran_kas import shift_expenses
-
-	return shift_expenses(pos_opening_shift, company)
 
 
 @frappe.whitelist()
@@ -716,12 +706,6 @@ def _build_company_closing(opening_shift, company, invoices, payment_entries, wi
 		amount = get_base_value(py, "paid_amount", "base_paid_amount")
 		_aggregate_payment(payments, py.mode_of_payment, amount)
 
-	# nextend: uang yang dibayarkan keluar dari laci shift ini mengurangi
-	# yang seharusnya ada saat tutup shift (get_payments_entries hanya ambil "Receive").
-	expenses = _shift_expenses(opening_shift.get("name"), company)
-	for mode, amount in expenses["by_mode"].items():
-		_aggregate_payment(payments, mode, -flt(amount))
-
 	# Update closing shift with totals
 	closing_shift.grand_total = summary["grand_total"]
 	closing_shift.net_total = summary["net_total"]
@@ -750,8 +734,6 @@ def _build_company_closing(opening_shift, company, invoices, payment_entries, wi
 			"change_total": summary["change_total"],
 			"change_count": summary["change_count"],
 			"pos_transactions": pos_transactions,  # Include return info for display
-			"expenses": expenses["rows"],
-			"expenses_total": expenses["total"],
 		}
 	)
 

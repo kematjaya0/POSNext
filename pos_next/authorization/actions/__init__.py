@@ -2,4 +2,6 @@
 # For license information, please see license.txt
 
 
-from pos_next.authorization.actions import pengeluaran_kas, sales_invoice  # noqa: F401
+# Aksi "Cash Expense" (Pengeluaran Kas alur PIN) dihapus bersama alur kasir:
+# lihat plan 2026-12-09-kas-kecil-kepala-toko.md.
+from pos_next.authorization.actions import sales_invoice

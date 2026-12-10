@@ -56,11 +56,11 @@
 						<span>{{ __("Tinta") }}</span>
 					</button>
 					<button
-						v-if="pengeluaranKas.allowed && !offlineStore.isOffline"
-						@click="showPengeluaranKasDialog = true"
+						v-if="kasKecil.allowed && !offlineStore.isOffline"
+						@click="showKasKecilDialog = true"
 						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3 transition-colors"
 					>
-						<span>{{ __("Pengeluaran Kas") }}</span>
+						<span>{{ __("Kas Kecil") }}</span>
 					</button>
 					<button
 						v-if="shiftStore.hasOpenShift"
@@ -508,7 +508,7 @@
 					:show-approval="persetujuan.penyetuju"
 					:approval-count="persetujuan.total"
 					:show-tinta-usage="tintaUsage.allowed"
-					:show-cash-expense="pengeluaranKas.allowed && !offlineStore.isOffline"
+					:show-kas-kecil="kasKecil.allowed && !offlineStore.isOffline"
 					@menu-clicked="handleManagementMenuClick"
 				/>
 
@@ -869,10 +869,7 @@
 				:warehouses="tintaUsage.warehouses"
 				:default-warehouse="shiftStore.currentProfile?.warehouse || ''"
 			/>
-			<PengeluaranKasDialog
-				v-model="showPengeluaranKasDialog"
-				:offline="offlineStore.isOffline"
-			/>
+			<KasKecilDialog v-model="showKasKecilDialog" :offline="offlineStore.isOffline" />
 			<SoSiapKirimDialog
 				v-model="showSiapKirimDialog"
 				:data="siapKirim"
@@ -1503,7 +1500,7 @@ import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
 import PersetujuanDialog from "@/components/sale/PersetujuanDialog.vue";
-import PengeluaranKasDialog from "@/components/sale/PengeluaranKasDialog.vue";
+import KasKecilDialog from "@/components/sale/KasKecilDialog.vue";
 import PanduanDialog from "@/components/sale/PanduanDialog.vue";
 import AmbilPesananDialog from "@/components/sale/AmbilPesananDialog.vue";
 import TerimaTransferDialog from "@/components/sale/TerimaTransferDialog.vue";
@@ -2179,20 +2176,18 @@ async function loadTintaUsageContext() {
 		// Offline or nextend without this feature - the menu stays hidden
 	}
 }
-const showPengeluaranKasDialog = ref(false);
-// nextend.pengeluaran_kas: menu hanya untuk kasir dengan shift terbuka, online saja
-const pengeluaranKas = ref({ allowed: false });
+const showKasKecilDialog = ref(false);
+// nextend.kas_kecil: menu hanya untuk kepala toko/wakil cabang (kapasitas),
+// tanpa shift kasir, online saja.
+const kasKecil = ref({ allowed: false });
 
-async function loadPengeluaranKasContext() {
+async function loadKasKecilContext() {
 	try {
-		pengeluaranKas.value =
-			(await call("nextend.pengeluaran_kas.get_context")) || pengeluaranKas.value;
+		kasKecil.value = (await call("nextend.kas_kecil.get_context")) || kasKecil.value;
 	} catch {
 		// Offline or nextend without this feature - the menu stays hidden
 	}
 }
-// Shift dibuka setelah halaman termuat: menu baru perlu konteksnya lagi.
-watch(() => shiftStore.currentShift?.name, loadPengeluaranKasContext);
 // nextend.panduan: docs marked "Tampil di POS" that the user's roles may read.
 // The menu is always shown; the list is fetched each time the dialog opens.
 const showPanduanDialog = ref(false);
@@ -2351,7 +2346,7 @@ let bodyStyleSnapshot = null;
 onMounted(async () => {
 	loadCachedAddonCatalog();
 	loadTintaUsageContext();
-	loadPengeluaranKasContext();
+	loadKasKecilContext();
 
 	// Window resize listeners (passive for better performance)
 	const handleResize = () => {
@@ -4374,8 +4369,8 @@ function handleManagementMenuClick(menuItem) {
 		showPemakaianTintaDialog.value = true;
 	} else if (menuItem === "persetujuan") {
 		bukaPersetujuan();
-	} else if (menuItem === "pengeluaran") {
-		showPengeluaranKasDialog.value = true;
+	} else if (menuItem === "kas-kecil") {
+		showKasKecilDialog.value = true;
 	} else if (menuItem === "panduan") {
 		showPanduanDialog.value = true;
 	} else if (menuItem === "products") {

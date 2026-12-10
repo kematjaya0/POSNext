@@ -1,7 +1,7 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Kas Kecil'), size: 'xl' }">
-		<template #body>
-			<div class="max-h-[70vh] overflow-y-auto px-4 pb-2 space-y-4">
+	<Dialog v-model="show" :options="{ title: judul, size: 'xl' }">
+		<template #body-content>
+			<div class="max-h-[65vh] overflow-y-auto pr-1 pb-2 space-y-4">
 				<div v-if="!context.cabang.length" class="text-sm text-gray-500">
 					{{ __("Anda bukan kepala toko atau wakil cabang mana pun.") }}
 				</div>
@@ -15,7 +15,7 @@
 						@change="onCabangChanged"
 					>
 						<option v-for="cab in context.cabang" :key="cab.warehouse_group" :value="cab.warehouse_group">
-							{{ cab.warehouse_group }}
+							{{ cab.label || cab.warehouse_group }}
 						</option>
 					</select>
 				</div>
@@ -30,12 +30,14 @@
 								<path d="M4 6v12a2 2 0 0 0 2 2h14v-4" />
 								<path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
 							</svg>
-							<span class="text-xs text-gray-500">{{ __("Saldo seharusnya") }}</span>
+							<span class="text-xs text-gray-500">{{ __("Saldo seharusnya di tangan") }}</span>
 						</div>
 						<div class="mt-1 text-lg font-semibold">Rp {{ formatNumber(saldo.seharusnya) }}</div>
-						<div class="text-xs text-gray-500">
-							{{ __("Saldo nyata") }} Rp {{ formatNumber(saldo.nyata) }}
-							<span v-if="periodeName">· {{ statusTeks }}</span>
+						<div v-if="periodeName" class="text-xs text-gray-500">
+							{{ __("Status periode") }}: {{ statusTeks }}
+							<span v-if="!periodeTerbuka && saldo.nyata">
+								· {{ __("Uang dihitung saat tutup") }} Rp {{ formatNumber(saldo.nyata) }}
+							</span>
 						</div>
 						<div v-if="!periodeName" class="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
 							{{ __("Belum ada dana. Minta Accounts Manager mengirim dana awal untuk cabang ini.") }}
@@ -80,6 +82,15 @@
 						<Button class="mt-2" size="sm" :loading="saving" @click="ajukanUlang">
 							{{ __("Ajukan Ulang") }}
 						</Button>
+					</div>
+
+					<!-- Pengeluaran yang ditolak finance (hanya info). -->
+					<div v-if="ditolakRows.length" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+						<div class="font-medium">{{ __("Ditolak finance — akan ditagih ke kepala toko") }}</div>
+						<div v-for="row in ditolakRows" :key="row.name" class="mt-1 text-xs">
+							{{ row.jenis }} Rp {{ formatNumber(row.total) }}
+							<span v-if="row.catatan_validasi">({{ __("alasan") }}: {{ row.catatan_validasi }})</span>
+						</div>
 					</div>
 
 					<!-- Catat pengeluaran. -->
@@ -175,7 +186,7 @@
 					<div v-if="canClose" class="rounded-lg border border-gray-200 p-3">
 						<div class="text-sm font-semibold">{{ __("Tutup Periode") }}</div>
 						<div class="mt-1 text-xs text-gray-500">
-							{{ __("Saldo seharusnya") }} Rp {{ formatNumber(saldo.seharusnya) }}
+							{{ __("Saldo seharusnya di tangan") }} Rp {{ formatNumber(saldo.seharusnya) }}
 						</div>
 						<label class="mt-2 block text-xs font-medium text-gray-500">
 							{{ __("Total dana di tangan (tunai + saldo rekening)") }}
@@ -247,6 +258,9 @@ function emptyForm() {
 const cabangAktif = computed(() =>
 	(context.value.cabang || []).find((c) => c.warehouse_group === form.cabang),
 )
+const judul = computed(() =>
+	form.cabang ? `${__("Kas Kecil")} — ${cabangAktif.value?.label || form.cabang}` : __("Kas Kecil"),
+)
 const periodeName = computed(() => cabangAktif.value?.periode || "")
 const statusTeks = computed(() => cabangAktif.value?.status || "")
 const saldo = computed(() => ({
@@ -262,6 +276,11 @@ const periodePerbaikan = computed(
 		) || null,
 )
 const perluPerbaikan = computed(() => perbaikanRows.value)
+const ditolakRows = computed(() =>
+	(context.value.periode_lalu || [])
+		.filter((p) => p.warehouse_group === form.cabang)
+		.flatMap((p) => p.ditolak || []),
+)
 const periodeTerbuka = computed(() => statusTeks.value === "Terbuka")
 const canRecord = computed(() => periodeTerbuka.value)
 const canClose = computed(() => periodeTerbuka.value)
@@ -495,6 +514,7 @@ async function tutupPeriode() {
 		await call(`${METHOD}.tutup_periode`, {
 			warehouse_group: form.cabang,
 			uang_dihitung: tutupDigits.value,
+			periode: periodeName.value,
 		})
 		tutupNominal.value = ""
 		await refresh()

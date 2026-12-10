@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const call = vi.fn()
 vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }))
 vi.mock("frappe-ui", () => ({
-	Dialog: { template: "<div><slot name='body' /></div>" },
+	Dialog: {
+		props: ["options"],
+		template: "<div><h2>{{ options.title }}</h2><slot name='body-content' /></div>",
+	},
 	Button: {
 		props: ["disabled", "loading", "label"],
 		template:
@@ -116,7 +119,9 @@ describe("KasKecilDialog", () => {
 		expect(call).toHaveBeenCalledWith("nextend.kas_kecil.daftar", {
 			periode: PERIODE,
 		})
-		expect(wrapper.text()).toContain("Saldo seharusnya")
+		expect(wrapper.text()).toContain("Saldo seharusnya di tangan")
+		expect(wrapper.text()).toContain(`Kas Kecil — ${BRANCH}`)
+		expect(wrapper.text()).not.toContain("Saldo nyata")
 		expect(wrapper.text()).toContain("1.105.000")
 		expect(wrapper.text()).toContain("Terbuka")
 	})
@@ -159,6 +164,33 @@ describe("KasKecilDialog", () => {
 		expect(wrapper.text()).toContain("Cabang")
 	})
 
+	it("shows the branch label in the title and the ditolak notice", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_context"))
+				return context({
+					cabang: [cabang({ label: "Toko Lontar" })],
+					periode_lalu: [
+						{
+							name: "PKK-LAMA",
+							warehouse_group: BRANCH,
+							status: "Ditolak",
+							perlu_perbaikan: [],
+							ditolak: [
+								{ name: "KK-9", jenis: "Upah Kuli", total: 300_000, catatan_validasi: "Tanpa nota" },
+							],
+						},
+					],
+				})
+			if (method.endsWith("daftar")) return rows()
+		})
+		const wrapper = await open()
+		expect(wrapper.text()).toContain("Toko Lontar")
+		expect(wrapper.text()).not.toContain(`— ${BRANCH}`)
+		expect(wrapper.text()).toContain("Ditolak finance")
+		expect(wrapper.text()).toContain("Upah Kuli")
+		expect(wrapper.text()).toContain("Tanpa nota")
+	})
+
 	it("shows the pending float and accepts it", async () => {
 		call.mockImplementation(async (method, params) => {
 			if (method.endsWith("get_context"))
@@ -194,12 +226,16 @@ describe("KasKecilDialog", () => {
 		await flushPromises()
 
 		const [, args] = call.mock.calls.find(([m]) => m.endsWith("simpan"))
-		expect(args.warehouse_group).toBe(BRANCH)
-		expect(args.jenis).toBe("Bensin")
-		expect(args.total).toBe(150_000)
-		expect(args.cara_bayar).toBe("Tunai")
-		expect(args.penerima).toBe("Sopir")
-		expect(args.keterangan).toBe("Isi bensin mobil")
+		expect(args).toEqual({
+			name: "",
+			warehouse_group: BRANCH,
+			jenis: "Bensin",
+			total: 150_000,
+			cara_bayar: "Tunai",
+			penerima: "Sopir",
+			keterangan: "Isi bensin mobil",
+			bukti: expect.any(String),
+		})
 	})
 
 	it("refuses to send past the per-type limit and says the limit", async () => {
@@ -339,7 +375,11 @@ describe("KasKecilDialog", () => {
 		await button(wrapper, "Tutup Periode").trigger("click")
 		await flushPromises()
 		const [, args] = call.mock.calls.find(([m]) => m.endsWith("tutup_periode"))
-		expect(args).toEqual({ warehouse_group: BRANCH, uang_dihitung: 1_200_000 })
+		expect(args).toEqual({
+			warehouse_group: BRANCH,
+			uang_dihitung: 1_200_000,
+			periode: PERIODE,
+		})
 	})
 
 	it("stays closed for a cashier who owns no branch", async () => {

@@ -1,5 +1,5 @@
 <template>
-	<Dialog v-model="show" :options="{ title: judul, size: 'xl' }">
+	<component :is="asPage ? PageFrame : Dialog" v-model="show" :options="{ title: judul, size: 'xl' }">
 		<template #body-content>
 			<div class="max-h-[65vh] overflow-y-auto pr-1 pb-2 space-y-4">
 				<div v-if="!context.cabang.length" class="text-sm text-gray-500">
@@ -213,19 +213,22 @@
 				</template>
 			</div>
 		</template>
-	</Dialog>
+	</component>
 </template>
 
 <script setup>
+import PageFrame from "@/components/mobile/PageFrame.vue"
 import { call } from "@/utils/apiWrapper"
 import { Button, Dialog } from "frappe-ui"
-import { computed, reactive, ref, watch } from "vue"
+import { computed, onMounted, reactive, ref, watch } from "vue"
 
 const METHOD = "nextend.kas_kecil"
 
 const props = defineProps({
 	modelValue: Boolean,
 	offline: { type: Boolean, default: false },
+	// Phone layout: render the content as a page instead of a Dialog
+	asPage: { type: Boolean, default: false },
 })
 const emit = defineEmits(["update:modelValue", "saved"])
 
@@ -293,6 +296,9 @@ watch(
 	},
 )
 watch(show, (value) => emit("update:modelValue", value))
+
+// As a page the component is mounted already open
+onMounted(() => props.modelValue && open())
 
 const nf = new Intl.NumberFormat("id-ID")
 // Batas aman Number: lebih dari ini angkanya mulai dibulatkan sendiri.

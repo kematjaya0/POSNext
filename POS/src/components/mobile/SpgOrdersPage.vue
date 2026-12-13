@@ -1,0 +1,171 @@
+<template>
+	<div class="flex flex-col gap-3 p-4" data-test="spg-orders-page">
+		<div v-if="loading && !orders.length" class="py-6 text-center text-sm text-[#5F6B78]">
+			{{ __("Memuat pesanan...") }}
+		</div>
+
+		<div v-else-if="orders.length === 0" class="py-10 text-center">
+			<p class="text-sm font-medium">
+				{{ __("Tidak ada pesanan yang menunggu pembayaran") }}
+			</p>
+		</div>
+
+		<article
+			v-for="order in sortedOrders"
+			:key="order.name"
+			class="rounded-xl border bg-white p-4"
+			:class="order.name === highlight?.name ? 'border-[#DC4C31]' : 'border-gray-200'"
+			:data-order="order.name"
+		>
+			<p
+				v-if="order.name === highlight?.name"
+				class="mb-2 text-xs font-semibold text-[#2F6B4F]"
+			>
+				{{ __("Pesanan tersimpan. Tunjukkan kode ini ke kasir.") }}
+			</p>
+			<div class="flex items-center gap-2">
+				<span class="text-base font-semibold" data-test="order-name">{{ order.name }}</span>
+				<span
+					v-if="order.dikirim"
+					class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+				>
+					{{ __("Dikirim") }}
+				</span>
+			</div>
+			<div class="mt-0.5 text-sm text-[#5F6B78]">
+				{{ order.total_qty }} {{ __("item") }} ·
+				{{ formatCurrency(order.grand_total, currency) }}
+			</div>
+			<div class="text-xs text-[#5F6B78]">{{ String(order.creation || "").slice(0, 16) }}</div>
+
+			<div
+				v-if="qrOf(order)"
+				class="mx-auto mt-3 w-48 max-w-full rounded-lg border border-gray-200 bg-white p-2"
+				data-test="order-qr"
+				v-html="qrOf(order)"
+			/>
+
+			<div class="mt-3 flex flex-wrap gap-2">
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
+					:disabled="Boolean(busy)"
+					data-action="qr"
+					@click="toggleQr(order)"
+				>
+					{{ qrOf(order) ? __("Sembunyikan kode") : __("Tampilkan kode") }}
+				</button>
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
+					:disabled="Boolean(busy)"
+					data-action="ubah"
+					@click="emit('edit-order', order.name)"
+				>
+					{{ __("Ubah") }}
+				</button>
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg bg-[#B83A23] px-3 text-sm font-medium text-white disabled:opacity-60"
+					:disabled="Boolean(busy)"
+					data-action="batal"
+					@click="cancel(order.name)"
+				>
+					{{ busy === order.name + ':cancel' ? __("Membatalkan...") : __("Batalkan") }}
+				</button>
+			</div>
+		</article>
+	</div>
+</template>
+
+<script setup>
+import { useToast } from "@/composables/useToast"
+import { call } from "@/utils/apiWrapper"
+import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency"
+import { computed, onMounted, reactive, ref } from "vue"
+
+const props = defineProps({
+	currency: { type: String, default: DEFAULT_CURRENCY },
+	// Order just saved on this phone (create_order result, with qr_svg): shown first, QR open
+	highlight: { type: Object, default: null },
+})
+const emit = defineEmits(["edit-order", "orders-changed"])
+
+const { showSuccess, showError } = useToast()
+
+const orders = ref([])
+const loading = ref(false)
+const busy = ref(null)
+// order name -> qr svg (from the server, same payload as the printed slip)
+const qr = reactive({})
+
+const sortedOrders = computed(() =>
+	[...orders.value].sort(
+		(a, b) =>
+			Number(b.name === props.highlight?.name) -
+			Number(a.name === props.highlight?.name),
+	),
+)
+
+function errorMessage(error, fallback) {
+	return error?.messages?.[0] || error?.message || fallback
+}
+
+function qrOf(order) {
+	if (order.name === props.highlight?.name && !(order.name in qr))
+		return props.highlight.qr_svg
+	return qr[order.name] || ""
+}
+
+async function loadOrders() {
+	loading.value = true
+	try {
+		orders.value = (await call("nextend.pos_order.get_my_orders")) || []
+		emit("orders-changed", orders.value)
+	} catch (error) {
+		showError(errorMessage(error, __("Gagal memuat pesanan")))
+	} finally {
+		loading.value = false
+	}
+}
+
+async function toggleQr(order) {
+	if (qrOf(order)) {
+		qr[order.name] = ""
+		return
+	}
+	busy.value = `${order.name}:qr`
+	try {
+		qr[order.name] =
+			(await call("nextend.pos_order.get_order", { name: order.name }))
+				?.qr_svg || ""
+	} catch (error) {
+		showError(errorMessage(error, __("Gagal memuat kode pesanan")))
+	} finally {
+		busy.value = null
+	}
+}
+
+async function cancel(name) {
+	if (
+		!window.confirm(
+			__("Batalkan pesanan {0}? Stok yang dikunci akan dilepas.", [name]),
+		)
+	) {
+		return
+	}
+	busy.value = `${name}:cancel`
+	try {
+		await call("nextend.pos_order.cancel_order", { name })
+		showSuccess(__("Pesanan {0} dibatalkan", [name]))
+		await loadOrders()
+	} catch (error) {
+		showError(errorMessage(error, __("Gagal membatalkan pesanan")))
+	} finally {
+		busy.value = null
+	}
+}
+
+onMounted(loadOrders)
+defineExpose({ loadOrders })
+</script>

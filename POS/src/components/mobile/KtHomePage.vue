@@ -1,0 +1,139 @@
+<template>
+	<div class="flex flex-col gap-4 p-4" data-test="kt-home">
+		<p v-if="offline" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-test="offline">
+			{{ __("Kas Kecil hanya bisa dibuka saat online.") }}
+		</p>
+		<p v-else-if="loading" class="py-4 text-center text-sm text-[#5F6B78]">
+			{{ __("Memuat...") }}
+		</p>
+		<p v-else-if="error" class="rounded-lg bg-red-50 p-3 text-sm text-red-700" data-test="error">
+			{{ error }}
+		</p>
+
+		<section
+			v-for="cab in cabang"
+			:key="cab.warehouse_group"
+			class="rounded-2xl bg-[#36414C] p-4 text-white"
+			data-test="kas-card"
+		>
+			<div class="flex items-center justify-between gap-2 text-xs text-white/70">
+				<span>{{ __("Kas Kecil") }} · {{ cab.label || cab.warehouse_group }}</span>
+				<span data-test="status">{{ cab.status }}</span>
+			</div>
+
+			<template v-if="cab.periode">
+				<div class="mt-3 text-xs text-white/70">{{ __("Seharusnya di tangan") }}</div>
+				<div class="text-3xl font-bold" data-test="saldo">
+					Rp {{ nf.format(cab.saldo_seharusnya || 0) }}
+				</div>
+				<div class="mt-1 text-xs text-white/70">
+					{{ __("Plafon") }} Rp {{ nf.format(cab.plafon || 0) }}
+				</div>
+			</template>
+			<p v-else class="mt-3 text-sm" data-test="no-fund">
+				{{ __("Belum ada dana kas kecil. Dana diberikan oleh bagian keuangan.") }}
+			</p>
+
+			<div class="mt-4 flex gap-2">
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg bg-[#DC4C31] px-3 text-sm font-semibold text-white disabled:opacity-60"
+					:disabled="offline"
+					data-action="catat"
+					@click="emit('open-kaskecil')"
+				>
+					{{ __("Catat pengeluaran") }}
+				</button>
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg border border-white/40 px-3 text-sm font-semibold text-white disabled:opacity-60"
+					:disabled="offline"
+					data-action="periode"
+					@click="emit('open-kaskecil')"
+				>
+					{{ __("Lihat periode") }}
+				</button>
+			</div>
+		</section>
+
+		<section>
+			<h2 class="mb-1.5 px-1 text-sm font-semibold">
+				{{ __("Perlu Anda putuskan") }} ({{ total }})
+			</h2>
+			<div
+				v-if="rows.length"
+				class="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white"
+			>
+				<button
+					v-for="row in rows"
+					:key="row.key"
+					type="button"
+					class="flex min-h-[52px] w-full items-center gap-3 px-4 text-start active:bg-gray-50"
+					data-test="putuskan-row"
+					@click="emit('open-setujui')"
+				>
+					<span class="flex-1 text-sm font-medium">{{ row.label }}</span>
+					<span class="min-w-[20px] rounded-full bg-[#C53030] px-1.5 text-center text-xs leading-5 text-white">
+						{{ row.jumlah }}
+					</span>
+				</button>
+			</div>
+			<p
+				v-else
+				class="rounded-xl border border-gray-200 bg-white p-4 text-sm text-[#5F6B78]"
+				data-test="putuskan-kosong"
+			>
+				{{ __("Tidak ada yang menunggu keputusan Anda.") }}
+			</p>
+		</section>
+
+		<button
+			type="button"
+			class="min-h-[48px] rounded-xl border-2 border-dashed border-gray-300 px-4 text-sm font-medium text-[#5F6B78]"
+			data-action="bantu-jual"
+			@click="emit('bantu-jual')"
+		>
+			{{ __("Bantu jual (bila perlu)") }}
+		</button>
+	</div>
+</template>
+
+<script setup>
+import { call } from "@/utils/apiWrapper"
+import { computed, onMounted, ref, watch } from "vue"
+
+const props = defineProps({
+	// { total, jenis: [{ key, label, jumlah }] } from nextend.persetujuan.ringkasan
+	persetujuan: { type: Object, default: () => ({ total: 0, jenis: [] }) },
+	offline: { type: Boolean, default: false },
+})
+const emit = defineEmits(["open-kaskecil", "open-setujui", "bantu-jual"])
+
+const nf = new Intl.NumberFormat("id-ID")
+const cabang = ref([])
+const loading = ref(false)
+const error = ref("")
+
+const total = computed(() => props.persetujuan?.total || 0)
+const rows = computed(() =>
+	(props.persetujuan?.jenis || []).filter((row) => row.jumlah),
+)
+
+async function load() {
+	if (props.offline) return
+	loading.value = true
+	error.value = ""
+	try {
+		cabang.value = (await call("nextend.kas_kecil.get_context"))?.cabang || []
+	} catch (err) {
+		error.value =
+			err?.messages?.[0] || err?.message || __("Kas Kecil tidak bisa dimuat")
+	} finally {
+		loading.value = false
+	}
+}
+
+onMounted(load)
+watch(() => props.offline, load)
+defineExpose({ load })
+</script>

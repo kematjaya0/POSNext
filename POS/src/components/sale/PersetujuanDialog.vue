@@ -1,5 +1,9 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Perlu Persetujuan'), size: '4xl' }">
+	<component
+		:is="asPage ? PageFrame : Dialog"
+		v-model="show"
+		:options="{ title: __('Perlu Persetujuan'), size: '4xl' }"
+	>
 		<template #body-content>
 			<div class="flex flex-col gap-3 text-start" data-test="kotak-persetujuan">
 				<div class="flex flex-wrap items-center gap-2">
@@ -84,10 +88,11 @@
 				/>
 			</div>
 		</template>
-	</Dialog>
+	</component>
 </template>
 
 <script setup>
+import PageFrame from "@/components/mobile/PageFrame.vue";
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { ref, watch } from "vue";
@@ -104,6 +109,8 @@ const props = defineProps({
 	modelValue: Boolean,
 	// Ringkasan dari POSSale (angka menu/banner); dialog memuat ulang sendiri saat dibuka.
 	initial: { type: Object, default: () => ({ total: 0, jenis: [] }) },
+	// Phone layout: render the content as a page instead of a Dialog
+	asPage: { type: Boolean, default: false },
 });
 const emit = defineEmits(["update:modelValue", "changed"]);
 

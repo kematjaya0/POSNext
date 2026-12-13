@@ -690,6 +690,8 @@ const props = defineProps({
 	modelValue: Boolean,
 	warehouses: { type: Array, default: () => [] },
 	defaultWarehouse: { type: String, default: "" },
+	// Tab shown when the dialog opens (tuang, opname, upload, riwayat, laporan)
+	initialTab: { type: String, default: "tuang" },
 });
 const emit = defineEmits(["update:modelValue"]);
 
@@ -791,7 +793,7 @@ watch(
 			warehouse.value = props.warehouses.includes(props.defaultWarehouse)
 				? props.defaultWarehouse
 				: props.warehouses[0] || "";
-			tab.value = "tuang";
+			tab.value = props.initialTab;
 			resetUpload();
 			loadUploads();
 		}

@@ -65,6 +65,8 @@ export const usePOSUIStore = defineStore("posUI", () => {
 
 	// Computed
 	const isDesktop = computed(() => windowWidth.value >= 1024);
+	// Phone layout for SPG / Kepala Toko (tablets from 768 px keep the desktop layout)
+	const isMobileUi = computed(() => windowWidth.value < 768);
 
 	// Actions
 	function setLoading(loading) {
@@ -214,6 +216,7 @@ export const usePOSUIStore = defineStore("posUI", () => {
 
 		// Computed
 		isDesktop,
+		isMobileUi,
 
 		// Actions
 		setLoading,

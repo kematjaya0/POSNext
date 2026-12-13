@@ -2180,6 +2180,11 @@ const showKasKecilDialog = ref(false);
 // nextend.kas_kecil: menu hanya untuk kepala toko/wakil cabang (kapasitas),
 // tanpa shift kasir, online saja.
 const kasKecil = ref({ allowed: false });
+// Phone layout (components/mobile): only SPG and Kepala Toko; null = today's layout
+// (desktop, tablet and cashiers on a phone).
+const mobileRole = computed(() =>
+	!uiStore.isMobileUi ? null : shiftStore.isSpgMode ? "spg" : kasKecil.value.allowed ? "kt" : null
+);
 
 async function loadKasKecilContext() {
 	try {

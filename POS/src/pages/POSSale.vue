@@ -670,6 +670,8 @@
 					@select="handleMobileMenu"
 				/>
 
+				<MobileInstallSheet ref="installSheetRef" />
+
 				<template #above-nav>
 					<button
 						v-if="
@@ -1696,6 +1698,7 @@ import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import KtHomePage from "@/components/mobile/KtHomePage.vue";
 import MobileMenuList from "@/components/mobile/MobileMenuList.vue";
+import MobileInstallSheet from "@/components/mobile/MobileInstallSheet.vue";
 import MobileShell from "@/components/mobile/MobileShell.vue";
 import SpgOrdersPage from "@/components/mobile/SpgOrdersPage.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
@@ -2396,6 +2399,7 @@ const mobileTab = ref("jual");
 const lastSavedSpgOrder = ref(null);
 const spgOrdersPageRef = ref(null);
 const tintaInitialTab = ref("tuang");
+const installSheetRef = ref(null);
 
 watch(
 	mobileRole,
@@ -2431,6 +2435,7 @@ const mobileTitle = computed(() =>
 
 const mobileMenuGroups = computed(() => {
 	const tinta = tintaUsage.value.allowed;
+	const canInstall = Boolean(installSheetRef.value?.canInstall);
 	if (mobileRole.value === "spg") {
 		return [
 			{
@@ -2452,6 +2457,7 @@ const mobileMenuGroups = computed(() => {
 				title: __("Aplikasi"),
 				items: [
 					{ key: "panduan", label: __("Panduan"), icon: "book" },
+					{ key: "pasang", label: __("Pasang di layar HP"), icon: "download", show: canInstall },
 					{ key: "keluar", label: __("Keluar"), icon: "log-out" },
 				],
 			},
@@ -2487,6 +2493,7 @@ const mobileMenuGroups = computed(() => {
 				{ key: "panduan", label: __("Panduan"), icon: "book" },
 				{ key: "retur", label: __("Retur barang"), icon: "undo", show: shift },
 				{ key: "beranda-kerja", label: __("Buka Beranda Kerja (desktop)"), icon: "external-link" },
+				{ key: "pasang", label: __("Pasang di layar HP"), icon: "download", show: canInstall },
 				{ key: "keluar", label: __("Keluar"), icon: "log-out" },
 			],
 		},
@@ -2524,6 +2531,9 @@ function handleMobileMenu(key) {
 			break;
 		case "keluar":
 			uiStore.showLogoutDialog = true;
+			break;
+		case "pasang":
+			installSheetRef.value?.open();
 			break;
 		case "jual":
 			mobileTab.value = "jual";

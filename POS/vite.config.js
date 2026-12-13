@@ -79,7 +79,7 @@ export default defineConfig({
 				short_name: "Next POS",
 				description:
 					"Point of Sale system with real-time billing, stock management, and offline support",
-				theme_color: "#4F46E5",
+				theme_color: "#DC4C31",
 				background_color: "#ffffff",
 				display: "standalone",
 				scope: "/assets/pos_next/pos/",

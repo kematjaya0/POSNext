@@ -1,6 +1,6 @@
 <template>
 	<!-- Stand-in for frappe-ui Dialog when a dialog component is rendered as a full page (asPage) -->
-	<div class="page-frame p-4" data-test="page-frame">
+	<div class="page-frame" :class="options?.title ? 'p-4' : ''" data-test="page-frame">
 		<h2 v-if="options?.title" class="mb-3 text-base font-semibold text-[#36414C]">
 			{{ options.title }}
 		</h2>

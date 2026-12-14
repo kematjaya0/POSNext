@@ -2,10 +2,20 @@
 	<component
 		:is="asPage ? PageFrame : Dialog"
 		v-model="show"
-		:options="{ title: __('Perlu Persetujuan'), size: '4xl' }"
+		:options="asPage ? { size: '4xl' } : { title: __('Perlu Persetujuan'), size: '4xl' }"
 	>
 		<template #body-content>
-			<div class="flex flex-col gap-3 text-start" data-test="kotak-persetujuan">
+			<ApprovalsPage
+				v-if="asPage"
+				v-model:active="jenis"
+				:jenis-list="ringkasan.jenis"
+				:items="items"
+				:loading="loading"
+				:error="error"
+				@refresh="muat"
+				@done="selesai"
+			/>
+			<div v-else class="flex flex-col gap-3 text-start" data-test="kotak-persetujuan">
 				<div class="flex flex-wrap items-center gap-2">
 					<div class="inline-flex rounded-lg bg-gray-100 p-1" role="tablist">
 						<button
@@ -102,9 +112,11 @@
 </template>
 
 <script setup>
+import ApprovalsPage from "@/components/mobile/approvals/ApprovalsPage.vue";
 import PageFrame from "@/components/mobile/PageFrame.vue";
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue";
 import { haptic } from "@/composables/useHaptics";
+import { useToast } from "@/composables/useToast";
 import { useTopProgress } from "@/composables/useTopProgress";
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
@@ -136,6 +148,7 @@ const loading = ref(false);
 const error = ref("");
 const notice = ref("");
 const progress = useTopProgress();
+const { showSuccess } = useToast();
 
 watch(
 	() => props.modelValue,
@@ -195,7 +208,9 @@ async function muatDaftar() {
 async function selesai({ message }) {
 	haptic(15);
 	error.value = "";
-	notice.value = message;
+	// Phone: the decision is confirmed by a snackbar and the card leaving the list.
+	if (props.asPage) showSuccess(message);
+	else notice.value = message;
 	await muat();
 }
 

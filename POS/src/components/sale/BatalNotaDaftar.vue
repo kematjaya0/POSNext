@@ -79,14 +79,19 @@
 </template>
 
 <script setup>
-import { call } from "@/utils/apiWrapper";
+import {
+	batalAlasanNonaktif,
+	batalSetujui,
+	batalSetujuiPesan,
+	batalTolak,
+	batalTolakPesan,
+	pesanDari,
+} from "@/composables/approvalActions";
 import { formatCurrency } from "@/utils/currency";
 import { Button } from "frappe-ui";
 import { reactive, ref, watch } from "vue";
 import FotoDaftar from "./FotoDaftar.vue";
 import PilihanDana from "./PilihanDana.vue";
-
-const METHOD = "nextend.batal_nota";
 
 const props = defineProps({ items: { type: Array, default: () => [] }, loading: Boolean });
 const emit = defineEmits(["done", "error"]);
@@ -95,20 +100,16 @@ const acting = ref("");
 const tolak = reactive({ name: "", alasan: "" });
 // Uang transfer: dikembalikan atau dititip, wajib dipilih (nextend.dana_batal).
 const pilihan = reactive({});
-const alasanNonaktif = (doc) =>
-	doc.perlu_pilihan_dana && !pilihan[doc.name]
-		? __("Pilih dulu uang transfer pelanggan dikembalikan atau dititip.")
-		: "";
+const alasanNonaktif = (doc) => batalAlasanNonaktif(doc, pilihan[doc.name]);
 
 const uang = (value) => formatCurrency(Number.parseFloat(value || 0), "IDR");
 const waktu = (value) =>
 	value ? new Date(value).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-const pesanDari = (err) => err?.messages?.join("\n") || err?.message || String(err);
 
-async function aksi(doc, method, args, message) {
+async function aksi(doc, action, message) {
 	acting.value = doc.name;
 	try {
-		await call(`${METHOD}.${method}`, { name: doc.name, ...args });
+		await action();
 		tolak.name = "";
 		emit("done", { message });
 	} catch (err) {
@@ -118,13 +119,7 @@ async function aksi(doc, method, args, message) {
 	}
 }
 
-const setujui = (doc) =>
-	aksi(
-		doc,
-		"setujui",
-		{ perlakuan: pilihan[doc.name] || null },
-		__("Nota {0} dibatalkan, stok kembali.", [doc.nota.map((n) => n.name).join(", ")])
-	);
+const setujui = (doc) => aksi(doc, () => batalSetujui(doc.name, pilihan[doc.name]), batalSetujuiPesan(doc));
 const konfirmasiTolak = (doc) =>
-	aksi(doc, "tolak", { alasan: tolak.alasan.trim() }, __("Permohonan {0} ditolak.", [doc.name]));
+	aksi(doc, () => batalTolak(doc.name, tolak.alasan.trim()), batalTolakPesan(doc));
 </script>

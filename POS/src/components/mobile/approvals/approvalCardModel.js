@@ -1,0 +1,383 @@
+import { angka, shortName } from "@/composables/useOpnameKanister"
+import { formatRupiah } from "@/utils/angkaId"
+
+// Maps one row of nextend.persetujuan.daftar (any jenis) to what the phone card and the detail
+// sheet draw. Pure functions, no business rules: whether a row may be decided comes from the
+// flags the server already put on the row (bisa_setujui, bisa_batal, perlu_alasan ...).
+//
+// model = {
+//   id, jenis, title, time, subject, amount, amountText, meta, snippet, chips[{text,tone}],
+//   facts[{label,value}], paragraphs[{text,tone}], sections[{title, lines[{title,sub,right,tone,note}]}],
+//   fotos[], notice:{text,tone}|null,
+//   approve: {label}|null, reject: {label, title, confirmLabel, placeholder, required}|null,
+//   choice: boolean (Dikembalikan / Dititip must be picked), confirmApprove: {title,message,label}|null,
+//   rincian: boolean (the sheet loads the price lines), opname: boolean (Periksa first)
+// }
+
+export const rp = (value) => formatRupiah(value)
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+
+function toDate(value) {
+	if (!value) return null
+	const date = new Date(String(value).includes("T") ? value : String(value).replace(" ", "T"))
+	return Number.isNaN(date.getTime()) ? null : date
+}
+
+export function waktuLengkap(value) {
+	const date = toDate(value)
+	if (!date) return ""
+	const jam = `${String(date.getHours()).padStart(2, "0")}.${String(date.getMinutes()).padStart(2, "0")}`
+	return `${date.getDate()} ${MONTHS[date.getMonth()]}, ${jam}`
+}
+
+// "5 mnt lalu" / "3 jam lalu" / "Kemarin" / "14 Des"
+export function waktuLalu(value, now = new Date()) {
+	const date = toDate(value)
+	if (!date) return ""
+	const menit = Math.floor((now.getTime() - date.getTime()) / 60000)
+	if (menit < 1) return __("Baru saja")
+	if (menit < 60) return __("{0} mnt lalu", [menit])
+	const jam = Math.floor(menit / 60)
+	if (jam < 24) return __("{0} jam lalu", [jam])
+	const hari = Math.floor(jam / 24)
+	if (hari === 1) return __("Kemarin")
+	if (hari < 7) return __("{0} hari lalu", [hari])
+	return `${date.getDate()} ${MONTHS[date.getMonth()]}`
+}
+
+const gabung = (...parts) => parts.filter((part) => part !== null && part !== undefined && String(part).trim() !== "").join(" · ")
+const fact = (label, value) => ({ label, value })
+const facts = (...rows) => rows.filter((row) => row.value !== null && row.value !== undefined && String(row.value).trim() !== "")
+const persen = (value) => `${Math.round((Number(value) || 0) * 100) / 100}%`.replace(".", ",")
+const jumlahTinta = (rows) => __("{0} tinta", [(rows || []).length])
+
+// posting_date + posting_time rows (tuang tinta, opname)
+const waktuPosting = (row) => {
+	const date = String(row.posting_date || "")
+	return date ? `${date}T${String(row.posting_time || "00:00:00").slice(0, 8)}` : ""
+}
+
+const MODELS = {
+	tuang_tinta(row) {
+		const status = row.status
+		const tinta = row.tinta || []
+		return {
+			title: status === "Disetujui" ? __("Tuang tinta (sudah disetujui)") : __("Tuang tinta"),
+			time: waktuPosting(row),
+			subject: row.brand || row.name,
+			amountText: jumlahTinta(tinta),
+			meta: gabung(row.diajukan_oleh, row.cabang),
+			snippet: tinta.map((t) => `${shortName(t.item_name, row.brand)} ${t.qty_kemasan} ${t.uom}`).join(", "),
+			chips: status && status !== "Baru" ? [{ text: status, tone: "ok" }] : [],
+			facts: facts(
+				fact(__("Cabang"), row.cabang),
+				fact(__("Diajukan oleh"), row.diajukan_oleh),
+				fact(__("Waktu"), waktuLengkap(waktuPosting(row))),
+				fact(__("No. dokumen"), row.name),
+				fact(__("Dari gudang"), row.warehouse ? row.gudang || row.warehouse : ""),
+				fact(
+					__("Keputusan"),
+					row.diputuskan_oleh && status !== "Baru"
+						? status === "Disetujui"
+							? __("Disetujui {0}", [row.diputuskan_oleh])
+							: __("Dibatalkan {0}", [row.diputuskan_oleh])
+						: ""
+				)
+			),
+			paragraphs: row.alasan_batal ? [{ text: __("Alasan: {0}", [row.alasan_batal]) }] : [],
+			sections: [
+				{
+					title: __("Tinta"),
+					lines: tinta.map((t) => ({
+						title: shortName(t.item_name, row.brand),
+						right: `${t.qty_kemasan} ${t.uom}`,
+					})),
+				},
+			],
+			fotos: row.foto || [],
+			approve: row.bisa_setujui ? { label: __("Setujui") } : null,
+			reject: row.bisa_batal
+				? {
+						label: __("Batalkan"),
+						title: status === "Disetujui" ? __("Batalkan tuang tinta") : __("Batalkan permohonan"),
+						confirmLabel: status === "Disetujui" ? __("Batalkan & kembalikan stok") : __("Batalkan permohonan"),
+						placeholder: row.perlu_alasan ? __("Alasan pembatalan (wajib)") : __("Alasan (boleh dikosongkan)"),
+						required: Boolean(row.perlu_alasan),
+					}
+				: null,
+		}
+	},
+
+	opname_kanister(row) {
+		const tinta = row.tinta || []
+		return {
+			title: __("Opname kanister"),
+			time: waktuPosting(row),
+			subject: row.brand || row.name,
+			amountText: jumlahTinta(tinta),
+			meta: gabung(row.diajukan_oleh, row.cabang),
+			snippet: tinta.map((t) => `${shortName(t.item_name, row.brand)} ${angka(t.sisa_ml)} ml`).join(", "),
+			chips: [],
+			facts: facts(
+				fact(__("Cabang"), row.cabang),
+				fact(__("Diajukan oleh"), row.diajukan_oleh),
+				fact(__("Waktu"), waktuLengkap(waktuPosting(row))),
+				fact(__("No. dokumen"), row.name)
+			),
+			paragraphs: [],
+			sections: [
+				{
+					title: __("Sisa di kanister"),
+					lines: tinta.map((t) => ({ title: shortName(t.item_name, row.brand), right: `${angka(t.sisa_ml)} ml` })),
+				},
+			],
+			fotos: row.foto || [],
+			notice: row.alasan_tidak_bisa ? { text: row.alasan_tidak_bisa, tone: "danger" } : null,
+			opname: Boolean(row.bisa_setujui),
+			approve: row.bisa_setujui ? { label: __("Setujui") } : null,
+			reject: row.bisa_setujui
+				? {
+						label: __("Tolak"),
+						title: __("Tolak opname"),
+						confirmLabel: __("Tolak opname"),
+						placeholder: __("Alasan penolakan (wajib)"),
+						required: true,
+					}
+				: null,
+		}
+	},
+
+	batal_nota(row) {
+		const nota = row.nota || []
+		const total = nota.reduce((sum, n) => sum + Number(n.grand_total || 0), 0)
+		const customer = nota[0]?.customer_name || row.name
+		const lebih = nota.length > 1 ? __(" (+{0} nota)", [nota.length - 1]) : ""
+		return {
+			title: __("Batal nota"),
+			time: row.creation,
+			subject: `${customer}${lebih}`,
+			amount: total,
+			meta: gabung(row.kasir, row.cabang),
+			snippet: row.alasan,
+			chips: row.total_non_tunai > 0 ? [{ text: __("Ada uang transfer"), tone: "warn" }] : [],
+			facts: facts(
+				fact(__("Cabang"), row.cabang),
+				fact(__("Kasir"), row.kasir),
+				fact(__("Waktu"), waktuLengkap(row.creation)),
+				fact(__("No. permohonan"), row.name),
+				fact(__("Alasan"), row.alasan),
+				fact(__("Tunai"), row.total_tunai ? rp(row.total_tunai) : ""),
+				fact(__("Transfer (keuangan)"), row.total_non_tunai ? rp(row.total_non_tunai) : "")
+			),
+			paragraphs: row.keterangan ? [{ text: row.keterangan }] : [],
+			sections: [
+				{
+					title: __("Nota"),
+					lines: nota.map((n) => ({
+						title: n.name,
+						sub: gabung(n.company, n.customer_name),
+						right: rp(n.grand_total),
+					})),
+				},
+				{
+					title: __("Barang"),
+					lines: (row.barang || []).map((b) => ({
+						title: b.item_name,
+						sub: __("Terjual {0} {1}", [b.qty, b.uom]),
+						right: __("Stok komputer {0} {1}", [b.stok_komputer, b.stock_uom]),
+					})),
+				},
+			],
+			fotos: row.foto || [],
+			choice: Boolean(row.perlu_pilihan_dana),
+			choiceAmount: rp(row.total_non_tunai),
+			confirmApprove: {
+				title: __("Batalkan nota {0}?", [nota.map((n) => n.name).join(", ")]),
+				message: __("Nota dibatalkan dan stok dikembalikan. Ini tidak bisa diulang."),
+				label: __("Ya, batalkan nota"),
+			},
+			approve: { label: __("Setujui & batalkan nota") },
+			reject: {
+				label: __("Tolak"),
+				title: __("Tolak permohonan"),
+				confirmLabel: __("Tolak permohonan"),
+				placeholder: __("Alasan penolakan (wajib, diteruskan ke kasir)"),
+				required: true,
+			},
+		}
+	},
+
+	dana_batal(row) {
+		return {
+			title: __("Uang transaksi batal"),
+			time: row.creation,
+			subject: row.customer_name || row.name,
+			amount: Number(row.total) || 0,
+			meta: gabung(row.kasir, row.cabang),
+			snippet: __("Pilih uang dikembalikan atau dititip"),
+			chips: [],
+			facts: facts(
+				fact(__("Cabang"), row.cabang),
+				fact(__("Kasir"), row.kasir),
+				fact(__("Waktu"), waktuLengkap(row.creation)),
+				fact(__("Transaksi asal"), row.asal)
+			),
+			paragraphs: [
+				{
+					text: __(
+						"Kasir membatalkan transaksi ini setelah treasury menerima transfernya. Uangnya sudah tercatat sebagai uang muka pelanggan; pilih apakah dikembalikan atau dititip."
+					),
+				},
+				...(row.keterangan ? [{ text: row.keterangan, tone: "muted" }] : []),
+			],
+			sections: [
+				{
+					title: __("Uang yang diterima"),
+					lines: (row.uang || []).map((u) => ({
+						title: u.mode_of_payment,
+						sub: u.company,
+						right: rp(u.amount),
+					})),
+				},
+			],
+			fotos: [],
+			choice: true,
+			choiceAmount: rp(row.total),
+			approve: { label: __("Simpan keputusan") },
+			reject: null,
+		}
+	},
+
+	referensi_dobel(row) {
+		return {
+			title: __("No. referensi dobel"),
+			time: row.creation,
+			subject: row.customer_name || row.name,
+			amount: Number(row.total) || 0,
+			meta: gabung(row.kasir, row.cabang),
+			snippet: row.pesan,
+			chips: [{ text: __("Perlu dicek"), tone: "warn" }],
+			facts: facts(
+				fact(__("Cabang"), row.cabang),
+				fact(__("Kasir"), row.kasir),
+				fact(__("Waktu"), waktuLengkap(row.creation)),
+				fact(__("Dokumen"), (row.dokumen || []).join(", ")),
+				fact(__("No. referensi"), row.no_referensi),
+				fact(__("Transfer sebelumnya"), gabung(row.transfer_lama, row.status_lama))
+			),
+			paragraphs: [
+				{ text: row.pesan },
+				...(row.catatan_kasir ? [{ text: __("Catatan kasir: {0}", [row.catatan_kasir]), tone: "muted" }] : []),
+			],
+			sections: [],
+			fotos: [],
+			approve: { label: __("Setujui") },
+			reject: {
+				label: __("Tolak"),
+				title: __("Tolak transfer"),
+				confirmLabel: __("Tolak transfer"),
+				placeholder: __("Alasan penolakan (dibaca kasir, boleh diteruskan ke customer)"),
+				required: true,
+			},
+		}
+	},
+
+	approval_penjualan(row) {
+		const preview = row.item_preview || []
+		const sisa = sisaWaktu(row)
+		const lain = (row.item_count || 0) - preview.length
+		return {
+			title: __("Diskon perlu persetujuan"),
+			time: row.creation,
+			subject: row.customer || row.sales_docname,
+			amount: Number(row.grand_total) || 0,
+			meta: gabung(row.requested_by_name ? `${row.requested_by_name}${row.requested_by_role ? ` (${row.requested_by_role})` : ""}` : "", row.cabang),
+			snippet: __("Diskon tertinggi {0} · {1} barang", [persen(row.max_discount_percent), row.item_count ?? preview.length]),
+			chips: sisa.text ? [{ text: sisa.text, tone: sisa.expired ? "danger" : "warn" }] : [],
+			facts: facts(
+				fact(__("Nota"), row.sales_docname),
+				fact(__("Cabang"), row.cabang),
+				fact(
+					__("Diajukan oleh"),
+					row.requested_by_name ? `${row.requested_by_name}${row.requested_by_role ? ` (${row.requested_by_role})` : ""}` : ""
+				),
+				fact(__("Waktu"), waktuLengkap(row.creation)),
+				fact(__("Sisa waktu"), sisa.text),
+				fact(__("Diskon tertinggi"), persen(row.max_discount_percent)),
+				fact(__("Total"), rp(row.grand_total))
+			),
+			paragraphs: [],
+			sections: [
+				{
+					title: __("Barang"),
+					lines: [
+						...preview.map((b) => ({ title: b.item_name || b.item_code, sub: `${b.qty} ${b.uom}` })),
+						...(lain > 0 ? [{ title: __("+{0} barang lain", [lain]), tone: "muted" }] : []),
+					],
+				},
+			],
+			fotos: [],
+			rincian: true,
+			approve: { label: __("Setujui") },
+			reject: {
+				label: __("Tolak"),
+				title: __("Tolak penjualan"),
+				confirmLabel: __("Tolak penjualan"),
+				placeholder: __("Alasan penolakan (wajib, diteruskan ke kasir)"),
+				required: true,
+			},
+		}
+	},
+}
+
+// POS invoices are only held for the reservation time; afterwards they cannot be approved.
+export function sisaWaktu(row) {
+	if (row.seconds_left === null || row.seconds_left === undefined) return { text: "", expired: false }
+	const menit = Math.ceil(row.seconds_left / 60)
+	return menit > 0 ? { text: __("Sisa {0} menit", [menit]), expired: false } : { text: __("Waktu habis"), expired: true }
+}
+
+// Price lines loaded from get_request_detail, replacing the preview in the detail sheet.
+export function rincianLines(items) {
+	return (items || []).map((r) => ({
+		title: r.item_name || r.item_code,
+		sub: __("{0} {1} · normal {2}, jual {3}", [r.qty, r.uom, rp(r.sell_price), rp(r.rate)]),
+		right: persen(r.discount_percent),
+		tone: Number(r.discount_percent) > 0 ? "danger" : "muted",
+		note: r.reason || r.price_list || "",
+	}))
+}
+
+export const JENIS_KEYS = Object.keys(MODELS)
+
+// Unknown jenis or a sparse row never throws: the card falls back to name + empty strings.
+export function buildCard(jenis, row) {
+	const make = MODELS[jenis]
+	const safe = row || {}
+	const base = make ? make(safe) : { title: jenis, subject: safe.name || "" }
+	return {
+		id: safe.name,
+		jenis,
+		time: "",
+		subject: "",
+		amount: null,
+		amountText: "",
+		meta: "",
+		snippet: "",
+		chips: [],
+		facts: [],
+		paragraphs: [],
+		sections: [],
+		fotos: [],
+		notice: null,
+		choice: false,
+		confirmApprove: null,
+		rincian: false,
+		opname: false,
+		approve: null,
+		reject: null,
+		...base,
+		row: safe,
+	}
+}

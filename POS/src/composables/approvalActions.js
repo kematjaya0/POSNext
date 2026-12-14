@@ -1,0 +1,54 @@
+import { call } from "@/utils/apiWrapper"
+
+// The decision calls of the Persetujuan lists. Shared by the desktop lists (components/sale/*Daftar.vue)
+// and the phone cards (components/mobile/approvals), so both send the same endpoint and params and
+// show the same confirmation sentence. The rules themselves stay on the server.
+const TUANG = "nextend.tuang_tinta"
+const APPROVAL = "nextend.sales_approval.api"
+const BATAL = "nextend.batal_nota"
+
+export const pesanDari = (err) => err?.messages?.join("\n") || err?.message || String(err)
+
+// Tuang tinta
+export const tuangSetujui = (name) => call(`${TUANG}.setujui`, { name })
+export const tuangBatalkan = (name, alasan) => call(`${TUANG}.batalkan`, { name, alasan })
+export const tuangSetujuiPesan = (doc) =>
+	__("Tuang {0} disetujui, stok sudah dipotong.", [doc.name])
+export const tuangBatalPesan = (doc) =>
+	doc.status === "Disetujui"
+		? __("Tuang {0} dibatalkan, stok dikembalikan.", [doc.name])
+		: __("Permohonan {0} dibatalkan.", [doc.name])
+
+// Approval penjualan
+export const approvalRincian = (name) => call(`${APPROVAL}.get_request_detail`, { name })
+export const approvalSetujui = (name) => call(`${APPROVAL}.approve`, { name })
+export const approvalTolak = (name, reason) => call(`${APPROVAL}.reject`, { name, reason })
+export const approvalSetujuiPesan = (doc) => __("Penjualan {0} disetujui.", [doc.sales_docname])
+export const approvalTolakPesan = (doc) =>
+	__("Penjualan {0} ditolak, kasir sudah diberi tahu.", [doc.sales_docname])
+
+// Batal nota
+export const batalSetujui = (name, perlakuan) => call(`${BATAL}.setujui`, { name, perlakuan: perlakuan || null })
+export const batalTolak = (name, alasan) => call(`${BATAL}.tolak`, { name, alasan })
+export const batalSetujuiPesan = (doc) =>
+	__("Nota {0} dibatalkan, stok kembali.", [doc.nota.map((n) => n.name).join(", ")])
+export const batalTolakPesan = (doc) => __("Permohonan {0} ditolak.", [doc.name])
+export const batalAlasanNonaktif = (doc, perlakuan) =>
+	doc.perlu_pilihan_dana && !perlakuan
+		? __("Pilih dulu uang transfer pelanggan dikembalikan atau dititip.")
+		: ""
+
+// Uang transaksi batal
+export const danaPutuskan = (asal, perlakuan) => call("nextend.dana_batal.putuskan", { asal, perlakuan })
+export const danaPesan = (doc, perlakuan, uang) =>
+	perlakuan === "Dititip"
+		? __("Uang {0} dititip sebagai saldo pelanggan.", [uang(doc.total)])
+		: __("Uang {0} akan dikembalikan bagian keuangan ke pelanggan.", [uang(doc.total)])
+
+// No. referensi dobel
+export const dobelPutuskan = (name, keputusan, alasan) =>
+	call("nextend.referensi_dobel.putuskan", { name, keputusan, alasan })
+export const dobelPesan = (doc, keputusan) =>
+	keputusan === "setuju"
+		? __("No. referensi disetujui. Treasury sekarang bisa memeriksa transfer {0}.", [doc.name])
+		: __("Transfer {0} ditolak. Kasir akan diberi tahu alasannya.", [doc.name])

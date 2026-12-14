@@ -76,6 +76,13 @@ export function useToast() {
 		showToastNotification(__("Success"), message, "success");
 	}
 
+	// Cart add / quantity change: on the phone the fly-to-cart and the cart bar bump
+	// already confirm it, so no success toast. Errors and warnings are unaffected.
+	function showCartSuccess(message) {
+		if (isMobileUiActive()) return;
+		showSuccess(message);
+	}
+
 	function showError(message) {
 		showToastNotification(__("Error"), message, "error");
 	}
@@ -123,6 +130,7 @@ export function useToast() {
 
 		// Actions
 		showSuccess,
+		showCartSuccess,
 		showError,
 		showWarning,
 		showInfo,

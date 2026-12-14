@@ -22,7 +22,7 @@ describe("ConfirmSheet", () => {
 		expect(mountSheet({ modelValue: false }).find("[data-test='confirm-sheet']").exists()).toBe(false)
 	})
 
-	it("shows title, message and both labels, danger colour on confirm", () => {
+	it("shows title, message and both labels, orange confirm button", () => {
 		const w = mountSheet()
 		expect(w.find("[data-test='confirm-title']").text()).toBe("Batalkan pesanan SPO-1?")
 		expect(w.find("[data-test='confirm-message']").text()).toBe("Stok dilepas.")

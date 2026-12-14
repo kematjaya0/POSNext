@@ -58,9 +58,23 @@ body.pos-mobile-ui .mobile-shell [data-tab]:active {
 		opacity: 1;
 	}
 }
+@keyframes pos-sheet-down {
+	from {
+		transform: none;
+		opacity: 1;
+	}
+	to {
+		transform: translateY(32px);
+		opacity: 0;
+	}
+}
 @media (max-width: 767px) {
-	body.pos-mobile-ui .dialog-content {
+	body.pos-mobile-ui .dialog-content[data-state="open"] {
 		animation: pos-sheet-up 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+	/* closing is quicker than opening (reka waits for this animation to end) */
+	body.pos-mobile-ui .dialog-content[data-state="closed"] {
+		animation: pos-sheet-down 160ms ease-in forwards;
 	}
 }
 
@@ -225,8 +239,11 @@ html[data-tab-fx="back"]::view-transition-new(mobile-body) {
 	.sheet-leave-to .sheet-panel {
 		transform: none;
 	}
-	body.pos-mobile-ui .dialog-content {
+	body.pos-mobile-ui .dialog-content[data-state="open"] {
 		animation: tabfx-fade-in 120ms linear;
+	}
+	body.pos-mobile-ui .dialog-content[data-state="closed"] {
+		animation: tabfx-fade-out 120ms linear forwards;
 	}
 	.skeleton-block::after {
 		animation: none;

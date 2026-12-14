@@ -201,7 +201,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	}
 
 	// Toast composable
-	const { showSuccess, showError, showWarning } = useToast();
+	const { showSuccess, showCartSuccess, showError, showWarning } = useToast();
 
 	// Computed
 	const itemCount = computed(() => invoiceItems.value.length);
@@ -2468,7 +2468,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 			recalculateItem(cartItem);
 			rebuildIncrementalCache();
-			showSuccess(__("{0} updated", [cartItem.item_name]));
+			showCartSuccess(__("{0} updated", [cartItem.item_name]));
 			return true;
 		} catch (error) {
 			console.error("Error updating item:", error);

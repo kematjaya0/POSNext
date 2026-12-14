@@ -102,3 +102,24 @@ describe("Toast.vue placement (T6.7)", () => {
 		w.unmount()
 	})
 })
+
+describe("cart add/update toast (A.2)", () => {
+	it("phone: no success toast for a cart change", () => {
+		setPhone(true)
+		const t = useToast()
+		t.showCartSuccess("Cat updated")
+		expect(t.toastNotification.value).toBe(null)
+	})
+	it("desktop: the success toast still shows", () => {
+		const t = useToast()
+		t.showCartSuccess("Cat updated")
+		expect(t.toastNotification.value.message).toBe("Cat updated")
+	})
+	it("phone: a cart error (stock not enough) still shows and persists", () => {
+		setPhone(true)
+		const t = useToast()
+		t.showError("Stok tidak cukup")
+		expect(t.toastNotification.value.message).toBe("Stok tidak cukup")
+		expect(t.toastNotification.value.persistent).toBe(true)
+	})
+})

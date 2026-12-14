@@ -25,8 +25,7 @@
 			</button>
 			<button
 				type="button"
-				class="min-h-[48px] flex-1 rounded-[14px] px-3 text-sm font-semibold text-white"
-				:class="danger ? 'bg-[#B83A23]' : 'bg-[#36414C]'"
+				class="min-h-[48px] flex-1 rounded-[14px] px-3 text-sm font-semibold text-white bg-[#B83A23]"
 				data-test="confirm-ok"
 				@click="confirm"
 			>

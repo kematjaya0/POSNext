@@ -34,7 +34,7 @@ vi.mock("@/stores/stock", () => ({
 	}),
 }));
 vi.mock("@/composables/useToast", () => ({
-	useToast: () => ({ showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() }),
+	useToast: () => ({ showSuccess: vi.fn(), showCartSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn() }),
 }));
 globalThis.__ = (s) => s;
 import { usePOSCartStore } from "@/stores/posCart";

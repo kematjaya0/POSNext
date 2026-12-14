@@ -14,6 +14,16 @@ const isStandaloneDisplay = () => {
 	);
 };
 
+// iOS Safari never fires beforeinstallprompt: the user installs through the Share sheet
+export const isIosSafari = () => {
+	if (!isClient()) return false;
+	const ua = window.navigator.userAgent || "";
+	const ios =
+		/iphone|ipad|ipod/i.test(ua) ||
+		(window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+	return ios && /safari/i.test(ua) && !/crios|fxios|edgios|opios/i.test(ua);
+};
+
 const hasActiveDismissal = () => {
 	if (!isClient()) return false;
 	try {
@@ -37,11 +47,32 @@ const hasActiveDismissal = () => {
 	}
 };
 
+// Chrome fires beforeinstallprompt once, soon after load - usually before the POS has
+// finished loading and mounted anything that listens. main.js calls this at startup so
+// the offer is kept until a component asks for it.
+let earlyPrompt = null;
+let earlyCaptureStarted = false;
+
+export function captureInstallPromptEarly() {
+	if (!isClient() || earlyCaptureStarted) return;
+	earlyCaptureStarted = true;
+	window.addEventListener("beforeinstallprompt", (event) => {
+		event.preventDefault();
+		earlyPrompt = event;
+	});
+	window.addEventListener("appinstalled", () => {
+		earlyPrompt = null;
+	});
+}
+
 export function usePWAInstall() {
 	const deferredPrompt = ref(null);
 	const isInstallable = ref(false);
 	const isInstalled = ref(false);
 	const showInstallBadge = ref(false);
+	// iOS Safari: no install prompt exists, only an instruction to show
+	const isIos = isIosSafari();
+	const showIosHint = ref(false);
 
 	const updateInstalledState = () => {
 		const installed = isStandaloneDisplay();
@@ -49,6 +80,7 @@ export function usePWAInstall() {
 		if (installed) {
 			isInstallable.value = false;
 			showInstallBadge.value = false;
+			showIosHint.value = false;
 			if (isClient()) {
 				try {
 					localStorage.removeItem(DISMISS_KEY);
@@ -85,6 +117,12 @@ export function usePWAInstall() {
 			return;
 		}
 
+		if (isIos && !hasActiveDismissal()) {
+			showIosHint.value = true;
+		}
+		if (earlyPrompt) {
+			handleBeforeInstallPrompt(earlyPrompt);
+		}
 		window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
 		window.addEventListener("appinstalled", handleAppInstalled);
 		if (typeof document !== "undefined") {
@@ -108,6 +146,7 @@ export function usePWAInstall() {
 		deferredPrompt.value.prompt();
 		const { outcome } = await deferredPrompt.value.userChoice;
 		deferredPrompt.value = null;
+		earlyPrompt = null;
 		isInstallable.value = false;
 		if (outcome === "accepted") {
 			showInstallBadge.value = false;
@@ -121,10 +160,12 @@ export function usePWAInstall() {
 
 	const dismissBadge = () => {
 		showInstallBadge.value = false;
+		showIosHint.value = false;
 	};
 
 	const snoozeBadge = () => {
 		showInstallBadge.value = false;
+		showIosHint.value = false;
 		if (!isClient()) return;
 		try {
 			localStorage.setItem(DISMISS_KEY, new Date().toISOString());
@@ -137,6 +178,8 @@ export function usePWAInstall() {
 		isInstallable,
 		isInstalled,
 		showInstallBadge,
+		isIos,
+		showIosHint,
 		promptInstall,
 		dismissBadge,
 		snoozeBadge,

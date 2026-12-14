@@ -152,13 +152,10 @@
 </template>
 
 <script setup>
-import { formatAngkaId, parseAngkaId } from "@/utils/angkaId";
-import { call } from "@/utils/apiWrapper";
+import { useOpnameKanister, angka, rupiah, susut, shortName } from "@/composables/useOpnameKanister";
 import { Button } from "frappe-ui";
-import { reactive, ref } from "vue";
+import { reactive } from "vue";
 import FotoDaftar from "./FotoDaftar.vue";
-
-const METHOD = "nextend.opname_kanister";
 
 defineProps({
 	items: { type: Array, default: () => [] },
@@ -167,36 +164,9 @@ defineProps({
 // done: { message } setelah keputusan berhasil; error: pesan dari server.
 const emit = defineEmits(["done", "error"]);
 
-const preview = reactive({});
-const hpp = reactive({});
-const catatan = reactive({});
+const { preview, hpp, catatan, acting, nilaiAwal, alasanSetujui, periksa, setujui, batalkan } =
+	useOpnameKanister(emit);
 const tolak = reactive({ name: "", alasan: "" });
-const acting = ref("");
-
-function angka(value) {
-	return Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 3 });
-}
-
-function rupiah(value) {
-	return `Rp ${Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 0 })}`;
-}
-
-function susut(value) {
-	const ml = Number(value || 0);
-	return ml < 0 ? __("Lebih {0} ml", [angka(-ml)]) : __("{0} ml", [angka(ml)]);
-}
-
-// Nilai saldo awal = sisa fisik x HPP per ml yang sedang diisi penyetuju.
-function nilaiAwal(doc, row) {
-	return Number(row.sisa_ml || 0) * (parseAngkaId(hpp[doc.name]?.[row.item_code]).nilai || 0);
-}
-
-function shortName(name, brandName) {
-	const words = String(name || "").split(/\s+/).filter(Boolean);
-	const skip = new Set(["TINTA", String(brandName || "").toUpperCase()]);
-	const rest = words.filter((word) => !skip.has(word.toUpperCase()));
-	return rest.length ? rest.join(" ") : name;
-}
 
 function waktu(doc) {
 	const tanggal = new Date(`${doc.posting_date}T00:00:00`).toLocaleDateString("id-ID", {
@@ -206,85 +176,7 @@ function waktu(doc) {
 	return `${tanggal}, ${String(doc.posting_time || "").slice(0, 5)}`;
 }
 
-function pesanDari(err) {
-	return err?.messages?.join("\n") || err?.message || String(err);
-}
-
-function alasanSetujui(doc) {
-	const hasil = preview[doc.name];
-	if (!hasil) return "";
-	if (hasil.hambatan.length) return hasil.hambatan[0];
-	for (const row of hasil.items) {
-		const { error } = parseAngkaId(hpp[doc.name][row.item_code]);
-		if (error) return __("HPP per ml {0} belum bisa dibaca: {1}", [shortName(row.item_name, doc.brand), error]);
-		// Saldo awal dinilai dari HPP per ml; tanpa harga nilainya Rp 0.
-		const perluHarga = row.perlu_hpp || (row.saldo_awal && row.sisa_ml > 0);
-		if (perluHarga && !(parseAngkaId(hpp[doc.name][row.item_code]).nilai > 0))
-			return __("Isi HPP per ml {0} untuk menilai isi kanisternya.", [shortName(row.item_name, doc.brand)]);
-	}
-	const kurang = hasil.items.find((row) => row.perlu_catatan && !(catatan[doc.name][row.item_code] || "").trim());
-	if (kurang) return __("Wajib: catatan {0} diisi karena fisik lebih dari komputer.", [kurang.item_name || kurang.item_code]);
-	return "";
-}
-
-async function periksa(doc) {
-	acting.value = doc.name;
-	try {
-		const hasil = await call(`${METHOD}.pratinjau`, { name: doc.name });
-		preview[doc.name] = hasil;
-		hpp[doc.name] = {};
-		catatan[doc.name] = {};
-		for (const row of hasil.items) {
-			hpp[doc.name][row.item_code] = formatAngkaId(row.hpp_per_ml);
-			catatan[doc.name][row.item_code] = "";
-		}
-	} catch (err) {
-		emit("error", pesanDari(err));
-	} finally {
-		acting.value = "";
-	}
-}
-
-async function setujui(doc) {
-	const hasil = preview[doc.name];
-	if (!hasil || alasanSetujui(doc)) return;
-	acting.value = doc.name;
-	try {
-		await call(`${METHOD}.setujui`, {
-			name: doc.name,
-			items: JSON.stringify(
-				hasil.items.map((row) => ({
-					item_code: row.item_code,
-					hpp_per_ml: parseAngkaId(hpp[doc.name][row.item_code]).nilai || 0,
-					catatan: (catatan[doc.name][row.item_code] || "").trim(),
-				}))
-			),
-		});
-		const reklas = hasil.items.reduce((total, row) => total + Number(row.rp_reklas || 0), 0);
-		emit("done", {
-			message: reklas
-				? __("Opname {0} disetujui, Rp {1} dipindah ke Penyesuaian Persediaan.", [doc.name, angka(reklas)])
-				: __("Opname {0} disetujui.", [doc.name]),
-		});
-	} catch (err) {
-		emit("error", pesanDari(err));
-	} finally {
-		acting.value = "";
-	}
-}
-
 async function konfirmasiTolak(doc) {
-	const alasan = tolak.alasan.trim();
-	if (!alasan) return;
-	acting.value = doc.name;
-	try {
-		await call(`${METHOD}.batalkan`, { name: doc.name, alasan });
-		tolak.name = "";
-		emit("done", { message: __("Opname {0} ditolak.", [doc.name]) });
-	} catch (err) {
-		emit("error", pesanDari(err));
-	} finally {
-		acting.value = "";
-	}
+	if (await batalkan(doc, tolak.alasan)) tolak.name = "";
 }
 </script>

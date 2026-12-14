@@ -62,22 +62,25 @@
   ============================================================================
 -->
 <template>
-	<div class="flex flex-col h-full bg-white">
+	<div class="flex flex-col h-full bg-white" :class="{ 'cart-mobile': mobile }">
 		<!-- Header with Customer -->
 		<div class="px-2.5 py-2 border-b border-gray-200 bg-gray-50">
 			<!-- Inline Customer Search/Selection -->
 			<div ref="customerSearchContainer" class="relative">
 				<div v-if="customer">
 					<!-- Two Cards Layout: Customer Card + Document Type Card -->
-					<div class="flex items-stretch gap-2">
+					<div class="cart-customer-row flex items-stretch gap-2">
 						<!-- Customer Card -->
 						<div
-							class="flex-1 flex items-center gap-1.5 bg-white border border-gray-200 rounded-xl p-1.5 shadow-sm min-w-0"
+							class="cart-cust-card flex-1 flex items-center gap-1.5 bg-white border border-gray-200 rounded-xl p-1.5 shadow-sm min-w-0"
 						>
 							<!-- Customer Avatar & Info -->
-							<div class="flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1">
+							<div
+								class="cart-cust-info flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1"
+								@click="mobile && $emit('edit-customer', customer)"
+							>
 								<div
-									class="w-8 h-8 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center flex-shrink-0"
+									class="cart-cust-avatar w-8 h-8 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center flex-shrink-0"
 								>
 									<svg
 										class="w-4 h-4 text-white"
@@ -94,8 +97,9 @@
 									</svg>
 								</div>
 								<div class="min-w-0 flex-1">
+									<p v-if="mobile" class="cart-cust-label">{{ __("Pelanggan") }}</p>
 									<p
-										class="text-xs font-semibold text-gray-900 truncate leading-tight"
+										class="cart-cust-name text-xs font-semibold text-gray-900 truncate leading-tight"
 									>
 										{{ customer.customer_name || customer.name }}
 									</p>
@@ -123,7 +127,7 @@
 								<button
 									type="button"
 									@click.stop="$emit('edit-customer', customer)"
-									class="w-7 h-7 flex items-center justify-center text-blue-500 hover:bg-blue-50 active:bg-blue-100 rounded-lg transition-colors touch-manipulation"
+									class="cart-cust-btn w-7 h-7 flex items-center justify-center text-blue-500 hover:bg-blue-50 active:bg-blue-100 rounded-lg transition-colors touch-manipulation"
 									:title="__('Edit customer details')"
 								>
 									<svg
@@ -143,7 +147,7 @@
 								<button
 									type="button"
 									@click.stop="$emit('create-customer', '')"
-									class="w-7 h-7 flex items-center justify-center text-green-600 hover:bg-green-50 active:bg-green-100 rounded-lg transition-colors touch-manipulation"
+									class="cart-cust-btn w-7 h-7 flex items-center justify-center text-green-600 hover:bg-green-50 active:bg-green-100 rounded-lg transition-colors touch-manipulation"
 									:title="__('Create new customer')"
 								>
 									<svg
@@ -163,7 +167,7 @@
 								<button
 									type="button"
 									@click.stop="removeCustomer"
-									class="w-7 h-7 flex items-center justify-center text-red-500 hover:bg-red-50 active:bg-red-100 rounded-lg transition-colors touch-manipulation"
+									class="cart-cust-btn w-7 h-7 flex items-center justify-center text-red-500 hover:bg-red-50 active:bg-red-100 rounded-lg transition-colors touch-manipulation"
 									:title="__('Remove customer')"
 								>
 									<svg
@@ -643,7 +647,7 @@
 			</div>
 
 			<!-- Offers & Coupon Buttons -->
-			<div class="flex gap-2">
+			<div class="cart-promo-row flex gap-2">
 				<!-- View All Offers Button -->
 				<button
 					type="button"
@@ -1025,7 +1029,7 @@
 				</div>
 			</div>
 
-			<div v-else class="flex flex-col gap-0.5 sm:gap-1">
+			<div v-else class="cart-lines flex flex-col gap-0.5 sm:gap-1">
 				<div
 					v-for="(item, index) in displayCartItems"
 					:key="
@@ -1036,7 +1040,7 @@
 					"
 					@click="openEditDialog(item)"
 					:class="[
-						'border rounded-md p-1.5 sm:p-2 transition-all duration-200',
+						'cart-row border rounded-md p-1.5 sm:p-2 transition-all duration-200',
 						item.is_free_item || item._isStandaloneFreeRow
 							? 'bg-green-50 border-green-200 hover:border-green-300'
 							: 'bg-white border-gray-200 hover:border-blue-300 hover:shadow-md active:scale-[0.99] cursor-pointer group',
@@ -1045,7 +1049,7 @@
 					<div class="flex gap-1.5 sm:gap-2">
 						<!-- Item Image Thumbnail -->
 						<div
-							class="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-gray-50 to-gray-100 rounded-lg flex-shrink-0 flex items-center justify-center overflow-hidden border border-gray-200"
+							class="cart-thumb w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-gray-50 to-gray-100 rounded-lg flex-shrink-0 flex items-center justify-center overflow-hidden border border-gray-200"
 						>
 							<img
 								v-if="item.image"
@@ -1074,10 +1078,10 @@
 						</div>
 
 						<!-- Item Content -->
-						<div class="flex-1 min-w-0 flex flex-col justify-center">
+						<div class="cart-item-content flex-1 min-w-0 flex flex-col justify-center">
 							<!-- Header: Item Name, Badges & Delete -->
-							<div class="flex items-start justify-between gap-0.5 mb-0.5">
-								<div class="flex items-center gap-1.5 flex-1 min-w-0">
+							<div class="cart-item-head flex items-start justify-between gap-0.5 mb-0.5">
+								<div class="cart-item-name flex items-center gap-1.5 flex-1 min-w-0">
 									<h4
 										class="text-xs sm:text-sm font-extrabold text-gray-900 truncate leading-tight"
 									>
@@ -1146,7 +1150,7 @@
 								<button
 									type="button"
 									@click.stop="$emit('remove-item', item.item_code, item.uom)"
-									class="text-gray-400 hover:text-red-600 active:text-red-700 transition-colors flex-shrink-0 p-0.5 -m-0.5 touch-manipulation active:scale-90"
+									class="cart-remove text-gray-400 hover:text-red-600 active:text-red-700 transition-colors flex-shrink-0 p-0.5 -m-0.5 touch-manipulation active:scale-90"
 									:aria-label="__('Remove {0}', [item.item_name])"
 									:title="__('Remove item')"
 								>
@@ -1167,13 +1171,13 @@
 							</div>
 
 							<!-- Single Row: Quantity Counter, UOM, Price & Total -->
-							<div class="flex items-center justify-between gap-1.5">
-								<div class="flex items-center gap-1.5">
+							<div class="cart-line flex items-center justify-between gap-1.5">
+								<div class="cart-line-main flex items-center gap-1.5">
 									<!-- Quantity Counter -->
 									<!-- For serial items, show serial badge with edit button -->
 									<div
 										v-if="item.has_serial_no && item.serial_no"
-										class="flex items-center gap-1"
+										class="cart-stepper flex items-center gap-1"
 										@click.stop
 									>
 										<!-- Serial count badge -->
@@ -1203,7 +1207,7 @@
 									<div
 										v-else
 										:class="[
-											'flex items-center bg-gray-50 border rounded overflow-hidden',
+											'cart-stepper flex items-center bg-gray-50 border rounded overflow-hidden',
 											item.is_resolved_barcode
 												? 'border-amber-300 bg-amber-50'
 												: 'border-gray-200',
@@ -1214,7 +1218,7 @@
 											@click.stop="decrementQuantity(item)"
 											:disabled="item.is_resolved_barcode"
 											:class="[
-												'w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center font-bold transition-colors touch-manipulation border-e',
+												'cart-qty-btn w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center font-bold transition-colors touch-manipulation border-e',
 												item.is_resolved_barcode
 													? 'bg-gray-100 text-gray-400 cursor-not-allowed border-amber-300'
 													: 'bg-white hover:bg-gray-100 active:bg-gray-200 text-gray-700 border-gray-200',
@@ -1250,7 +1254,7 @@
 											inputmode="decimal"
 											:disabled="item.is_resolved_barcode"
 											:class="[
-												'w-16 sm:w-20 h-6 sm:h-7 text-center border-0 text-xs sm:text-sm font-bold focus:outline-none',
+												'cart-qty-input w-16 sm:w-20 h-6 sm:h-7 text-center border-0 text-xs sm:text-sm font-bold focus:outline-none',
 												item.is_resolved_barcode
 													? 'bg-amber-50 text-amber-700 cursor-not-allowed'
 													: 'bg-white text-gray-900 focus:ring-2 focus:ring-blue-500',
@@ -1267,7 +1271,7 @@
 											@click.stop="incrementQuantity(item)"
 											:disabled="item.is_resolved_barcode"
 											:class="[
-												'w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center font-bold transition-colors touch-manipulation border-s',
+												'cart-qty-btn w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center font-bold transition-colors touch-manipulation border-s',
 												item.is_resolved_barcode
 													? 'bg-gray-100 text-gray-400 cursor-not-allowed border-amber-300'
 													: 'bg-white hover:bg-gray-100 active:bg-gray-200 text-gray-700 border-gray-200',
@@ -1296,7 +1300,7 @@
 									</div>
 
 									<!-- UOM Selector Dropdown -->
-									<div class="relative group/uom" @click.stop>
+									<div class="cart-uom relative group/uom" @click.stop>
 										<button
 											type="button"
 											@click="toggleUomDropdown(item.item_code, item.uom)"
@@ -1389,7 +1393,7 @@
 									</div>
 
 									<!-- Price -->
-									<div class="flex flex-col items-end">
+									<div class="cart-price flex flex-col items-end">
 										<span
 											v-if="
 												item.is_already_discounted &&
@@ -1406,7 +1410,7 @@
 								</div>
 
 								<!-- Item Total -->
-								<div class="text-end flex-shrink-0">
+								<div class="cart-line-total text-end flex-shrink-0">
 									<div
 										class="text-xs sm:text-sm font-bold text-blue-600 leading-none"
 									>
@@ -1583,7 +1587,7 @@
 		</div>
 
 		<!-- Totals Summary -->
-		<div class="p-1.5 sm:p-2 bg-white border-t border-gray-200">
+		<div class="cart-summary p-1.5 sm:p-2 bg-white border-t border-gray-200">
 			<!-- Summary Details -->
 			<div v-if="items.length > 0" class="mb-1.5">
 				<div class="flex items-center justify-between text-xs text-gray-600 mb-0.5">
@@ -1649,7 +1653,7 @@
 				</div>
 			</div>
 
-			<p v-if="approvalPreview.error" class="mb-2 rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800" role="alert">{{ approvalPreview.error }}</p>
+			<p v-if="approvalPreview.error" class="mb-2 rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800 text-start whitespace-normal break-words" role="alert" data-test="approval-error">{{ approvalPreview.error }}</p>
 			<!-- Sales Approval pre-check (nextend) -->
 			<div
 				v-if="approvalPreview.needs_approval"
@@ -1729,7 +1733,7 @@
 			</div>
 
 			<!-- Grand Total -->
-			<div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-2.5 mb-1.5">
+			<div class="cart-grand bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-2.5 mb-1.5">
 				<div class="flex items-center justify-between">
 					<span class="text-sm font-extrabold text-gray-900">{{
 						__("Grand Total")
@@ -1750,7 +1754,7 @@
 					@click="handleProceedToPayment"
 					:disabled="items.length === 0"
 					:class="[
-						'flex-1 py-2.5 px-3 rounded-lg font-bold text-xs text-white transition-all flex items-center justify-center touch-manipulation',
+						'cart-checkout-btn flex-1 py-2.5 px-3 rounded-lg font-bold text-xs text-white transition-all flex items-center justify-center touch-manipulation',
 						items.length === 0
 							? 'bg-gray-300 cursor-not-allowed'
 							: 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-lg hover:shadow-xl active:scale-[0.98]',
@@ -1912,6 +1916,11 @@ function handleProceedToPayment() {
  * @prop {Array} warehouses - Available warehouses for item selection
  */
 const props = defineProps({
+	/** Phone layout (SPG / Kepala Toko): marks the cart for the mobile CSS in index.css */
+	mobile: {
+		type: Boolean,
+		default: false,
+	},
 	items: {
 		type: Array,
 		default: () => [],

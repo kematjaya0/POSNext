@@ -22,6 +22,7 @@ import {
 	getCSRFTokenFromCookie,
 	onCSRFTokenRefresh,
 } from "./utils/csrf";
+import { captureInstallPromptEarly } from "./composables/usePWAInstall";
 import { logger } from "./utils/logger";
 import { offlineWorker } from "./utils/offline/workerClient";
 import translationPlugin from "./utils/translation";
@@ -43,12 +44,15 @@ import {
 } from "frappe-ui";
 
 import "./index.css";
+import "./mobile-motion.css";
 
 const log = logger.create("Main");
 
 // =============================================================================
 // PWA Service Worker Registration
 // =============================================================================
+
+captureInstallPromptEarly();
 
 if ("serviceWorker" in navigator) {
 	window.addEventListener(

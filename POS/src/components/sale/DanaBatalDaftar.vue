@@ -57,7 +57,7 @@
  * Kotak Persetujuan: money of sales the cashier cancelled after treasury accepted the
  * transfer (nextend.dana_batal). The store head chooses refund or the customer's balance.
  */
-import { call } from "@/utils/apiWrapper";
+import { danaPesan, danaPutuskan, pesanDari } from "@/composables/approvalActions";
 import { formatRupiah } from "@/utils/angkaId";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
@@ -72,18 +72,12 @@ const pilihan = reactive({});
 const uang = formatRupiah;
 const waktu = (value) =>
 	value ? new Date(value).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-const pesanDari = (err) => err?.messages?.join("\n") || err?.message || String(err);
 
 async function putuskan(doc) {
 	acting.value = doc.name;
 	try {
-		await call("nextend.dana_batal.putuskan", { asal: doc.asal, perlakuan: pilihan[doc.name] });
-		emit("done", {
-			message:
-				pilihan[doc.name] === "Dititip"
-					? __("Uang {0} dititip sebagai saldo pelanggan.", [uang(doc.total)])
-					: __("Uang {0} akan dikembalikan bagian keuangan ke pelanggan.", [uang(doc.total)]),
-		});
+		await danaPutuskan(doc.asal, pilihan[doc.name]);
+		emit("done", { message: danaPesan(doc, pilihan[doc.name], uang) });
 	} catch (err) {
 		emit("error", pesanDari(err));
 	} finally {

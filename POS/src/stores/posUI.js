@@ -1,4 +1,5 @@
 import { useDialog, useDialogState } from "@/composables/useDialogState";
+import { runTabTransition } from "@/composables/useTabTransition";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
@@ -65,6 +66,8 @@ export const usePOSUIStore = defineStore("posUI", () => {
 
 	// Computed
 	const isDesktop = computed(() => windowWidth.value >= 1024);
+	// Phone layout for SPG / Kepala Toko (tablets from 768 px keep the desktop layout)
+	const isMobileUi = computed(() => windowWidth.value < 768);
 
 	// Actions
 	function setLoading(loading) {
@@ -76,7 +79,11 @@ export const usePOSUIStore = defineStore("posUI", () => {
 	}
 
 	function setMobileTab(tab) {
-		mobileActiveTab.value = tab;
+		if (tab === mobileActiveTab.value) return;
+		// Phone layout: Jual <-> Keranjang slides; elsewhere this is a plain assignment
+		runTabTransition(() => {
+			mobileActiveTab.value = tab;
+		}, tab === "cart" ? "forward" : "back");
 	}
 
 	function showError(title, message, details = "", retryAction = null, retryData = null) {
@@ -214,6 +221,7 @@ export const usePOSUIStore = defineStore("posUI", () => {
 
 		// Computed
 		isDesktop,
+		isMobileUi,
 
 		// Actions
 		setLoading,

@@ -647,6 +647,7 @@
 </template>
 
 <script setup>
+import { confirmAction } from "@/composables/useConfirm";
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
@@ -690,6 +691,8 @@ const props = defineProps({
 	modelValue: Boolean,
 	warehouses: { type: Array, default: () => [] },
 	defaultWarehouse: { type: String, default: "" },
+	// Tab shown when the dialog opens (tuang, opname, upload, riwayat, laporan)
+	initialTab: { type: String, default: "tuang" },
 });
 const emit = defineEmits(["update:modelValue"]);
 
@@ -791,7 +794,7 @@ watch(
 			warehouse.value = props.warehouses.includes(props.defaultWarehouse)
 				? props.defaultWarehouse
 				: props.warehouses[0] || "";
-			tab.value = "tuang";
+			tab.value = props.initialTab;
 			resetUpload();
 			loadUploads();
 		}
@@ -1009,7 +1012,7 @@ async function toggleDetail(name) {
 
 async function cancelUpload(upload) {
 	const name = upload.name;
-	if (!window.confirm(__("Batalkan upload {0}? Periodenya bisa diupload ulang.", [name]))) return;
+	if (!(await confirmAction({ title: __("Batalkan upload {0}? Periodenya bisa diupload ulang.", [name]), danger: true }))) return;
 	cancelling.value = name;
 	historyError.value = "";
 	try {

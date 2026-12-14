@@ -1,16 +1,17 @@
 <template>
-	<div class="flex flex-col h-full bg-gray-50">
+	<div class="flex flex-col h-full bg-gray-50" :class="{ 'items-mobile': mobile }">
 		<!-- Item Groups Filter Tabs -->
 		<div
-			class="px-1.5 sm:px-3 pt-1.5 sm:pt-3 pb-1.5 sm:pb-2 bg-white border-b border-gray-200"
+			class="items-chips px-1.5 sm:px-3 pt-1.5 sm:pt-3 pb-1.5 sm:pb-2 bg-white border-b border-gray-200"
 		>
 			<div
 				class="flex items-center gap-1 sm:gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x snap-mandatory"
 			>
 				<button
 					@click="handleAllFilterClick"
+					:aria-pressed="!activeFilterValue"
 					:class="[
-						'flex items-center px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[10px] sm:text-xs font-medium whitespace-nowrap transition-[background-color,border-color] duration-75 touch-manipulation snap-start flex-shrink-0',
+						'items-chip flex items-center px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[10px] sm:text-xs font-medium whitespace-nowrap transition-[background-color,border-color] duration-75 touch-manipulation snap-start flex-shrink-0',
 						!activeFilterValue
 							? 'bg-blue-50 text-blue-600 border-2 border-blue-500 shadow-sm'
 							: 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 active:bg-gray-100',
@@ -35,8 +36,9 @@
 					v-for="option in activeFilterOptions"
 					:key="option.value"
 					@click="handleFilterClick(option.value)"
+					:aria-pressed="activeFilterValue === option.value"
 					:class="[
-						'flex items-center px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[10px] sm:text-xs font-medium whitespace-nowrap transition-[background-color,border-color] duration-75 touch-manipulation snap-start flex-shrink-0',
+						'items-chip flex items-center px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[10px] sm:text-xs font-medium whitespace-nowrap transition-[background-color,border-color] duration-75 touch-manipulation snap-start flex-shrink-0',
 						activeFilterValue === option.value
 							? 'bg-blue-50 text-blue-600 border-2 border-blue-500 shadow-sm'
 							: 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 active:bg-gray-100',
@@ -60,9 +62,67 @@
 		</div>
 
 		<!-- Search Bar with Barcode Scanner and View Controls -->
-		<div class="px-1.5 sm:px-3 py-1.5 sm:py-2 bg-white border-b border-gray-200">
+		<div class="items-search-bar px-1.5 sm:px-3 py-1.5 sm:py-2 bg-white border-b border-gray-200">
 			<div class="flex items-center gap-1 sm:gap-2">
-				<div class="flex-1 relative min-w-0">
+				<!-- Phone (SPG / Kepala Toko): large search field + square scan button -->
+				<template v-if="mobile">
+					<div class="items-m-search relative min-w-0 flex-1">
+						<svg
+							class="items-m-search-icon"
+							fill="none"
+							stroke="currentColor"
+							viewBox="0 0 24 24"
+							aria-hidden="true"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+							/>
+						</svg>
+						<input
+							id="item-search"
+							name="item-search"
+							ref="searchInputRef"
+							:value="searchTerm"
+							@input="handleSearchInput"
+							@keydown="handleKeyDown"
+							@click="handleSearchClick"
+							type="text"
+							:placeholder="searchPlaceholder"
+							class="items-m-input"
+							:aria-label="__('Search items')"
+						/>
+					</div>
+					<button
+						type="button"
+						class="items-m-scan"
+						:class="{ 'items-m-scan-on': scannerEnabled }"
+						@click="toggleBarcodeScanner"
+						:aria-pressed="scannerEnabled"
+						:aria-label="
+							scannerEnabled
+								? __('Disable barcode scanner')
+								: __('Enable barcode scanner')
+						"
+					>
+						<svg
+							class="h-6 w-6"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							viewBox="0 0 24 24"
+							aria-hidden="true"
+						>
+							<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2" />
+							<path d="M7 8v8M11 8v8M15 8v8M17.5 8v8" />
+						</svg>
+					</button>
+				</template>
+				<div v-if="!mobile" class="flex-1 relative min-w-0">
 					<!-- Search Icon -->
 					<div
 						class="absolute inset-y-0 start-0 ps-2 sm:ps-3 flex items-center pointer-events-none"
@@ -203,7 +263,10 @@
 						</button>
 					</div>
 				</div>
-				<div class="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5 flex-shrink-0">
+				<div
+					v-if="!mobile"
+					class="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5 flex-shrink-0"
+				>
 					<button
 						@click="setViewMode('grid')"
 						:class="[
@@ -262,7 +325,7 @@
 						@click="toggleSortDropdown"
 						data-sort-button
 						:class="[
-							'p-1.5 sm:p-2 rounded-lg transition-[background-color,box-shadow] duration-75 touch-manipulation border',
+							'items-sort-btn p-1.5 sm:p-2 rounded-lg transition-[background-color,box-shadow] duration-75 touch-manipulation border',
 							sortBy
 								? 'bg-blue-50 border-blue-400 text-blue-700 shadow-sm'
 								: 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50 active:bg-gray-100',
@@ -390,7 +453,7 @@
 
 		<!-- Initial Loading State - Show spinner while fetching items -->
 		<div
-			v-if="loading && (!filteredItems || filteredItems.length === 0)"
+			v-if="!mobile && loading && (!filteredItems || filteredItems.length === 0)"
 			class="flex-1 flex items-center justify-center p-3"
 		>
 			<div class="text-center py-8">
@@ -436,9 +499,140 @@
 			</div>
 		</div>
 
+		<!-- Phone catalog (SPG / Kepala Toko): two-column compact cards -->
+		<div v-if="mobile" key="mobile-grid" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+			<div
+				ref="gridScrollContainer"
+				class="items-m-scroll flex-1 overflow-y-auto"
+				style="min-height: 0"
+			>
+				<div v-if="loading && !displayedItems.length" class="items-m-grid" data-test="items-skeleton">
+					<div v-for="n in 6" :key="n" class="items-m-card" style="min-height: 208px" aria-hidden="true">
+						<div class="items-m-img" style="background: none"><SkeletonBlock height="78px" radius="10px" /></div>
+						<div class="flex flex-col gap-1.5" style="min-height: 34px">
+							<SkeletonBlock height="12px" width="90%" />
+							<SkeletonBlock height="12px" width="60%" />
+						</div>
+						<SkeletonBlock class="mt-1" height="11px" width="45%" />
+						<div class="items-m-foot">
+							<SkeletonBlock height="16px" width="55%" />
+							<SkeletonBlock height="36px" width="36px" radius="12px" />
+						</div>
+					</div>
+				</div>
+				<div class="items-m-grid">
+					<div
+						v-for="item in displayedItems"
+						:key="item.item_code"
+						class="items-m-card"
+						data-test="item-card"
+						@pointerdown.passive="markFxSource($event)"
+						@touchstart.passive="getOptimizedClickHandler(item).touchstart"
+						@touchmove.passive="getOptimizedClickHandler(item).touchmove"
+						@touchend.passive="getOptimizedClickHandler(item).touchend"
+						@click="getOptimizedClickHandler(item).click"
+					>
+						<div class="items-m-img">
+							<LazyImage
+								v-if="item.image"
+								:src="item.image"
+								:alt="item.item_name"
+								container-class="relative w-full h-full"
+								img-class="w-full h-full object-cover"
+								root-margin="100px"
+							>
+								<template #error>
+									<MobileIcon name="image" class="items-m-ph" />
+								</template>
+							</LazyImage>
+							<MobileIcon v-else name="image" class="items-m-ph" />
+						</div>
+						<h3 class="items-m-name">
+							{{ item.item_name }}
+							<span v-if="cartStore.itemHasPpn(item)" class="items-m-ppn">PPN</span>
+						</h3>
+						<p
+							v-if="(item.is_stock_item || item.is_bundle) && !item.has_variants"
+							class="items-m-stock"
+							:class="'items-m-stock-' + mobileStock(item).level"
+							@pointerdown="onLongPressStart(item)"
+							@pointerup="onLongPressEnd"
+							@pointercancel="clearLongPress"
+							@pointerleave="clearLongPress"
+						>
+							{{ mobileStock(item).text }}
+						</p>
+						<p v-if="stockBreakdown(item)" class="items-m-breakdown">
+							{{ stockBreakdown(item) }}
+						</p>
+						<div class="items-m-foot">
+							<div class="min-w-0">
+								<span class="items-m-price">{{
+									formatCurrency(item.rate || item.price_list_rate || 0)
+								}}</span>
+								<span class="items-m-uom"
+									>/ {{ item.uom || item.stock_uom || __("Nos", null, "UOM") }}</span
+								>
+							</div>
+							<button
+								type="button"
+								class="items-m-add"
+								:aria-label="__('Tambah {0}', [item.item_name])"
+							>
+								<svg
+									class="h-5 w-5"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2.5"
+									stroke-linecap="round"
+									viewBox="0 0 24 24"
+									aria-hidden="true"
+								>
+									<path d="M12 5v14M5 12h14" />
+								</svg>
+							</button>
+						</div>
+					</div>
+				</div>
+
+				<div v-if="loadingMore" class="flex items-center justify-center py-4">
+					<div class="h-6 w-6 animate-spin rounded-full border-b-2 border-[#B83A23]"></div>
+				</div>
+			</div>
+
+			<div v-if="totalPages > 1" class="items-m-pager">
+				<button
+					type="button"
+					:disabled="currentPage === 1"
+					:aria-label="__('Go to previous page')"
+					@click="previousPage"
+				>
+					&lsaquo;
+				</button>
+				<span>
+					{{ currentPage }} / {{ totalPages }}
+					<small>{{
+						__("{0} - {1} dari {2}", [
+							(currentPage - 1) * itemsPerPage + 1,
+							Math.min(currentPage * itemsPerPage, paginationTotal),
+							paginationTotal,
+						])
+					}}</small>
+				</span>
+				<button
+					type="button"
+					:disabled="currentPage === totalPages"
+					:aria-label="__('Go to next page')"
+					@click="nextPage"
+				>
+					&rsaquo;
+				</button>
+			</div>
+		</div>
+
 		<!-- Grid View -->
 		<div
-			v-if="viewMode === 'grid'"
+			v-if="!mobile && viewMode === 'grid'"
 			key="grid"
 			class="flex-1 flex flex-col overflow-hidden min-h-0"
 		>
@@ -743,7 +937,7 @@
 
 		<!-- Table View -->
 		<div
-			v-if="viewMode === 'list'"
+			v-if="!mobile && viewMode === 'list'"
 			key="list"
 			class="flex-1 flex flex-col overflow-hidden min-h-0"
 		>
@@ -1086,6 +1280,9 @@
 
 <script setup>
 import LazyImage from "@/components/common/LazyImage.vue";
+import MobileIcon from "@/components/mobile/MobileIcon.vue";
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue";
+import { mobileStockLine } from "@/components/mobile/mobileHelpers";
 import WarehouseAvailabilityDialog from "@/components/sale/WarehouseAvailabilityDialog.vue";
 import { useItemSearchStore } from "@/stores/itemSearch";
 import { usePOSCartStore } from "@/stores/posCart";
@@ -1095,6 +1292,8 @@ import { useDialogState } from "@/composables/useDialogState";
 import { useSearchInput } from "@/composables/useSearchInput";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
+import { bumpElement, flyToCart } from "@/composables/useCartFx";
+import { haptic } from "@/composables/useHaptics";
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import {
@@ -1116,6 +1315,11 @@ const props = defineProps({
 		type: String,
 		default: DEFAULT_CURRENCY,
 	},
+	/** Phone layout (SPG / Kepala Toko): compact cards, large search; desktop is untouched */
+	mobile: {
+		type: Boolean,
+		default: false,
+	},
 	/** Cashier: show the camera button for scanning SPG order slips */
 	showOrderCamera: {
 		type: Boolean,
@@ -1127,6 +1331,11 @@ const emit = defineEmits(["item-selected", "pos-order-scanned", "open-order-came
 
 // Use composables
 const { getStockStatus } = useStock();
+
+// Stock line on a phone card: green when plenty, orange-brown when low, muted when out
+function mobileStock(item) {
+	return mobileStockLine(item.actual_qty ?? item.stock_qty ?? 0);
+}
 
 // "MJP 3 · BISC 5" when the branch (Warehouse Group) spans several companies
 function stockBreakdown(item) {
@@ -1321,6 +1530,31 @@ const selectedFilterLabel = computed(() => selectedBrand.value || selectedItemGr
 
 // Watch for cart items and pos profile changes (optimized - uses length + hash instead of deep watch)
 // Tracks: length, item_code, quantity, and amount to detect all cart changes including array replacements
+// Phone only: the tapped card's thumbnail flies to the cart bar, the bar bumps and the
+// phone buzzes. Source is remembered on pointerdown; a stale one (dialog took long) is ignored.
+let fxSource = null;
+function markFxSource(event) {
+	if (!props.mobile) return;
+	const img = event.currentTarget?.querySelector(".items-m-img");
+	const rect = img?.getBoundingClientRect();
+	const src = event.currentTarget?.querySelector("img")?.getAttribute("src") || "";
+	fxSource = rect ? { rect, src, at: Date.now() } : null;
+}
+const totalQty = computed(() =>
+	props.cartItems.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
+);
+watch(totalQty, async (now, before) => {
+	if (!props.mobile || now <= before) return;
+	haptic(12);
+	const source = fxSource && Date.now() - fxSource.at < 2000 ? fxSource : null;
+	fxSource = null;
+	await nextTick();
+	await nextTick();
+	const bar = document.querySelector("[data-test='mobile-cart-bar']");
+	if (source && bar) flyToCart({ fromRect: source.rect, toEl: bar, src: source.src });
+	if (bar) bumpElement(bar.querySelector("[data-bump]"));
+});
+
 watch(
 	() =>
 		`${props.cartItems.length}-${props.cartItems
@@ -1370,6 +1604,7 @@ watch(
 		// Only auto-switch if user hasn't manually set a preference
 		// and we're in grid view with many items
 		if (
+			!props.mobile &&
 			!userManuallySetView.value &&
 			viewMode.value === "grid" &&
 			itemCount > itemThreshold.value

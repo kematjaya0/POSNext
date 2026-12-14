@@ -21,7 +21,7 @@
 		</p>
 		<p v-if="selection.belowAll && context?.enabled" class="mt-1 text-amber-700">{{ __("Di bawah semua acuan harga; perlu approval tertinggi.") }}</p>
 		<p v-if="loading && editable" class="mt-1 text-gray-500">{{ __("Memuat pilihan harga...") }}</p>
-		<p v-if="error" class="mt-1 text-red-700" role="alert">{{ error }}</p>
+		<p v-if="error" class="mt-1 text-red-700 whitespace-normal break-words" role="alert">{{ error }}</p>
 	</div>
 </template>
 
@@ -29,6 +29,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { createResource } from "frappe-ui";
 import { isOffline } from "@/utils/offline";
+import { serverMessage } from "@/utils/errorHandler";
 import { formatCurrency } from "@/utils/currency";
 import { pricingContextKey, selectPriceReference } from "@/utils/itemPricing";
 
@@ -70,7 +71,7 @@ watch(
 			context.value = {...(result?.message ?? result), key};
 			emit("context-change", context.value);
 		} catch (e) {
-			if (current === revision) error.value = e.message || __("Kebijakan harga belum tersedia.");
+			if (current === revision) error.value = serverMessage(e) || e.message || __("Kebijakan harga belum tersedia.");
 		} finally {
 			if (current === revision) loading.value = false;
 		}

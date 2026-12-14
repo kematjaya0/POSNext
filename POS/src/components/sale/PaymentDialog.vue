@@ -16,10 +16,40 @@
 				]"
 				:style="isMobileView ? {} : { maxHeight: dialogContentMaxHeight }"
 			>
+				<!-- Phone layout (Kepala Toko / SPG): big total, method pills, amount received on an
+				     in-app keypad, sticky Bayar. Same state and functions as the rest of the dialog. -->
+				<MobilePaymentPanel
+					v-if="phoneUi"
+					:total="roundCurrency(grandTotal)"
+					:symbol="currencySymbol"
+					:method-name="lastSelectedMethod?.mode_of_payment || ''"
+					:amount="phoneMethodAmount"
+					:due="phoneDue"
+					:remaining="remainingAmount"
+					:change="changeAmount"
+					:overpay-allowed="allowsOverpayment"
+					:is-order="isSalesOrder"
+					:is-cash="isLastMethodCash"
+					:exact-only="phoneExactOnly"
+					:entries="paymentEntries"
+					:can-pay="phoneCanPay"
+					:busy="phoneBusy || isSubmitting"
+					:pay-label="phonePayLabel"
+					:hint="phoneHint"
+					:allow-credit="allowCreditSale && paymentEntries.length === 0"
+					:mode-labels="phoneModeLabels"
+					@set-amount="setMethodAmount"
+					@pas="phoneUsePas"
+					@remove="removePaymentEntry"
+					@select-entry="phoneSelectEntry"
+					@pay="phonePay"
+					@credit="addCreditAccountPayment"
+				/>
 				<!-- Left Column (2/5): Sales Person + Invoice Summary -->
 				<div
 					:class="[
 						'lg:col-span-2 flex flex-col min-h-0',
+						phoneUi ? 'order-4' : '',
 						isSmallMobile ? 'gap-1' : 'gap-1.5',
 						isMobileView ? 'overflow-visible' : 'overflow-hidden',
 					]"
@@ -1379,6 +1409,7 @@
 					ref="rightColumnRef"
 					:class="[
 						'lg:col-span-3 bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
+						phoneUi ? 'order-2' : '',
 						isSmallMobile ? 'p-1.5' : 'p-2 lg:p-3',
 					]"
 					:style="isMobileView ? {} : { minHeight: rightColumnMinHeight }"
@@ -1389,6 +1420,7 @@
 							:class="[
 								'flex items-center justify-between',
 								isSmallMobile ? 'mb-0.5' : 'mb-1 lg:mb-2',
+								phoneUi ? 'hidden' : '',
 							]"
 						>
 							<div
@@ -1440,6 +1472,7 @@
 							v-else-if="filteredPaymentMethods.length > 0"
 							:class="[
 								'flex flex-wrap',
+								phoneUi ? 'pay-pills' : '',
 								isSmallMobile ? 'gap-1' : 'gap-1.5 lg:gap-2',
 							]"
 						>
@@ -1516,7 +1549,7 @@
 											: 'text-blue-600 bg-blue-100',
 									]"
 								>
-									{{ formatCurrency(getMethodTotal(method.mode_of_payment)) }}
+									{{ phoneUi ? rupiahPhone(getMethodTotal(method.mode_of_payment)) : formatCurrency(getMethodTotal(method.mode_of_payment)) }}
 								</span>
 							</button>
 							<!-- nextend cek bayar (D8): modes treasury must check are hidden offline -->
@@ -1735,6 +1768,7 @@
 
 					<!-- Mobile Payment Section - Dynamic & Responsive -->
 					<div
+						v-if="!phoneUi"
 						class="lg:hidden flex flex-col"
 						:class="isSmallMobile ? 'gap-1' : 'gap-1.5'"
 					>
@@ -2386,6 +2420,12 @@ import { useLongPress } from "@/composables/useLongPress";
 import { usePaymentNumpad } from "@/composables/usePaymentNumpad";
 import { useResponsivePayment } from "@/composables/useResponsivePayment";
 import { useQuickAmounts } from "@/composables/useQuickAmounts";
+import MobilePaymentPanel from "@/components/mobile/MobilePaymentPanel.vue";
+import { useBusy } from "@/composables/useBusy";
+import { haptic } from "@/composables/useHaptics";
+import { isMobileUiActive } from "@/composables/useMotion";
+import { usePOSUIStore } from "@/stores/posUI";
+import { rupiah } from "@/components/mobile/paymentKeypad";
 import { transferByCompany } from "@/utils/saleSplit";
 import { dpMinimal, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
 import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
@@ -4116,7 +4156,7 @@ watch(overpayConfirmVisible, (visible) => {
 });
 
 // Add custom amount for a method
-async function addCustomPayment(method, amount) {
+async function addCustomPayment(method, amount, opts = {}) {
 	log.debug("[PaymentDialog] Add custom payment:", {
 		method: method.mode_of_payment,
 		amount: amount,
@@ -4181,7 +4221,7 @@ async function addCustomPayment(method, amount) {
 	// Block the action when adding this payment would cause a large overpayment.
 	// This catches accidental double-adds (e.g., quick amount tap then numpad add)
 	// that would result in giving back excessive change.
-	if (allowsOverpayment.value && isCashPaymentMethod(method)) {
+	if (!opts.skipOverpayConfirm && allowsOverpayment.value && isCashPaymentMethod(method)) {
 		const grandTotal = roundCurrency(props.grandTotal);
 		const newTotal = roundCurrency(totalPaid.value + amt);
 		const overpay = newTotal - grandTotal;
@@ -4267,6 +4307,99 @@ function addCreditAccountPayment() {
 function clearAll() {
 	paymentEntries.value = [];
 	customAmount.value = "";
+}
+
+// ===========================================
+// Phone payment entry (MobilePaymentPanel). The panel only shows state and reports taps;
+// every rule is still the one above (addCustomPayment, canComplete, completePayment).
+// ===========================================
+const uiStore = usePOSUIStore();
+const phoneUi = computed(() => {
+	void show.value; // decided afresh each time the dialog opens
+	return uiStore.isMobileUi && isMobileUiActive();
+});
+const { busy: phoneBusy, run: phoneRun } = useBusy();
+// Pill badges on the phone use the same Rp format as the keypad panel (no decimals)
+const rupiahPhone = (n) => rupiah(n, currencySymbol.value);
+
+// What the selected method has been given so far
+const phoneMethodAmount = computed(() =>
+	lastSelectedMethod.value
+		? roundCurrency(getMethodTotal(lastSelectedMethod.value.mode_of_payment))
+		: 0
+);
+// What the selected method has to cover: the bill minus what the other methods already pay
+const phoneDue = computed(() => {
+	const others = totalPaid.value - phoneMethodAmount.value;
+	return Math.max(0, roundCurrency(roundCurrency(props.grandTotal) - others));
+});
+const phoneExactOnly = computed(
+	() =>
+		isExactAmountModeActive.value &&
+		!!lastSelectedMethod.value &&
+		!isCashPaymentMethod(lastSelectedMethod.value)
+);
+const phoneModeLabels = computed(() =>
+	Object.fromEntries(paymentMethods.value.map((m) => [m.mode_of_payment, __(m.mode_of_payment)]))
+);
+const phoneCanPay = computed(() => canComplete.value && !props.isSubmitting);
+const phonePayLabel = computed(() =>
+	paymentButtonText.value === __("Complete Payment") ? __("Bayar") : paymentButtonText.value
+);
+// Why Bayar is off when it is not the amount (the amount shows as Kurang under the display)
+const phoneHint = computed(() => {
+	if (phoneCanPay.value) return "";
+	if (!isDeliveryValid.value) return __("Isi alamat pengiriman di bagian bawah.");
+	if (!isFakturValid.value) return __("Lengkapi data faktur pajak di bagian bawah.");
+	if (requiresCustomerForPayment.value && !hasCustomerForPayment.value) {
+		return __("Pilih pelanggan dulu untuk metode ini.");
+	}
+	if (orderBlockReason.value) return orderBlockReason.value;
+	if (!isExactAmountValid.value) return __("Total harus sama dengan tagihan.");
+	return "";
+});
+
+// "Uang diterima" is set, not added: the keypad edits the amount the method already has.
+// A rule that refuses the new amount (addCustomPayment warns) keeps the old one.
+async function setMethodAmount(amount) {
+	const method = lastSelectedMethod.value;
+	if (!method) return;
+	const before = paymentEntries.value;
+	const sameMethod = (e) => e.mode_of_payment === method.mode_of_payment && !e.is_customer_credit;
+	paymentEntries.value = before.filter((e) => !sameMethod(e));
+	if (!(amount > 0)) return;
+	await addCustomPayment(method, amount, { skipOverpayConfirm: true });
+	if (!paymentEntries.value.some(sameMethod)) paymentEntries.value = before;
+}
+
+function phoneUsePas() {
+	setMethodAmount(phoneDue.value);
+}
+
+function phoneSelectEntry(entry) {
+	const method = paymentMethods.value.find((m) => m.mode_of_payment === entry.mode_of_payment);
+	if (method) selectPaymentMethod(method);
+}
+
+function removePaymentEntry(entry) {
+	paymentEntries.value = paymentEntries.value.filter((e) => e !== entry);
+}
+
+async function phonePay() {
+	if (!phoneCanPay.value) return;
+	await phoneRun(async () => {
+		// The keypad sets amounts without the "Large Overpayment" question; ask once here.
+		const grand = roundCurrency(props.grandTotal);
+		if (allowsOverpayment.value && grand > 0 && changeAmount.value > grand) {
+			const confirmed = await showOverpayConfirm({
+				title: __("Large Overpayment"),
+				message: __("Change due would be {0}. Continue?", [formatCurrency(changeAmount.value)]),
+			});
+			if (!confirmed) return;
+		}
+		await completePayment();
+		if (!show.value) haptic(25);
+	});
 }
 
 async function completePayment() {

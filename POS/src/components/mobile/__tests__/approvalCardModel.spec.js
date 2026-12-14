@@ -1,0 +1,163 @@
+import { describe, expect, it, vi } from "vitest"
+vi.mock("@/utils/apiWrapper", () => ({ call: vi.fn() }))
+
+globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i])
+
+import { buildCard, JENIS_KEYS, rincianLines, sisaWaktu, waktuLalu } from "@/components/mobile/approvals/approvalCardModel"
+
+const NOW = new Date("2026-12-14T12:00:00")
+
+const ROWS = {
+	tuang_tinta: {
+		name: "TUA-1", brand: "PROPAN", cabang: "Utama", status: "Baru", posting_date: "2026-12-14", posting_time: "11:30:00",
+		diajukan_oleh: "Siti", warehouse: "W1", gudang: "Gudang Tinta",
+		tinta: [{ item_code: "A", item_name: "TINTA PROPAN BLUE", qty_kemasan: 2, uom: "Botol" }],
+		foto: ["/files/a.jpg"], bisa_setujui: true, bisa_batal: true, perlu_alasan: false,
+	},
+	opname_kanister: {
+		name: "OPK-1", brand: "PROPAN", cabang: "Utama", posting_date: "2026-12-14", posting_time: "10:00:00", diajukan_oleh: "Siti",
+		tinta: [{ item_code: "A", item_name: "TINTA PROPAN BLUE", sisa_ml: 1250.5 }], foto: [], bisa_setujui: true,
+	},
+	batal_nota: {
+		name: "BTN-1", creation: "2026-12-14 11:00:00", cabang: "Utama", kasir: "Dewi", alasan: "Salah input", keterangan: "Detail keterangan",
+		nota: [{ name: "N1", company: "PT", customer_name: "CV Abadi", grand_total: 4875000 }, { name: "N2", company: "CV", customer_name: "CV Abadi", grand_total: 125000 }],
+		barang: [{ item_name: "Cat", qty: 12, uom: "Pail", stok_komputer: 4, stock_uom: "Pail" }],
+		total_tunai: 2000000, total_non_tunai: 3000000, perlu_pilihan_dana: true, foto: [],
+	},
+	dana_batal: {
+		name: "T1", asal: "T1", creation: "2026-12-14 09:00:00", cabang: "Utama", kasir: "Dewi", customer_name: "Toko Sinar", total: 15250000, keterangan: "Barang kosong",
+		uang: [{ payment_entry: "P1", company: "PT", mode_of_payment: "Transfer BCA", amount: 15250000 }],
+	},
+	referensi_dobel: {
+		name: "TRF-1", creation: "2026-12-14 11:50:00", cabang: "Utama", kasir: "Dewi", customer_name: "Sumber", total: 3250000, no_referensi: "BCA123",
+		dokumen: ["SO-1", "N-2"], pesan: "No. referensi sudah dipakai", catatan_kasir: "bukti ada", transfer_lama: "TRF-0", status_lama: "Diterima",
+	},
+	approval_penjualan: {
+		name: "SAR-1", sales_docname: "N-30", customer: "CV Abadi", cabang: "Utama", creation: "2026-12-14 11:55:00",
+		requested_by_name: "Dewi", requested_by_role: "Kasir", max_discount_percent: 12.5, grand_total: 18750000, seconds_left: 540, item_count: 5,
+		item_preview: [{ item_code: "A", item_name: "Cat", qty: 12, uom: "Pail" }],
+	},
+}
+
+describe("approvalCardModel", () => {
+	it("covers every jenis the server sends", () => {
+		expect(JENIS_KEYS.sort()).toEqual(Object.keys(ROWS).sort())
+	})
+
+	it("tuang_tinta: title, subject, count, meta, tinta lines, foto, both actions", () => {
+		const c = buildCard("tuang_tinta", ROWS.tuang_tinta)
+		expect(c.title).toBe("Tuang tinta")
+		expect(c.subject).toBe("PROPAN")
+		expect(c.amountText).toBe("1 tinta")
+		expect(c.meta).toBe("Siti · Utama")
+		expect(c.snippet).toBe("BLUE 2 Botol")
+		expect(c.sections[0].lines[0]).toEqual({ title: "BLUE", right: "2 Botol" })
+		expect(c.fotos).toEqual(["/files/a.jpg"])
+		expect(c.facts.map((f) => f.label)).toEqual(["Cabang", "Diajukan oleh", "Waktu", "No. dokumen", "Dari gudang"])
+		expect(c.approve.label).toBe("Setujui")
+		expect(c.reject).toMatchObject({ label: "Batalkan", required: false, confirmLabel: "Batalkan permohonan" })
+	})
+
+	it("tuang_tinta already approved: only Batalkan, reason required, stock wording", () => {
+		const c = buildCard("tuang_tinta", { ...ROWS.tuang_tinta, status: "Disetujui", diputuskan_oleh: "Agus", bisa_setujui: false, perlu_alasan: true, alasan_batal: "salah" })
+		expect(c.approve).toBeNull()
+		expect(c.reject).toMatchObject({ required: true, confirmLabel: "Batalkan & kembalikan stok" })
+		expect(c.chips).toEqual([{ text: "Disetujui", tone: "ok" }])
+		expect(c.facts.find((f) => f.label === "Keputusan").value).toBe("Disetujui Agus")
+		expect(c.paragraphs[0].text).toBe("Alasan: salah")
+	})
+
+	it("opname_kanister: ml lines, Periksa flow flag, notice when the server forbids deciding", () => {
+		const c = buildCard("opname_kanister", ROWS.opname_kanister)
+		expect(c.subject).toBe("PROPAN")
+		expect(c.sections[0].lines[0].right).toBe("1.250,5 ml")
+		expect(c.opname).toBe(true)
+		expect(c.reject.required).toBe(true)
+		const x = buildCard("opname_kanister", { ...ROWS.opname_kanister, bisa_setujui: false, alasan_tidak_bisa: "Diajukan sendiri" })
+		expect(x.approve).toBeNull()
+		expect(x.reject).toBeNull()
+		expect(x.notice).toEqual({ text: "Diajukan sendiri", tone: "danger" })
+	})
+
+	it("batal_nota: amount is the sum of the invoices, choice needed, nota and barang sections", () => {
+		const c = buildCard("batal_nota", ROWS.batal_nota)
+		expect(c.title).toBe("Batal nota")
+		expect(c.subject).toBe("CV Abadi (+1 nota)")
+		expect(c.amount).toBe(5000000)
+		expect(c.snippet).toBe("Salah input")
+		expect(c.choice).toBe(true)
+		expect(c.choiceAmount).toBe("Rp 3.000.000")
+		expect(c.sections.map((s) => s.title)).toEqual(["Nota", "Barang"])
+		expect(c.sections[1].lines[0]).toMatchObject({ sub: "Terjual 12 Pail", right: "Stok komputer 4 Pail" })
+		expect(c.paragraphs[0].text).toBe("Detail keterangan")
+		expect(c.confirmApprove.title).toBe("Batalkan nota N1, N2?")
+		expect(c.reject.required).toBe(true)
+		expect(c.facts.find((f) => f.label === "Tunai").value).toBe("Rp 2.000.000")
+	})
+
+	it("batal_nota without transfer money needs no choice", () => {
+		const c = buildCard("batal_nota", { ...ROWS.batal_nota, total_non_tunai: 0, perlu_pilihan_dana: false })
+		expect(c.choice).toBe(false)
+		expect(c.chips).toEqual([])
+	})
+
+	it("dana_batal: single decision with a mandatory choice, no reject", () => {
+		const c = buildCard("dana_batal", ROWS.dana_batal)
+		expect(c.subject).toBe("Toko Sinar")
+		expect(c.amount).toBe(15250000)
+		expect(c.choice).toBe(true)
+		expect(c.reject).toBeNull()
+		expect(c.approve.label).toBe("Simpan keputusan")
+		expect(c.sections[0].lines[0]).toEqual({ title: "Transfer BCA", sub: "PT", right: "Rp 15.250.000" })
+	})
+
+	it("referensi_dobel: message, kasir note, previous transfer, reason required", () => {
+		const c = buildCard("referensi_dobel", ROWS.referensi_dobel)
+		expect(c.amount).toBe(3250000)
+		expect(c.paragraphs.map((p) => p.text)).toEqual(["No. referensi sudah dipakai", "Catatan kasir: bukti ada"])
+		expect(c.facts.find((f) => f.label === "Transfer sebelumnya").value).toBe("TRF-0 · Diterima")
+		expect(c.facts.find((f) => f.label === "Dokumen").value).toBe("SO-1, N-2")
+		expect(c.reject).toMatchObject({ required: true, confirmLabel: "Tolak transfer" })
+	})
+
+	it("approval_penjualan: amount, discount, urgency chip, price lines come later", () => {
+		const c = buildCard("approval_penjualan", ROWS.approval_penjualan)
+		expect(c.subject).toBe("CV Abadi")
+		expect(c.amount).toBe(18750000)
+		expect(c.meta).toBe("Dewi (Kasir) · Utama")
+		expect(c.snippet).toBe("Diskon tertinggi 12,5% · 5 barang")
+		expect(c.chips).toEqual([{ text: "Sisa 9 menit", tone: "warn" }])
+		expect(c.rincian).toBe(true)
+		expect(c.sections[0].lines.at(-1).title).toBe("+4 barang lain")
+		expect(sisaWaktu({ seconds_left: -5 })).toEqual({ text: "Waktu habis", expired: true })
+		expect(sisaWaktu({ seconds_left: null })).toEqual({ text: "", expired: false })
+	})
+
+	it("rincianLines compares normal and sold price", () => {
+		const [l] = rincianLines([{ item_name: "Cat", qty: 2, uom: "Pail", sell_price: 100000, rate: 90000, discount_percent: 10, reason: "proyek" }])
+		expect(l).toMatchObject({ title: "Cat", sub: "2 Pail · normal Rp 100.000, jual Rp 90.000", right: "10%", tone: "danger", note: "proyek" })
+	})
+
+	it("sparse rows never throw and keep sane defaults", () => {
+		for (const key of JENIS_KEYS) {
+			const c = buildCard(key, { name: "X" })
+			expect(c.id).toBe("X")
+			expect(Array.isArray(c.chips)).toBe(true)
+			expect(Array.isArray(c.sections)).toBe(true)
+			expect(c.meta).toBe("")
+		}
+		expect(buildCard("batal_nota", { name: "X" }).amount).toBe(0)
+		expect(buildCard("nope", { name: "X" }).title).toBe("nope")
+		expect(buildCard("tuang_tinta", null).id).toBeUndefined()
+	})
+
+	it("waktuLalu", () => {
+		expect(waktuLalu("2026-12-14 11:59:30", NOW)).toBe("Baru saja")
+		expect(waktuLalu("2026-12-14 11:55:00", NOW)).toBe("5 mnt lalu")
+		expect(waktuLalu("2026-12-14 09:00:00", NOW)).toBe("3 jam lalu")
+		expect(waktuLalu("2026-12-13 08:00:00", NOW)).toBe("Kemarin")
+		expect(waktuLalu("2026-12-10 08:00:00", NOW)).toBe("4 hari lalu")
+		expect(waktuLalu("2026-11-01 08:00:00", NOW)).toBe("1 Nov")
+		expect(waktuLalu("", NOW)).toBe("")
+	})
+})

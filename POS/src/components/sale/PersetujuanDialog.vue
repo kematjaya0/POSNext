@@ -1,7 +1,21 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Perlu Persetujuan'), size: '4xl' }">
+	<component
+		:is="asPage ? PageFrame : Dialog"
+		v-model="show"
+		:options="asPage ? { size: '4xl' } : { title: __('Perlu Persetujuan'), size: '4xl' }"
+	>
 		<template #body-content>
-			<div class="flex flex-col gap-3 text-start" data-test="kotak-persetujuan">
+			<ApprovalsPage
+				v-if="asPage"
+				v-model:active="jenis"
+				:jenis-list="ringkasan.jenis"
+				:items="items"
+				:loading="loading"
+				:error="error"
+				@refresh="muat"
+				@done="selesai"
+			/>
+			<div v-else class="flex flex-col gap-3 text-start" data-test="kotak-persetujuan">
 				<div class="flex flex-wrap items-center gap-2">
 					<div class="inline-flex rounded-lg bg-gray-100 p-1" role="tablist">
 						<button
@@ -38,8 +52,18 @@
 					{{ notice }}
 				</p>
 
+				<div v-if="asPage && loading && !items.length" class="flex flex-col gap-3" data-test="setujui-skeleton" aria-hidden="true">
+					<div v-for="n in 3" :key="n" class="rounded-xl border border-gray-200 bg-white p-3">
+						<SkeletonBlock height="16px" width="60%" />
+						<SkeletonBlock class="mt-2" height="12px" width="85%" />
+						<div class="mt-3 flex gap-2">
+							<SkeletonBlock height="40px" radius="8px" />
+							<SkeletonBlock height="40px" radius="8px" />
+						</div>
+					</div>
+				</div>
 				<TuangTintaDaftar
-					v-if="jenis === 'tuang_tinta'"
+					v-else-if="jenis === 'tuang_tinta'"
 					:items="items"
 					:loading="loading"
 					:kosong="__('Tidak ada permohonan tuang yang menunggu persetujuan Anda.')"
@@ -84,10 +108,16 @@
 				/>
 			</div>
 		</template>
-	</Dialog>
+	</component>
 </template>
 
 <script setup>
+import ApprovalsPage from "@/components/mobile/approvals/ApprovalsPage.vue";
+import PageFrame from "@/components/mobile/PageFrame.vue";
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue";
+import { haptic } from "@/composables/useHaptics";
+import { useToast } from "@/composables/useToast";
+import { useTopProgress } from "@/composables/useTopProgress";
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { ref, watch } from "vue";
@@ -104,6 +134,8 @@ const props = defineProps({
 	modelValue: Boolean,
 	// Ringkasan dari POSSale (angka menu/banner); dialog memuat ulang sendiri saat dibuka.
 	initial: { type: Object, default: () => ({ total: 0, jenis: [] }) },
+	// Phone layout: render the content as a page instead of a Dialog
+	asPage: { type: Boolean, default: false },
 });
 const emit = defineEmits(["update:modelValue", "changed"]);
 
@@ -115,6 +147,8 @@ const itemsJenis = ref("");
 const loading = ref(false);
 const error = ref("");
 const notice = ref("");
+const progress = useTopProgress();
+const { showSuccess } = useToast();
 
 watch(
 	() => props.modelValue,
@@ -137,6 +171,7 @@ function pesanDari(err) {
 async function muat() {
 	loading.value = true;
 	error.value = "";
+	progress.start();
 	try {
 		ringkasan.value = (await call(`${METHOD}.ringkasan`)) || ringkasan.value;
 		emit("changed", ringkasan.value);
@@ -151,6 +186,7 @@ async function muat() {
 		error.value = pesanDari(err);
 	} finally {
 		loading.value = false;
+		progress.done();
 	}
 }
 
@@ -170,8 +206,11 @@ async function muatDaftar() {
 }
 
 async function selesai({ message }) {
+	haptic(15);
 	error.value = "";
-	notice.value = message;
+	// Phone: the decision is confirmed by a snackbar and the card leaving the list.
+	if (props.asPage) showSuccess(message);
+	else notice.value = message;
 	await muat();
 }
 

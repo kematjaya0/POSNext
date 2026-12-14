@@ -69,7 +69,7 @@
  * (nextend.referensi_dobel). Kepala Toko menyetujui supaya treasury bisa memutuskan, atau
  * menolak dengan alasan; transfer yang ditolak kembali ke kasir.
  */
-import { call } from "@/utils/apiWrapper";
+import { dobelPesan, dobelPutuskan, pesanDari } from "@/composables/approvalActions";
 import { formatRupiah } from "@/utils/angkaId";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
@@ -83,19 +83,13 @@ const tolak = reactive({ name: "", alasan: "" });
 const uang = formatRupiah;
 const waktu = (value) =>
 	value ? new Date(value).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-const pesanDari = (err) => err?.messages?.join("\n") || err?.message || String(err);
 
 async function putuskan(doc, keputusan, alasan) {
 	acting.value = doc.name;
 	try {
-		await call("nextend.referensi_dobel.putuskan", { name: doc.name, keputusan, alasan });
+		await dobelPutuskan(doc.name, keputusan, alasan);
 		tolak.name = "";
-		emit("done", {
-			message:
-				keputusan === "setuju"
-					? __("No. referensi disetujui. Treasury sekarang bisa memeriksa transfer {0}.", [doc.name])
-					: __("Transfer {0} ditolak. Kasir akan diberi tahu alasannya.", [doc.name]),
-		});
+		emit("done", { message: dobelPesan(doc, keputusan) });
 	} catch (err) {
 		emit("error", pesanDari(err));
 	} finally {

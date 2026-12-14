@@ -100,12 +100,16 @@
 </template>
 
 <script setup>
-import { call } from "@/utils/apiWrapper";
+import {
+	pesanDari,
+	tuangBatalPesan,
+	tuangBatalkan,
+	tuangSetujui,
+	tuangSetujuiPesan,
+} from "@/composables/approvalActions";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
 import FotoDaftar from "./FotoDaftar.vue";
-
-const METHOD = "nextend.tuang_tinta";
 
 defineProps({
 	items: { type: Array, default: () => [] },
@@ -135,14 +139,10 @@ function shortName(name, brandName) {
 	return rest.length ? rest.join(" ") : name;
 }
 
-function pesanDari(err) {
-	return err?.messages?.join("\n") || err?.message || String(err);
-}
-
-async function aksi(doc, method, args, message) {
+async function aksi(doc, action, message) {
 	acting.value = doc.name;
 	try {
-		await call(`${METHOD}.${method}`, { name: doc.name, ...args });
+		await action();
 		batal.name = "";
 		emit("done", { message });
 	} catch (err) {
@@ -153,14 +153,10 @@ async function aksi(doc, method, args, message) {
 }
 
 function setujui(doc) {
-	return aksi(doc, "setujui", {}, __("Tuang {0} disetujui, stok sudah dipotong.", [doc.name]));
+	return aksi(doc, () => tuangSetujui(doc.name), tuangSetujuiPesan(doc));
 }
 
 function konfirmasiBatal(doc) {
-	const message =
-		doc.status === "Disetujui"
-			? __("Tuang {0} dibatalkan, stok dikembalikan.", [doc.name])
-			: __("Permohonan {0} dibatalkan.", [doc.name]);
-	return aksi(doc, "batalkan", { alasan: batal.alasan.trim() }, message);
+	return aksi(doc, () => tuangBatalkan(doc.name, batal.alasan.trim()), tuangBatalPesan(doc));
 }
 </script>

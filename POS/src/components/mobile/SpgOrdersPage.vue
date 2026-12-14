@@ -1,0 +1,207 @@
+<template>
+	<div class="flex flex-col gap-3 p-4" data-test="spg-orders-page">
+		<div v-if="loading && !orders.length" class="flex flex-col gap-3" data-test="orders-skeleton">
+			<div
+				v-for="n in 3"
+				:key="n"
+				class="rounded-xl border border-gray-200 bg-white p-4"
+				aria-hidden="true"
+			>
+				<SkeletonBlock height="20px" width="55%" />
+				<SkeletonBlock class="mt-2" height="14px" width="70%" />
+				<SkeletonBlock class="mt-1.5" height="12px" width="40%" />
+				<div class="mt-3 flex gap-2">
+					<SkeletonBlock height="44px" radius="8px" />
+					<SkeletonBlock height="44px" radius="8px" />
+					<SkeletonBlock height="44px" radius="8px" />
+				</div>
+			</div>
+		</div>
+
+		<div v-else-if="orders.length === 0" class="py-10 text-center">
+			<p class="text-sm font-medium">
+				{{ __("Tidak ada pesanan yang menunggu pembayaran") }}
+			</p>
+		</div>
+
+		<article
+			v-for="order in sortedOrders"
+			:key="order.name"
+			class="rounded-xl border bg-white p-4"
+			:class="order.name === highlight?.name ? 'border-[#DC4C31]' : 'border-gray-200'"
+			:data-order="order.name"
+		>
+			<p
+				v-if="order.name === highlight?.name"
+				class="mb-2 text-xs font-semibold text-[#2F6B4F]"
+			>
+				{{ __("Pesanan tersimpan. Tunjukkan kode ini ke kasir.") }}
+			</p>
+			<div class="flex items-center gap-2">
+				<span class="text-base font-semibold" data-test="order-name">{{ order.name }}</span>
+				<span
+					v-if="order.dikirim"
+					class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+				>
+					{{ __("Dikirim") }}
+				</span>
+			</div>
+			<div class="mt-0.5 text-sm text-[#5F6B78]">
+				{{ order.total_qty }} {{ __("item") }} ·
+				{{ formatCurrency(order.grand_total, currency) }}
+			</div>
+			<div class="text-xs text-[#5F6B78]">{{ String(order.creation || "").slice(0, 16) }}</div>
+
+			<div
+				v-if="qrOf(order)"
+				class="mx-auto mt-3 w-48 max-w-full rounded-lg border border-gray-200 bg-white p-2"
+				data-test="order-qr"
+				v-html="qrOf(order)"
+			/>
+
+			<div class="mt-3 flex flex-wrap gap-2">
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
+					:disabled="Boolean(busy) || Boolean(editing)"
+					data-action="qr"
+					@click="toggleQr(order)"
+				>
+					<MobileSpinner v-if="busy === order.name + ':qr'" class="me-1" />
+					{{ qrOf(order) ? __("Sembunyikan kode") : __("Tampilkan kode") }}
+				</button>
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
+					:disabled="Boolean(busy) || Boolean(editing)"
+					data-action="ubah"
+					@click="emit('edit-order', order.name)"
+				>
+					<MobileSpinner v-if="editing === order.name" class="me-1" />
+					{{ __("Ubah") }}
+				</button>
+				<button
+					type="button"
+					class="min-h-[44px] flex-1 rounded-lg bg-[#B83A23] px-3 text-sm font-medium text-white disabled:opacity-60"
+					:disabled="Boolean(busy) || Boolean(editing)"
+					data-action="batal"
+					@click="askCancel(order.name)"
+				>
+					<MobileSpinner v-if="busy === order.name + ':cancel'" class="me-1" />
+					{{ busy === order.name + ':cancel' ? __("Membatalkan...") : __("Batalkan") }}
+				</button>
+			</div>
+		</article>
+		<ConfirmSheet
+			v-model="confirmOpen"
+			danger
+			:title="__('Batalkan pesanan {0}?', [pendingCancel])"
+			:message="__('Stok yang dikunci dilepas dan pesanan tidak bisa lagi dibayar di kasir.')"
+			:confirm-label="__('Ya, batalkan')"
+			:cancel-label="__('Tidak')"
+			@confirm="cancel(pendingCancel)"
+		/>
+	</div>
+</template>
+
+<script setup>
+import ConfirmSheet from "@/components/mobile/ConfirmSheet.vue"
+import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
+import { useToast } from "@/composables/useToast"
+import { useTopProgress } from "@/composables/useTopProgress"
+import { call } from "@/utils/apiWrapper"
+import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency"
+import { computed, onMounted, reactive, ref } from "vue"
+
+const props = defineProps({
+	currency: { type: String, default: DEFAULT_CURRENCY },
+	// Order just saved on this phone (create_order result, with qr_svg): shown first, QR open
+	highlight: { type: Object, default: null },
+	// Name of the order being loaded into the cart ("Ubah" in flight), "" when none
+	editing: { type: String, default: "" },
+})
+const emit = defineEmits(["edit-order", "orders-changed"])
+
+const { showSuccess, showError } = useToast()
+const progress = useTopProgress()
+
+const orders = ref([])
+const loading = ref(false)
+const busy = ref(null)
+const confirmOpen = ref(false)
+const pendingCancel = ref("")
+// order name -> qr svg (from the server, same payload as the printed slip)
+const qr = reactive({})
+
+const sortedOrders = computed(() =>
+	[...orders.value].sort(
+		(a, b) =>
+			Number(b.name === props.highlight?.name) -
+			Number(a.name === props.highlight?.name),
+	),
+)
+
+function errorMessage(error, fallback) {
+	return error?.messages?.[0] || error?.message || fallback
+}
+
+function qrOf(order) {
+	if (order.name === props.highlight?.name && !(order.name in qr))
+		return props.highlight.qr_svg
+	return qr[order.name] || ""
+}
+
+async function loadOrders() {
+	loading.value = true
+	progress.start()
+	try {
+		orders.value = (await call("nextend.pos_order.get_my_orders")) || []
+		emit("orders-changed", orders.value)
+	} catch (error) {
+		showError(errorMessage(error, __("Gagal memuat pesanan")))
+	} finally {
+		loading.value = false
+		progress.done()
+	}
+}
+
+async function toggleQr(order) {
+	if (qrOf(order)) {
+		qr[order.name] = ""
+		return
+	}
+	busy.value = `${order.name}:qr`
+	try {
+		qr[order.name] =
+			(await call("nextend.pos_order.get_order", { name: order.name }))
+				?.qr_svg || ""
+	} catch (error) {
+		showError(errorMessage(error, __("Gagal memuat kode pesanan")))
+	} finally {
+		busy.value = null
+	}
+}
+
+function askCancel(name) {
+	pendingCancel.value = name
+	confirmOpen.value = true
+}
+
+async function cancel(name) {
+	if (busy.value) return
+	busy.value = `${name}:cancel`
+	try {
+		await call("nextend.pos_order.cancel_order", { name })
+		showSuccess(__("Pesanan {0} dibatalkan", [name]))
+		await loadOrders()
+	} catch (error) {
+		showError(errorMessage(error, __("Gagal membatalkan pesanan")))
+	} finally {
+		busy.value = null
+	}
+}
+
+onMounted(loadOrders)
+defineExpose({ loadOrders })
+</script>

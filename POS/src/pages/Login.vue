@@ -1,104 +1,99 @@
 <template>
-	<div
-		class="min-h-screen flex flex-col items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8"
-	>
-		<div class="max-w-md w-full space-y-8">
-			<div class="text-center">
-				<h2 class="mt-6 text-3xl font-extrabold text-gray-900">
-					{{ __("Sign in to POS Next") }}
-				</h2>
-				<p class="mt-2 text-sm text-gray-600">
-					{{ __("Access your point of sale system") }}
-				</p>
-			</div>
+	<div class="login-page">
+		<div class="login-card">
+			<header class="login-head">
+				<img
+					class="login-logo"
+					:src="LOGO_SRC"
+					alt=""
+					width="72"
+					height="72"
+				/>
+				<h1 class="login-title">NextPOS</h1>
+				<p class="login-sub">{{ __("Masuk untuk mulai berjualan") }}</p>
+			</header>
 
-			<div class="bg-white py-8 px-6 shadow rounded-lg">
-				<form class="space-y-6" @submit.prevent="submit">
-					<div v-if="session.login.error" class="rounded-md bg-red-50 p-4">
-						<div class="flex">
-							<div class="flex-shrink-0">
-								<svg
-									class="h-5 w-5 text-red-400"
-									viewBox="0 0 20 20"
-									fill="currentColor"
-								>
-									<path
-										fill-rule="evenodd"
-										d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
-										clip-rule="evenodd"
-									/>
-								</svg>
-							</div>
-							<div class="ml-3">
-								<h3 class="text-sm font-medium text-red-800">
-									{{ __("Login Failed") }}
-								</h3>
-								<div class="mt-2 text-sm text-red-700">
-									<p>{{ session.login.error.messages.join("\n") }}</p>
-								</div>
-							</div>
-						</div>
-					</div>
+			<form
+				class="login-form"
+				:class="{ 'login-shake': shaking }"
+				novalidate
+				@submit.prevent="submit"
+				@animationend="shaking = false"
+			>
+				<div class="login-field">
+					<label class="login-label" for="login-user">{{ __("User ID / Email") }}</label>
+					<input
+						id="login-user"
+						ref="userInput"
+						v-model="loginForm.email"
+						class="login-input"
+						name="email"
+						type="text"
+						inputmode="email"
+						autocomplete="username"
+						autocapitalize="none"
+						:autocorrect.attr="'off'"
+						spellcheck="false"
+						enterkeyhint="next"
+						:disabled="session.login.loading"
+						@keydown.enter.prevent="focusPassword"
+					/>
+				</div>
 
-					<div>
-						<Input
-							v-model="loginForm.email"
-							required
-							name="email"
-							type="text"
-							:placeholder="__('Enter your username or email')"
-							:label="__('User ID / Email')"
+				<div class="login-field">
+					<label class="login-label" for="login-pass">{{ __("Password") }}</label>
+					<div class="login-pass-wrap">
+						<input
+							id="login-pass"
+							ref="passInput"
+							v-model="loginForm.password"
+							class="login-input login-input-pass"
+							name="password"
+							:type="showPassword ? 'text' : 'password'"
+							autocomplete="current-password"
+							autocapitalize="none"
+							:autocorrect.attr="'off'"
+							spellcheck="false"
+							enterkeyhint="go"
 							:disabled="session.login.loading"
 						/>
-					</div>
-
-					<div>
-						<label class="block">
-							<span class="mb-2 block text-sm leading-4 text-gray-700">{{
-								__("Password")
-							}}</span>
-							<div class="relative">
-								<input
-									v-model="loginForm.password"
-									required
-									name="password"
-									:type="showPassword ? 'text' : 'password'"
-									:placeholder="__('Enter your password')"
-									:disabled="session.login.loading"
-									class="form-input block w-full border-gray-400 placeholder-gray-500 pe-10"
-								/>
-								<button
-									type="button"
-									@click="showPassword = !showPassword"
-									class="absolute inset-y-0 end-0 flex items-center pe-3 text-gray-600 hover:text-gray-800 transition-colors focus:outline-none"
-									:disabled="session.login.loading"
-									tabindex="-1"
-									:aria-label="
-										showPassword ? __('Hide password') : __('Show password')
-									"
-								>
-									<FeatherIcon
-										:name="showPassword ? 'eye-off' : 'eye'"
-										class="h-5 w-5"
-										:stroke-width="2"
-									/>
-								</button>
-							</div>
-						</label>
-					</div>
-
-					<div>
-						<Button
-							:loading="session.login.loading"
-							variant="solid"
-							class="w-full py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
-							type="submit"
+						<button
+							type="button"
+							class="login-eye"
+							data-test="toggle-password"
+							:aria-label="showPassword ? __('Hide password') : __('Show password')"
+							:aria-pressed="showPassword"
+							:disabled="session.login.loading"
+							@click="showPassword = !showPassword"
 						>
-							{{ session.login.loading ? __("Signing in...") : __("Sign in") }}
-						</Button>
+							<FeatherIcon
+								:name="showPassword ? 'eye-off' : 'eye'"
+								class="h-5 w-5"
+								:stroke-width="2"
+							/>
+						</button>
 					</div>
-				</form>
-			</div>
+				</div>
+
+				<div v-if="offlineMessage" class="login-error" role="alert" data-test="login-offline">
+					<p>{{ offlineMessage }}</p>
+				</div>
+				<div v-else-if="session.login.error" class="login-error" role="alert" data-test="login-error">
+					<strong>{{ __("Login Failed") }}</strong>
+					<p>{{ (session.login.error.messages || []).join("\n") }}</p>
+				</div>
+
+				<button
+					type="submit"
+					class="login-btn"
+					data-test="login-submit"
+					:disabled="session.login.loading"
+					:aria-busy="session.login.loading"
+				>
+					<MobileSpinner v-if="session.login.loading" />
+					<span>{{ session.login.loading ? __("Signing in...") : __("Masuk") }}</span>
+				</button>
+			</form>
 		</div>
 
 		<!-- Shift Opening Dialog -->
@@ -112,15 +107,20 @@
 
 <script setup>
 import { FeatherIcon } from "frappe-ui";
-import { onMounted, reactive, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import MobileSpinner from "../components/mobile/MobileSpinner.vue";
 import ShiftOpeningDialog from "../components/ShiftOpeningDialog.vue";
 import { session } from "../data/session";
 import { useSessionLock } from "../composables/useSessionLock";
+import { canVibrate } from "../composables/useHaptics";
 import { cleanupUserSession } from "../utils/sessionCleanup";
 import { ensureCSRFToken } from "../utils/csrf";
 import { offlineWorker } from "../utils/offline/workerClient";
 import { logger } from "@/utils/logger";
+
+// Served by Frappe from the built assets, so it is not a bundled import
+const LOGO_SRC = "/assets/pos_next/pos/icon-192.png";
 
 const log = logger.create("Login");
 
@@ -134,6 +134,39 @@ const loginForm = reactive({
 
 const showShiftDialog = ref(false);
 const showPassword = ref(false);
+const userInput = ref(null);
+const passInput = ref(null);
+const shaking = ref(false);
+const offlineMessage = ref("");
+
+function focusPassword() {
+	passInput.value?.focus();
+}
+
+// Gentle shake of the form (transform only, off with reduced motion in CSS) and, on a
+// phone, one short buzz. The login page has no phone layout class, so check the width.
+async function signalFailure() {
+	shaking.value = false;
+	await nextTick();
+	shaking.value = true;
+	if (
+		canVibrate() &&
+		typeof window.matchMedia === "function" &&
+		window.matchMedia("(max-width: 767px)").matches
+	) {
+		try {
+			navigator.vibrate(30);
+		} catch {
+			// vibrate is only a hint
+		}
+	}
+}
+
+function clearOffline() {
+	offlineMessage.value = "";
+}
+window.addEventListener("online", clearOffline);
+onBeforeUnmount(() => window.removeEventListener("online", clearOffline));
 
 // Reset state when login page mounts
 onMounted(async () => {
@@ -159,6 +192,13 @@ function submit() {
 	if (!loginForm.email || !loginForm.password) {
 		return;
 	}
+
+	if (typeof navigator !== "undefined" && navigator.onLine === false) {
+		offlineMessage.value = __("Tidak ada internet. Periksa sinyal lalu coba lagi.");
+		signalFailure();
+		return;
+	}
+	offlineMessage.value = "";
 
 	session.login.submit({
 		email: loginForm.email.trim(),
@@ -217,10 +257,237 @@ function handleDialogClosed({ reason }) {
 	}
 }
 
+// Wrong password: shake, buzz and put the cursor back in the password field
+watch(
+	() => session.login.error,
+	async (error) => {
+		if (!error) return;
+		await signalFailure();
+		await nextTick();
+		passInput.value?.focus();
+	}
+);
+
 // Clear error when user starts typing
 watch([() => loginForm.email, () => loginForm.password], () => {
+	offlineMessage.value = "";
 	if (session.login.error) {
 		session.login.reset();
 	}
 });
 </script>
+
+<style scoped>
+.login-page {
+	min-height: 100vh;
+	min-height: 100dvh;
+	display: flex;
+	flex-direction: column;
+	background: #fff;
+	color: #36414c;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+		env(safe-area-inset-left);
+	overflow-x: hidden;
+}
+.login-card {
+	width: 100%;
+	max-width: 400px;
+	margin: auto;
+	padding: 24px 20px;
+	box-sizing: border-box;
+}
+.login-head {
+	text-align: center;
+	margin-bottom: 28px;
+}
+.login-logo {
+	width: 72px;
+	height: 72px;
+	border-radius: 18px;
+	display: block;
+	margin: 0 auto 12px;
+}
+.login-title {
+	font-size: 24px;
+	line-height: 30px;
+	font-weight: 700;
+	margin: 0;
+}
+.login-sub {
+	margin: 4px 0 0;
+	font-size: 15px;
+	color: #5f6b78;
+}
+.login-field {
+	margin-bottom: 16px;
+}
+.login-label {
+	display: block;
+	margin-bottom: 6px;
+	font-size: 14px;
+	font-weight: 500;
+	color: #36414c;
+}
+.login-input {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	min-height: 48px;
+	padding: 10px 14px;
+	font-size: 16px;
+	color: #36414c;
+	background: #fff;
+	border: 1px solid #c9ced6;
+	border-radius: 12px;
+	outline: none;
+	transition: border-color 100ms, box-shadow 100ms;
+}
+.login-input:focus {
+	border-color: #dc4c31;
+	box-shadow: 0 0 0 3px rgba(220, 76, 49, 0.25);
+}
+.login-input:disabled {
+	background: #f5f6f8;
+	color: #5f6b78;
+}
+.login-pass-wrap {
+	position: relative;
+}
+.login-input-pass {
+	padding-right: 52px;
+}
+.login-eye {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	width: 44px;
+	height: 44px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: #5f6b78;
+	background: transparent;
+	border: 0;
+	border-radius: 10px;
+	-webkit-tap-highlight-color: transparent;
+}
+.login-eye:focus-visible {
+	outline: 2px solid #dc4c31;
+}
+.login-error {
+	margin-bottom: 16px;
+	padding: 12px 14px;
+	font-size: 14px;
+	color: #8a2a18;
+	background: #fdf0ed;
+	border: 1px solid #f1c6bd;
+	border-radius: 12px;
+}
+.login-error p {
+	margin: 0;
+	white-space: pre-line;
+}
+.login-error strong {
+	display: block;
+	margin-bottom: 2px;
+}
+.login-btn {
+	width: 100%;
+	min-height: 48px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	font-size: 16px;
+	font-weight: 600;
+	color: #fff;
+	background: #b83a23;
+	border: 0;
+	border-radius: 12px;
+	-webkit-tap-highlight-color: transparent;
+	transition: transform 100ms ease-out, opacity 100ms ease-out;
+}
+.login-btn:not(:disabled):active {
+	transform: scale(0.98);
+	opacity: 0.9;
+}
+.login-btn:disabled {
+	opacity: 0.7;
+}
+.login-btn:focus-visible {
+	outline: 3px solid rgba(220, 76, 49, 0.4);
+	outline-offset: 2px;
+}
+.login-shake {
+	animation: login-shake 360ms ease-in-out;
+}
+@keyframes login-shake {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+	20% {
+		transform: translateX(-8px);
+	}
+	40% {
+		transform: translateX(7px);
+	}
+	60% {
+		transform: translateX(-5px);
+	}
+	80% {
+		transform: translateX(3px);
+	}
+}
+
+/* Wide screens: a centred card on a light grey page */
+@media (min-width: 640px) {
+	.login-page {
+		background: #f5f6f8;
+	}
+	.login-card {
+		background: #fff;
+		border-radius: 16px;
+		box-shadow: 0 1px 3px rgba(54, 65, 76, 0.08), 0 8px 24px rgba(54, 65, 76, 0.08);
+		padding: 32px 28px;
+	}
+}
+/* Keyboard open on a short phone screen: tighten the header so the button stays in view */
+@media (max-height: 520px) {
+	.login-card {
+		padding-top: 12px;
+		padding-bottom: 12px;
+	}
+	.login-head {
+		margin-bottom: 12px;
+	}
+	.login-logo {
+		width: 40px;
+		height: 40px;
+		border-radius: 10px;
+		margin-bottom: 6px;
+	}
+	.login-title {
+		font-size: 18px;
+		line-height: 22px;
+	}
+	.login-sub {
+		display: none;
+	}
+	.login-field {
+		margin-bottom: 10px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.login-shake {
+		animation: none;
+	}
+	.login-btn,
+	.login-input {
+		transition: none;
+	}
+	.login-btn:not(:disabled):active {
+		transform: none;
+	}
+}
+</style>

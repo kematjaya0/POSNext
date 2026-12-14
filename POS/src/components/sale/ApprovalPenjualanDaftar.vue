@@ -118,13 +118,17 @@
 </template>
 
 <script setup>
-import { call } from "@/utils/apiWrapper";
+import {
+	approvalRincian,
+	approvalSetujui,
+	approvalSetujuiPesan,
+	approvalTolak,
+	approvalTolakPesan,
+	pesanDari,
+} from "@/composables/approvalActions";
 import { formatCurrency } from "@/utils/currency";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
-
-// Keputusan memakai endpoint halaman Approval Penjualan: aturan dan pesan alasannya sama.
-const METHOD = "nextend.sales_approval.api";
 
 defineProps({
 	items: { type: Array, default: () => [] },
@@ -163,10 +167,6 @@ function persen(value) {
 	return `${Math.round((Number(value) || 0) * 100) / 100}%`;
 }
 
-function pesanDari(err) {
-	return err?.messages?.join("\n") || err?.message || String(err);
-}
-
 async function bukaRincian(doc) {
 	if (rincian[doc.name]) {
 		delete rincian[doc.name];
@@ -174,7 +174,7 @@ async function bukaRincian(doc) {
 	}
 	memuatRincian.value = doc.name;
 	try {
-		const data = await call(`${METHOD}.get_request_detail`, { name: doc.name });
+		const data = await approvalRincian(doc.name);
 		rincian[doc.name] = data?.items || [];
 	} catch (err) {
 		emit("error", pesanDari(err));
@@ -183,10 +183,10 @@ async function bukaRincian(doc) {
 	}
 }
 
-async function aksi(doc, method, args, message) {
+async function aksi(doc, action, message) {
 	acting.value = doc.name;
 	try {
-		await call(`${METHOD}.${method}`, { name: doc.name, ...args });
+		await action();
 		tolak.name = "";
 		delete rincian[doc.name];
 		emit("done", { message });
@@ -198,15 +198,10 @@ async function aksi(doc, method, args, message) {
 }
 
 function setujui(doc) {
-	return aksi(doc, "approve", {}, __("Penjualan {0} disetujui.", [doc.sales_docname]));
+	return aksi(doc, () => approvalSetujui(doc.name), approvalSetujuiPesan(doc));
 }
 
 function konfirmasiTolak(doc) {
-	return aksi(
-		doc,
-		"reject",
-		{ reason: tolak.alasan.trim() },
-		__("Penjualan {0} ditolak, kasir sudah diberi tahu.", [doc.sales_docname])
-	);
+	return aksi(doc, () => approvalTolak(doc.name, tolak.alasan.trim()), approvalTolakPesan(doc));
 }
 </script>

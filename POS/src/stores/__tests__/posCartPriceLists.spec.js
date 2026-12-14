@@ -12,7 +12,7 @@ vi.mock("@/stores/posOffers", () => ({usePOSOffersStore: () => ({updateCartSnaps
 vi.mock("@/stores/posSettings", () => ({usePOSSettingsStore: () => ({shouldEnforceStockValidation: () => false})}));
 vi.mock("@/stores/posShift", () => ({usePOSShiftStore: () => ({currentProfile: {selling_price_list: "Normal"}})}));
 vi.mock("@/stores/stock", () => ({useStockStore: () => ({scope: {companyByWarehouse: {}}, ensureScope: vi.fn().mockResolvedValue(), getStockByWarehouse: () => ({})})}));
-vi.mock("@/composables/useToast", () => ({useToast: () => ({showSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn()})}));
+vi.mock("@/composables/useToast", () => ({useToast: () => ({showSuccess: vi.fn(), showCartSuccess: vi.fn(), showError: vi.fn(), showWarning: vi.fn()})}));
 globalThis.__ = (s) => s;
 import { usePOSCartStore } from "@/stores/posCart";
 let cart;

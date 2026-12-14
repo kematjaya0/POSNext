@@ -73,42 +73,26 @@ export default defineConfig({
 		}),
 		VitePWA({
 			registerType: "autoUpdate",
-			includeAssets: ["favicon.png", "icon.svg", "icon-maskable.svg"],
+			includeAssets: ["favicon.png", "icon.svg", "icon-maskable.svg", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png"],
 			manifest: {
-				name: "Next POS",
-				short_name: "Next POS",
+				name: "NextPOS",
+				short_name: "NextPOS",
 				description:
 					"Point of Sale system with real-time billing, stock management, and offline support",
-				theme_color: "#4F46E5",
+				theme_color: "#DC4C31",
 				background_color: "#ffffff",
 				display: "standalone",
-				scope: "/assets/pos_next/pos/",
+				// The app lives at /pos; a scope that does not contain start_url is ignored by Chrome
+				id: "/pos",
+				scope: "/pos",
 				start_url: "/pos",
 				icons: [
-					{
-						src: "/assets/pos_next/pos/icon.svg",
-						sizes: "192x192",
-						type: "image/svg+xml",
-						purpose: "any",
-					},
-					{
-						src: "/assets/pos_next/pos/icon.svg",
-						sizes: "512x512",
-						type: "image/svg+xml",
-						purpose: "any",
-					},
-					{
-						src: "/assets/pos_next/pos/icon-maskable.svg",
-						sizes: "192x192",
-						type: "image/svg+xml",
-						purpose: "maskable",
-					},
-					{
-						src: "/assets/pos_next/pos/icon-maskable.svg",
-						sizes: "512x512",
-						type: "image/svg+xml",
-						purpose: "maskable",
-					},
+					// PNG first: Chrome on Android installs from PNG icons
+					{ src: "/assets/pos_next/pos/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+					{ src: "/assets/pos_next/pos/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+					{ src: "/assets/pos_next/pos/icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+					{ src: "/assets/pos_next/pos/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+					{ src: "/assets/pos_next/pos/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
 				],
 			},
 			workbox: {

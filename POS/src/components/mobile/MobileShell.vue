@@ -9,6 +9,8 @@
 			</slot>
 		</header>
 
+		<div class="relative h-0 flex-shrink-0"><TopProgress /></div>
+
 		<main class="relative flex min-h-0 flex-1 flex-col overflow-y-auto" data-test="mobile-body">
 			<slot />
 		</main>
@@ -49,6 +51,7 @@
 
 <script setup>
 import MobileIcon from "@/components/mobile/MobileIcon.vue"
+import TopProgress from "@/components/mobile/TopProgress.vue"
 import { computed } from "vue"
 
 const props = defineProps({

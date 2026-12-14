@@ -3,9 +3,17 @@
 		<p v-if="offline" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-test="offline">
 			{{ __("Kas Kecil hanya bisa dibuka saat online.") }}
 		</p>
-		<p v-else-if="loading" class="py-4 text-center text-sm text-[#5F6B78]">
-			{{ __("Memuat...") }}
-		</p>
+		<template v-else-if="loading && !cabang.length">
+			<div class="skeleton-on-dark rounded-2xl bg-[#36414C] p-4" data-test="home-skeleton" aria-hidden="true">
+				<SkeletonBlock height="12px" width="50%" />
+				<SkeletonBlock class="mt-3" height="36px" width="65%" />
+				<SkeletonBlock class="mt-2" height="12px" width="35%" />
+				<div class="mt-4 flex gap-2">
+					<SkeletonBlock height="44px" radius="8px" />
+					<SkeletonBlock height="44px" radius="8px" />
+				</div>
+			</div>
+		</template>
 		<p v-else-if="error" class="rounded-lg bg-red-50 p-3 text-sm text-red-700" data-test="error">
 			{{ error }}
 		</p>
@@ -99,6 +107,8 @@
 </template>
 
 <script setup>
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
+import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
 import { computed, onMounted, ref, watch } from "vue"
 
@@ -109,6 +119,7 @@ const props = defineProps({
 })
 const emit = defineEmits(["open-kaskecil", "open-setujui", "bantu-jual"])
 
+const progress = useTopProgress()
 const nf = new Intl.NumberFormat("id-ID")
 const cabang = ref([])
 const loading = ref(false)
@@ -123,6 +134,7 @@ async function load() {
 	if (props.offline) return
 	loading.value = true
 	error.value = ""
+	progress.start()
 	try {
 		cabang.value = (await call("nextend.kas_kecil.get_context"))?.cabang || []
 	} catch (err) {
@@ -130,6 +142,7 @@ async function load() {
 			err?.messages?.[0] || err?.message || __("Kas Kecil tidak bisa dimuat")
 	} finally {
 		loading.value = false
+		progress.done()
 	}
 }
 

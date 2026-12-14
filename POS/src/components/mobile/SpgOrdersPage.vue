@@ -1,7 +1,21 @@
 <template>
 	<div class="flex flex-col gap-3 p-4" data-test="spg-orders-page">
-		<div v-if="loading && !orders.length" class="py-6 text-center text-sm text-[#5F6B78]">
-			{{ __("Memuat pesanan...") }}
+		<div v-if="loading && !orders.length" class="flex flex-col gap-3" data-test="orders-skeleton">
+			<div
+				v-for="n in 3"
+				:key="n"
+				class="rounded-xl border border-gray-200 bg-white p-4"
+				aria-hidden="true"
+			>
+				<SkeletonBlock height="20px" width="55%" />
+				<SkeletonBlock class="mt-2" height="14px" width="70%" />
+				<SkeletonBlock class="mt-1.5" height="12px" width="40%" />
+				<div class="mt-3 flex gap-2">
+					<SkeletonBlock height="44px" radius="8px" />
+					<SkeletonBlock height="44px" radius="8px" />
+					<SkeletonBlock height="44px" radius="8px" />
+				</div>
+			</div>
 		</div>
 
 		<div v-else-if="orders.length === 0" class="py-10 text-center">
@@ -49,28 +63,31 @@
 				<button
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
-					:disabled="Boolean(busy)"
+					:disabled="Boolean(busy) || Boolean(editing)"
 					data-action="qr"
 					@click="toggleQr(order)"
 				>
+					<MobileSpinner v-if="busy === order.name + ':qr'" class="me-1" />
 					{{ qrOf(order) ? __("Sembunyikan kode") : __("Tampilkan kode") }}
 				</button>
 				<button
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
-					:disabled="Boolean(busy)"
+					:disabled="Boolean(busy) || Boolean(editing)"
 					data-action="ubah"
 					@click="emit('edit-order', order.name)"
 				>
+					<MobileSpinner v-if="editing === order.name" class="me-1" />
 					{{ __("Ubah") }}
 				</button>
 				<button
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg bg-[#B83A23] px-3 text-sm font-medium text-white disabled:opacity-60"
-					:disabled="Boolean(busy)"
+					:disabled="Boolean(busy) || Boolean(editing)"
 					data-action="batal"
 					@click="askCancel(order.name)"
 				>
+					<MobileSpinner v-if="busy === order.name + ':cancel'" class="me-1" />
 					{{ busy === order.name + ':cancel' ? __("Membatalkan...") : __("Batalkan") }}
 				</button>
 			</div>
@@ -89,7 +106,10 @@
 
 <script setup>
 import ConfirmSheet from "@/components/mobile/ConfirmSheet.vue"
+import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
 import { useToast } from "@/composables/useToast"
+import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency"
 import { computed, onMounted, reactive, ref } from "vue"
@@ -98,10 +118,13 @@ const props = defineProps({
 	currency: { type: String, default: DEFAULT_CURRENCY },
 	// Order just saved on this phone (create_order result, with qr_svg): shown first, QR open
 	highlight: { type: Object, default: null },
+	// Name of the order being loaded into the cart ("Ubah" in flight), "" when none
+	editing: { type: String, default: "" },
 })
 const emit = defineEmits(["edit-order", "orders-changed"])
 
 const { showSuccess, showError } = useToast()
+const progress = useTopProgress()
 
 const orders = ref([])
 const loading = ref(false)
@@ -131,6 +154,7 @@ function qrOf(order) {
 
 async function loadOrders() {
 	loading.value = true
+	progress.start()
 	try {
 		orders.value = (await call("nextend.pos_order.get_my_orders")) || []
 		emit("orders-changed", orders.value)
@@ -138,6 +162,7 @@ async function loadOrders() {
 		showError(errorMessage(error, __("Gagal memuat pesanan")))
 	} finally {
 		loading.value = false
+		progress.done()
 	}
 }
 
@@ -164,6 +189,7 @@ function askCancel(name) {
 }
 
 async function cancel(name) {
+	if (busy.value) return
 	busy.value = `${name}:cancel`
 	try {
 		await call("nextend.pos_order.cancel_order", { name })

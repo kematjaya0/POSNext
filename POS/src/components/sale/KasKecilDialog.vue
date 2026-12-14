@@ -2,7 +2,12 @@
 	<component :is="asPage ? PageFrame : Dialog" v-model="show" :options="{ title: judul, size: 'xl' }">
 		<template #body-content>
 			<div class="max-h-[65vh] overflow-y-auto pr-1 pb-2 space-y-4">
-				<div v-if="!context.cabang.length" class="text-sm text-gray-500">
+				<div v-if="asPage && memuat && !context.cabang.length" class="space-y-4" data-test="kaskecil-skeleton" aria-hidden="true">
+					<SkeletonBlock height="82px" radius="12px" />
+					<SkeletonBlock height="200px" radius="12px" />
+					<SkeletonBlock v-for="n in 3" :key="n" height="52px" radius="12px" />
+				</div>
+				<div v-else-if="!context.cabang.length" class="text-sm text-gray-500">
 					{{ __("Anda bukan kepala toko atau wakil cabang mana pun.") }}
 				</div>
 
@@ -50,7 +55,7 @@
 							<span class="text-sm text-blue-900">
 								{{ __("Dana Rp {0} dari finance menunggu diterima", [formatNumber(m.jumlah)]) }}
 							</span>
-							<Button :label="__('Terima')" size="sm" @click="terimaDana(m)" />
+							<Button :label="__('Terima')" size="sm" :loading="saving" @click="terimaDana(m)" />
 						</div>
 					</div>
 
@@ -218,6 +223,9 @@
 
 <script setup>
 import PageFrame from "@/components/mobile/PageFrame.vue"
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
+import { confirmAction } from "@/composables/useConfirm"
+import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
 import { Button, Dialog } from "frappe-ui"
 import { computed, onMounted, reactive, ref, watch } from "vue"
@@ -239,6 +247,8 @@ const perbaikanRows = ref([])
 const fileInput = ref(null)
 const totalInput = ref(null)
 const saving = ref(false)
+const memuat = ref(false)
+const progress = useTopProgress()
 const uploading = ref(false)
 const error = ref("")
 const tutupNominal = ref("")
@@ -399,6 +409,8 @@ async function open() {
 }
 
 async function refresh() {
+	memuat.value = true
+	progress.start()
 	try {
 		const ctx = (await call(`${METHOD}.get_context`)) || { allowed: false }
 		context.value = ctx
@@ -408,6 +420,9 @@ async function refresh() {
 	} catch (err) {
 		context.value = { allowed: false }
 		error.value = messageOf(err)
+	} finally {
+		memuat.value = false
+		progress.done()
 	}
 }
 
@@ -479,7 +494,7 @@ function ubah(row) {
 }
 
 async function hapus(row) {
-	if (!confirm(__("Hapus pengeluaran {0}?", [row.jenis]))) return
+	if (!(await confirmAction({ title: __("Hapus pengeluaran {0}?", [row.jenis]), danger: true }))) return
 	try {
 		await call(`${METHOD}.hapus`, { name: row.name })
 		await loadRows()
@@ -489,6 +504,7 @@ async function hapus(row) {
 }
 
 async function simpan() {
+	if (saving.value) return
 	saving.value = true
 	error.value = ""
 	try {
@@ -514,6 +530,7 @@ async function simpan() {
 }
 
 async function tutupPeriode() {
+	if (saving.value) return
 	saving.value = true
 	error.value = ""
 	try {
@@ -533,6 +550,7 @@ async function tutupPeriode() {
 }
 
 async function ajukanUlang() {
+	if (saving.value) return
 	saving.value = true
 	error.value = ""
 	try {
@@ -548,6 +566,7 @@ async function ajukanUlang() {
 }
 
 async function terimaDana(mutasi) {
+	if (saving.value) return
 	saving.value = true
 	error.value = ""
 	try {

@@ -518,7 +518,7 @@
 						class="-ms-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#36414C]"
 						:aria-label="__('Kembali')"
 						data-test="mobile-back"
-						@click="mobileTab = 'beranda'"
+						@click="goMobileTab('beranda')"
 					>
 						<FeatherIcon name="chevron-left" class="h-6 w-6" />
 					</button>
@@ -627,7 +627,7 @@
 								@edit-addons="openAddonDialog"
 								@view-shift="uiStore.showOpenShiftDialog = true"
 								@show-drafts="uiStore.showDraftDialog = true"
-								@show-spg-orders="mobileTab = 'pesanan'"
+								@show-spg-orders="goMobileTab('pesanan')"
 								@show-history="openHistoryDialog"
 								@show-return="uiStore.showReturnDialog = true"
 								@close-shift="handleCloseShift()"
@@ -643,6 +643,7 @@
 						ref="spgOrdersPageRef"
 						:currency="shiftStore.profileCurrency"
 						:highlight="lastSavedSpgOrder"
+						:editing="editingSpgOrder"
 						@orders-changed="setSpgOrders"
 						@edit-order="handleMobileEditOrder"
 					/>
@@ -652,9 +653,9 @@
 						v-if="mobileTab === 'beranda'"
 						:persetujuan="persetujuan"
 						:offline="offlineStore.isOffline"
-						@open-kaskecil="mobileTab = 'kaskecil'"
-						@open-setujui="mobileTab = 'setujui'"
-						@bantu-jual="mobileTab = 'jual'"
+						@open-kaskecil="goMobileTab('kaskecil')"
+						@open-setujui="goMobileTab('setujui')"
+						@bantu-jual="goMobileTab('jual')"
 					/>
 					<KasKecilDialog
 						v-else-if="mobileTab === 'kaskecil'"
@@ -691,7 +692,7 @@
 						data-test="mobile-cart-bar"
 						@click="uiStore.setMobileTab('cart')"
 					>
-						<span class="text-sm">
+						<span class="text-sm" data-bump>
 							{{ __("{0} barang", [cartStore.itemCount]) }} ·
 							<strong>{{
 								cartBarAmount(cartStore.grandTotal, shiftStore.profileCurrency)
@@ -1700,6 +1701,8 @@
 // Tracks the profile+shift key so a user/shift change correctly re-initializes.
 let _initializedKey = null;
 let _posInitPromise = null;
+// Phone layout body class: how many mounted POSSale instances want it (see setMobileUiOwner)
+let mobileUiOwners = 0;
 </script>
 
 <script setup>
@@ -2059,6 +2062,9 @@ async function handleApprovalCompleted(invoiceName) {
 	);
 }
 import { useToast } from "@/composables/useToast";
+import { confirmAction } from "@/composables/useConfirm";
+import { haptic } from "@/composables/useHaptics";
+import { runTabTransition } from "@/composables/useTabTransition";
 
 import { useCustomerSearchStore } from "@/stores/customerSearch";
 import { useItemSearchStore } from "@/stores/itemSearch";
@@ -2415,15 +2421,24 @@ const spgOrdersPageRef = ref(null);
 const tintaInitialTab = ref("tuang");
 const installSheetRef = ref(null);
 
+// The page is re-created when translations load (router-view :key); the new instance sets
+// the body class before the old one unmounts, so count owners instead of removing blindly.
+let ownsMobileUi = false;
+const setMobileUiOwner = (owns) => {
+	if (owns === ownsMobileUi) return;
+	ownsMobileUi = owns;
+	mobileUiOwners += owns ? 1 : -1;
+	document.body.classList.toggle("pos-mobile-ui", mobileUiOwners > 0);
+};
 watch(
 	mobileRole,
 	(role) => {
 		if (role) mobileTab.value = role === "spg" ? "jual" : "beranda";
-		document.body.classList.toggle("pos-mobile-ui", Boolean(role));
+		setMobileUiOwner(Boolean(role));
 	},
 	{ immediate: true }
 );
-onUnmounted(() => document.body.classList.remove("pos-mobile-ui"));
+onUnmounted(() => setMobileUiOwner(false));
 
 // Kepala Toko selling ("Bantu jual") lives under Lainnya in the nav
 const mobileActiveTab = computed(() =>
@@ -2445,6 +2460,36 @@ const mobileTitle = computed(() =>
 	mobileRole.value === "kt" && mobileTab.value === "jual"
 		? __("Bantu jual")
 		: __(MOBILE_TITLES[mobileTab.value] || "")
+);
+
+// The desktop banners are hidden on the phone: show each one's news once as a toast
+// when its count goes up (and is not already on screen from an earlier value).
+const mobileNoticeSeen = { persetujuan: 0, siapKirim: 0, perluAksi: 0 };
+watch(
+	() => [
+		mobileRole.value,
+		persetujuan.value.total || 0,
+		siapKirim.value.jumlah || 0,
+		shiftStore.isSpgMode ? 0 : menungguPerluAksi.value || 0,
+	],
+	([role, approvals, ready, action]) => {
+		if (!role) return;
+		if (approvals > mobileNoticeSeen.persetujuan) {
+			showInfo(__("Ada {0} permohonan menunggu persetujuan Anda: {1}.", [approvals, rincianPersetujuan.value]));
+		}
+		if (ready > mobileNoticeSeen.siapKirim) {
+			showInfo(__("Ada {0} pesanan yang barangnya sudah siap dikirim.", [ready]));
+		}
+		if (action > mobileNoticeSeen.perluAksi) {
+			showInfo(
+				__("Ada {0} transaksi transfer yang perlu Anda selesaikan (ditolak treasury atau nota gagal terbit).", [action])
+			);
+		}
+		mobileNoticeSeen.persetujuan = approvals;
+		mobileNoticeSeen.siapKirim = ready;
+		mobileNoticeSeen.perluAksi = action;
+	},
+	{ immediate: true }
 );
 
 const mobileMenuGroups = computed(() => {
@@ -2524,7 +2569,15 @@ function handleMobileNavigate(key) {
 	if (key === "jual" && nextMobileTab(key, mobileTab.value, uiStore.mobileActiveTab).backToItems) {
 		uiStore.setMobileTab("items");
 	}
-	mobileTab.value = key;
+	goMobileTab(key);
+}
+
+// Tab swap inside a view transition (cross-fade) on the phone layout; plain on desktop
+function goMobileTab(key) {
+	if (mobileTab.value === key) return;
+	runTabTransition(() => {
+		mobileTab.value = key;
+	});
 }
 
 function handleMobileMenu(key) {
@@ -2578,9 +2631,16 @@ function handleMobileMenu(key) {
 }
 
 // SPG edit: the dialog handler cancels the order and loads its items into the cart
+const editingSpgOrder = ref("");
 async function handleMobileEditOrder(name) {
+	if (editingSpgOrder.value) return;
+	editingSpgOrder.value = name;
 	const wasEmpty = cartStore.isEmpty;
-	await handleEditSpgOrder(name);
+	try {
+		await handleEditSpgOrder(name);
+	} finally {
+		editingSpgOrder.value = "";
+	}
 	if (wasEmpty && !cartStore.isEmpty) {
 		lastSavedSpgOrder.value = null;
 		uiStore.setMobileTab("cart");
@@ -3624,14 +3684,11 @@ async function handleEditSpgOrder(name) {
 		showWarning(__("Simpan atau kosongkan keranjang sebelum mengubah pesanan {0}", [name]));
 		return;
 	}
-	if (
-		!window.confirm(
-			__(
-				"Pesanan {0} akan dibatalkan dan isinya dimuat ke keranjang. Struk lamanya tidak berlaku lagi - simpan ulang untuk membuat pesanan baru dan cetak struk baru. Lanjutkan?",
-				[name]
-			)
-		)
-	) {
+	const editWarning = __(
+		"Pesanan {0} akan dibatalkan dan isinya dimuat ke keranjang. Struk lamanya tidak berlaku lagi - simpan ulang untuk membuat pesanan baru dan cetak struk baru. Lanjutkan?",
+		[name]
+	);
+	if (!(await confirmAction({ title: __("Ubah pesanan {0}?", [name]), message: editWarning }, editWarning))) {
 		return;
 	}
 
@@ -3746,6 +3803,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 		previousCartHash = "";
 		await cartStore.setDefaultCustomer();
 		showSuccess(__("Pesanan {0} tersimpan", [order.name]));
+		haptic(20);
 		refreshSpgOrders();
 
 		if (mobileRole.value) {

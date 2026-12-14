@@ -42,8 +42,18 @@
 					{{ notice }}
 				</p>
 
+				<div v-if="asPage && loading && !items.length" class="flex flex-col gap-3" data-test="setujui-skeleton" aria-hidden="true">
+					<div v-for="n in 3" :key="n" class="rounded-xl border border-gray-200 bg-white p-3">
+						<SkeletonBlock height="16px" width="60%" />
+						<SkeletonBlock class="mt-2" height="12px" width="85%" />
+						<div class="mt-3 flex gap-2">
+							<SkeletonBlock height="40px" radius="8px" />
+							<SkeletonBlock height="40px" radius="8px" />
+						</div>
+					</div>
+				</div>
 				<TuangTintaDaftar
-					v-if="jenis === 'tuang_tinta'"
+					v-else-if="jenis === 'tuang_tinta'"
 					:items="items"
 					:loading="loading"
 					:kosong="__('Tidak ada permohonan tuang yang menunggu persetujuan Anda.')"
@@ -93,6 +103,9 @@
 
 <script setup>
 import PageFrame from "@/components/mobile/PageFrame.vue";
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue";
+import { haptic } from "@/composables/useHaptics";
+import { useTopProgress } from "@/composables/useTopProgress";
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { ref, watch } from "vue";
@@ -122,6 +135,7 @@ const itemsJenis = ref("");
 const loading = ref(false);
 const error = ref("");
 const notice = ref("");
+const progress = useTopProgress();
 
 watch(
 	() => props.modelValue,
@@ -144,6 +158,7 @@ function pesanDari(err) {
 async function muat() {
 	loading.value = true;
 	error.value = "";
+	progress.start();
 	try {
 		ringkasan.value = (await call(`${METHOD}.ringkasan`)) || ringkasan.value;
 		emit("changed", ringkasan.value);
@@ -158,6 +173,7 @@ async function muat() {
 		error.value = pesanDari(err);
 	} finally {
 		loading.value = false;
+		progress.done();
 	}
 }
 
@@ -177,6 +193,7 @@ async function muatDaftar() {
 }
 
 async function selesai({ message }) {
+	haptic(15);
 	error.value = "";
 	notice.value = message;
 	await muat();

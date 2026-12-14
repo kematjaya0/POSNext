@@ -1,0 +1,264 @@
+/* Phone motion (Phase 6): tap feedback, sheets, skeletons, progress, tab transitions,
+   snackbar. Only `transform` / `opacity` are animated. Everything here is scoped to
+   `body.pos-mobile-ui` (SPG / Kepala Toko on a phone) except the component-owned
+   classes (.sheet-*, .skeleton-block, .top-progress, .snack, .mobile-spinner), which
+   exist only inside phone components. Reduced motion: no movement, short fades. */
+
+/* --- T6.1 tap feedback ------------------------------------------------------- */
+body.pos-mobile-ui .mobile-shell button,
+body.pos-mobile-ui .mobile-shell [data-tab],
+body.pos-mobile-ui .mobile-shell .items-m-card,
+body.pos-mobile-ui .mobile-shell article,
+body.pos-mobile-ui .dialog-content button,
+body.pos-mobile-ui .sheet-panel button,
+body.pos-mobile-ui .snack {
+	-webkit-tap-highlight-color: transparent;
+	transition: transform 100ms ease-out, opacity 100ms ease-out;
+}
+body.pos-mobile-ui .mobile-shell button:not(:disabled):active,
+body.pos-mobile-ui .mobile-shell .items-m-card:active,
+body.pos-mobile-ui .dialog-content button:not(:disabled):active,
+body.pos-mobile-ui .sheet-panel button:not(:disabled):active {
+	transform: scale(0.97);
+	opacity: 0.85;
+}
+body.pos-mobile-ui .mobile-shell [data-tab]:active {
+	transform: scale(0.94);
+}
+
+/* --- T6.3 sheets ------------------------------------------------------------- */
+.sheet-enter-active {
+	transition: opacity 250ms ease-out;
+}
+.sheet-leave-active {
+	transition: opacity 180ms ease-in;
+}
+.sheet-enter-active .sheet-panel {
+	transition: transform 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sheet-leave-active .sheet-panel {
+	transition: transform 180ms ease-in;
+}
+.sheet-enter-from,
+.sheet-leave-to {
+	opacity: 0;
+}
+.sheet-enter-from .sheet-panel,
+.sheet-leave-to .sheet-panel {
+	transform: translateY(100%);
+}
+/* Full-screen phone dialogs (frappe-ui Dialog) rise from the bottom */
+@keyframes pos-sheet-up {
+	from {
+		transform: translateY(24px);
+		opacity: 0;
+	}
+	to {
+		transform: none;
+		opacity: 1;
+	}
+}
+@media (max-width: 767px) {
+	body.pos-mobile-ui .dialog-content {
+		animation: pos-sheet-up 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+}
+
+/* --- T6.4 skeletons ---------------------------------------------------------- */
+.skeleton-block {
+	position: relative;
+	overflow: hidden;
+	background: #eceef1;
+}
+.skeleton-block::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+	transform: translateX(-100%);
+	animation: skeleton-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+	to {
+		transform: translateX(100%);
+	}
+}
+
+/* --- T6.6 spinner + top progress -------------------------------------------- */
+.mobile-spinner {
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 9999px;
+	animation: mobile-spin 700ms linear infinite;
+}
+@keyframes mobile-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+.top-progress-bar {
+	animation: top-progress 1.1s ease-in-out infinite;
+}
+@keyframes top-progress {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(300%);
+	}
+}
+
+/* --- T6.7 snackbar ----------------------------------------------------------- */
+.snack-host {
+	bottom: calc(env(safe-area-inset-bottom) + 76px);
+}
+.snack-enter-active {
+	transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease-out;
+}
+.snack-leave-active {
+	transition: transform 160ms ease-in, opacity 160ms ease-in;
+}
+.snack-enter-from,
+.snack-leave-to {
+	transform: translateY(16px);
+	opacity: 0;
+}
+
+/* --- T6.5 tab transitions (View Transitions API) ---------------------------- */
+html[data-tab-fx] body.pos-mobile-ui .mobile-shell > header {
+	view-transition-name: mobile-header;
+}
+html[data-tab-fx] body.pos-mobile-ui .mobile-shell > nav {
+	view-transition-name: mobile-nav;
+}
+html[data-tab-fx] body.pos-mobile-ui [data-test="mobile-body"] {
+	view-transition-name: mobile-body;
+}
+html[data-tab-fx]::view-transition-group(*) {
+	animation-duration: 150ms;
+}
+html[data-tab-fx]::view-transition-old(mobile-nav),
+html[data-tab-fx]::view-transition-new(mobile-nav),
+html[data-tab-fx]::view-transition-old(mobile-header),
+html[data-tab-fx]::view-transition-new(mobile-header) {
+	animation-duration: 150ms;
+}
+@keyframes tabfx-fade-out {
+	to {
+		opacity: 0;
+	}
+}
+@keyframes tabfx-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes tabfx-out-left {
+	to {
+		transform: translateX(-20%);
+		opacity: 0;
+	}
+}
+@keyframes tabfx-in-right {
+	from {
+		transform: translateX(30%);
+		opacity: 0;
+	}
+}
+@keyframes tabfx-out-right {
+	to {
+		transform: translateX(20%);
+		opacity: 0;
+	}
+}
+@keyframes tabfx-in-left {
+	from {
+		transform: translateX(-30%);
+		opacity: 0;
+	}
+}
+html[data-tab-fx="fade"]::view-transition-old(mobile-body) {
+	animation: tabfx-fade-out 100ms ease-in both;
+}
+html[data-tab-fx="fade"]::view-transition-new(mobile-body) {
+	animation: tabfx-fade-in 150ms ease-out both;
+}
+html[data-tab-fx="forward"]::view-transition-old(mobile-body) {
+	animation: tabfx-out-left 200ms ease-in both;
+}
+html[data-tab-fx="forward"]::view-transition-new(mobile-body) {
+	animation: tabfx-in-right 250ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+html[data-tab-fx="back"]::view-transition-old(mobile-body) {
+	animation: tabfx-out-right 200ms ease-in both;
+}
+html[data-tab-fx="back"]::view-transition-new(mobile-body) {
+	animation: tabfx-in-left 250ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* --- Reduced motion: nothing moves, only quick fades ------------------------- */
+@media (prefers-reduced-motion: reduce) {
+	body.pos-mobile-ui .mobile-shell button:not(:disabled):active,
+	body.pos-mobile-ui .mobile-shell .items-m-card:active,
+	body.pos-mobile-ui .mobile-shell [data-tab]:active,
+	body.pos-mobile-ui .dialog-content button:not(:disabled):active,
+	body.pos-mobile-ui .sheet-panel button:not(:disabled):active {
+		transform: none;
+		opacity: 0.7;
+	}
+	body.pos-mobile-ui .mobile-shell button,
+	body.pos-mobile-ui .mobile-shell [data-tab],
+	body.pos-mobile-ui .mobile-shell .items-m-card,
+	body.pos-mobile-ui .dialog-content button,
+	body.pos-mobile-ui .sheet-panel button {
+		transition: none;
+	}
+	.sheet-enter-active,
+	.sheet-leave-active {
+		transition: opacity 120ms linear;
+	}
+	.sheet-enter-active .sheet-panel,
+	.sheet-leave-active .sheet-panel {
+		transition: none;
+	}
+	.sheet-enter-from .sheet-panel,
+	.sheet-leave-to .sheet-panel {
+		transform: none;
+	}
+	body.pos-mobile-ui .dialog-content {
+		animation: tabfx-fade-in 120ms linear;
+	}
+	.skeleton-block::after {
+		animation: none;
+		display: none;
+	}
+	.top-progress-bar {
+		animation: none;
+		width: 100%;
+		opacity: 0.6;
+	}
+	.mobile-spinner {
+		animation-duration: 1.6s;
+	}
+	.snack-enter-active,
+	.snack-leave-active {
+		transition: opacity 120ms linear;
+	}
+	.snack-enter-from,
+	.snack-leave-to {
+		transform: none;
+	}
+	html[data-tab-fx]::view-transition-old(mobile-body),
+	html[data-tab-fx]::view-transition-new(mobile-body) {
+		animation-name: none;
+	}
+	html[data-tab-fx]::view-transition-old(mobile-body) {
+		animation: tabfx-fade-out 80ms linear both;
+	}
+	html[data-tab-fx]::view-transition-new(mobile-body) {
+		animation: tabfx-fade-in 120ms linear both;
+	}
+}
+.skeleton-on-dark .skeleton-block {
+	background: rgba(255, 255, 255, 0.16);
+}

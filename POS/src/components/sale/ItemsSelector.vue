@@ -453,7 +453,7 @@
 
 		<!-- Initial Loading State - Show spinner while fetching items -->
 		<div
-			v-if="loading && (!filteredItems || filteredItems.length === 0)"
+			v-if="!mobile && loading && (!filteredItems || filteredItems.length === 0)"
 			class="flex-1 flex items-center justify-center p-3"
 		>
 			<div class="text-center py-8">
@@ -506,12 +506,27 @@
 				class="items-m-scroll flex-1 overflow-y-auto"
 				style="min-height: 0"
 			>
+				<div v-if="loading && !displayedItems.length" class="items-m-grid" data-test="items-skeleton">
+					<div v-for="n in 6" :key="n" class="items-m-card" style="min-height: 208px" aria-hidden="true">
+						<div class="items-m-img" style="background: none"><SkeletonBlock height="78px" radius="10px" /></div>
+						<div class="flex flex-col gap-1.5" style="min-height: 34px">
+							<SkeletonBlock height="12px" width="90%" />
+							<SkeletonBlock height="12px" width="60%" />
+						</div>
+						<SkeletonBlock class="mt-1" height="11px" width="45%" />
+						<div class="items-m-foot">
+							<SkeletonBlock height="16px" width="55%" />
+							<SkeletonBlock height="36px" width="36px" radius="12px" />
+						</div>
+					</div>
+				</div>
 				<div class="items-m-grid">
 					<div
 						v-for="item in displayedItems"
 						:key="item.item_code"
 						class="items-m-card"
 						data-test="item-card"
+						@pointerdown.passive="markFxSource($event)"
 						@touchstart.passive="getOptimizedClickHandler(item).touchstart"
 						@touchmove.passive="getOptimizedClickHandler(item).touchmove"
 						@touchend.passive="getOptimizedClickHandler(item).touchend"
@@ -1266,6 +1281,7 @@
 <script setup>
 import LazyImage from "@/components/common/LazyImage.vue";
 import MobileIcon from "@/components/mobile/MobileIcon.vue";
+import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue";
 import { mobileStockLine } from "@/components/mobile/mobileHelpers";
 import WarehouseAvailabilityDialog from "@/components/sale/WarehouseAvailabilityDialog.vue";
 import { useItemSearchStore } from "@/stores/itemSearch";
@@ -1276,6 +1292,8 @@ import { useDialogState } from "@/composables/useDialogState";
 import { useSearchInput } from "@/composables/useSearchInput";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
+import { bumpElement, flyToCart } from "@/composables/useCartFx";
+import { haptic } from "@/composables/useHaptics";
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import {
@@ -1512,6 +1530,31 @@ const selectedFilterLabel = computed(() => selectedBrand.value || selectedItemGr
 
 // Watch for cart items and pos profile changes (optimized - uses length + hash instead of deep watch)
 // Tracks: length, item_code, quantity, and amount to detect all cart changes including array replacements
+// Phone only: the tapped card's thumbnail flies to the cart bar, the bar bumps and the
+// phone buzzes. Source is remembered on pointerdown; a stale one (dialog took long) is ignored.
+let fxSource = null;
+function markFxSource(event) {
+	if (!props.mobile) return;
+	const img = event.currentTarget?.querySelector(".items-m-img");
+	const rect = img?.getBoundingClientRect();
+	const src = event.currentTarget?.querySelector("img")?.getAttribute("src") || "";
+	fxSource = rect ? { rect, src, at: Date.now() } : null;
+}
+const totalQty = computed(() =>
+	props.cartItems.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
+);
+watch(totalQty, async (now, before) => {
+	if (!props.mobile || now <= before) return;
+	haptic(12);
+	const source = fxSource && Date.now() - fxSource.at < 2000 ? fxSource : null;
+	fxSource = null;
+	await nextTick();
+	await nextTick();
+	const bar = document.querySelector("[data-test='mobile-cart-bar']");
+	if (source && bar) flyToCart({ fromRect: source.rect, toEl: bar, src: source.src });
+	if (bar) bumpElement(bar.querySelector("[data-bump]"));
+});
+
 watch(
 	() =>
 		`${props.cartItems.length}-${props.cartItems

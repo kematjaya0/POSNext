@@ -1,9 +1,20 @@
 import { ref, computed } from "vue";
+import { isMobileUiActive } from "@/composables/useMotion";
 
 // Toast timing constants
 const TOAST_DURATION = 4000; // Auto-hide after 4 seconds
 const TOAST_FADE_DURATION = 300; // Fade animation duration
 const TOAST_QUEUE_DELAY = 300; // Delay between queued toasts
+
+// Phone layout: errors and warnings (rejections, with the server's reason) stay until
+// closed so the reason can be read and forwarded to the customer; success/info
+// auto-hide as before. Desktop keeps the timed toast for every type.
+export function toastPolicy({ type, mobile }) {
+	return {
+		mobile: Boolean(mobile),
+		persistent: Boolean(mobile) && (type === "error" || type === "warning"),
+	};
+}
 
 // Global toast state
 const toastQueue = ref([]);
@@ -29,6 +40,11 @@ function processQueue() {
 		clearTimeout(toastTimer);
 	}
 
+	// A persistent (phone error/warning) toast waits for the user to close it
+	if (currentToast.value.persistent) {
+		return;
+	}
+
 	// Auto-hide after duration
 	toastTimer = setTimeout(() => {
 		showToast.value = false;
@@ -46,7 +62,12 @@ function processQueue() {
 export function useToast() {
 	function showToastNotification(title, message, type = "success") {
 		// Add to queue
-		toastQueue.value.push({ title, message, type });
+		toastQueue.value.push({
+			title,
+			message,
+			type,
+			...toastPolicy({ type, mobile: isMobileUiActive() }),
+		});
 		// Start processing if not already
 		processQueue();
 	}

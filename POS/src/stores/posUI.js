@@ -1,4 +1,5 @@
 import { useDialog, useDialogState } from "@/composables/useDialogState";
+import { runTabTransition } from "@/composables/useTabTransition";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
@@ -78,7 +79,11 @@ export const usePOSUIStore = defineStore("posUI", () => {
 	}
 
 	function setMobileTab(tab) {
-		mobileActiveTab.value = tab;
+		if (tab === mobileActiveTab.value) return;
+		// Phone layout: Jual <-> Keranjang slides; elsewhere this is a plain assignment
+		runTabTransition(() => {
+			mobileActiveTab.value = tab;
+		}, tab === "cart" ? "forward" : "back");
 	}
 
 	function showError(title, message, details = "", retryAction = null, retryData = null) {

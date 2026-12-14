@@ -146,6 +146,7 @@
 </template>
 
 <script setup>
+import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency";
@@ -218,7 +219,7 @@ async function toggleDetail(name) {
 }
 
 async function cancel(name) {
-	if (!window.confirm(__("Batalkan pesanan {0}? Stok yang dikunci akan dilepas.", [name]))) {
+	if (!(await confirmAction({ title: __("Batalkan pesanan {0}? Stok yang dikunci akan dilepas.", [name]), danger: true }))) {
 		return;
 	}
 	busy.value = `${name}:cancel`;

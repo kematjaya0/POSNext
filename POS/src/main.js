@@ -44,6 +44,7 @@ import {
 } from "frappe-ui";
 
 import "./index.css";
+import "./mobile-motion.css";
 
 const log = logger.create("Main");
 

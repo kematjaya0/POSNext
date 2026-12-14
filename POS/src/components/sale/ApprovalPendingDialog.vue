@@ -105,6 +105,7 @@
  * invoice masih draft, stok belum keluar, dan pembayaran belum tercatat
  * sebagai transaksi selesai.
  */
+import { confirmAction } from "@/composables/useConfirm";
 import { computed, ref } from "vue";
 import { Dialog, Button, FeatherIcon, createResource } from "frappe-ui";
 import { approvalReasonLabel } from "@/utils/salesApproval";
@@ -165,11 +166,12 @@ const cancelResource = createResource({
 async function cancelTransaction() {
 	if (!props.info?.name) return;
 
-	const confirmed = window.confirm(
-		__("Batalkan transaksi {0}? Draft dan permintaan approval-nya akan dihapus.", [
+	const confirmed = await confirmAction({
+		title: __("Batalkan transaksi {0}? Draft dan permintaan approval-nya akan dihapus.", [
 			props.info.name,
-		])
-	);
+		]),
+		danger: true,
+	});
 	if (!confirmed) return;
 
 	cancelling.value = true;

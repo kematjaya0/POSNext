@@ -647,6 +647,7 @@
 </template>
 
 <script setup>
+import { confirmAction } from "@/composables/useConfirm";
 import { call } from "@/utils/apiWrapper";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
@@ -1011,7 +1012,7 @@ async function toggleDetail(name) {
 
 async function cancelUpload(upload) {
 	const name = upload.name;
-	if (!window.confirm(__("Batalkan upload {0}? Periodenya bisa diupload ulang.", [name]))) return;
+	if (!(await confirmAction({ title: __("Batalkan upload {0}? Periodenya bisa diupload ulang.", [name]), danger: true }))) return;
 	cancelling.value = name;
 	historyError.value = "";
 	try {

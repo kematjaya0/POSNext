@@ -1872,12 +1872,6 @@ async function loadMenunggu() {
 	if (data) menunggu.value = data;
 }
 
-// The shift is loaded after mount: fill the badge as soon as it is known.
-watch(
-	() => shiftStore.hasOpenShift,
-	(open) => open && loadMenunggu()
-);
-
 function bukaMenunggu() {
 	showMenungguDialog.value = true;
 }
@@ -2096,6 +2090,14 @@ import {
 // Initialize stores
 const cartStore = usePOSCartStore();
 const shiftStore = usePOSShiftStore();
+
+// The shift is loaded after mount: fill the "Transaksi Menunggu" badge as soon as it is known.
+// Declared after shiftStore: an earlier watch read it before initialisation (TDZ) and never tracked.
+watch(
+	() => shiftStore.hasOpenShift,
+	(open) => open && loadMenunggu()
+);
+
 const uiStore = usePOSUIStore();
 const offlineStore = usePOSSyncStore();
 const draftsStore = usePOSDraftsStore();

@@ -103,7 +103,12 @@ async function selectShift(name) {
 	}
 }
 
-watch(show, (value) => {
-	if (value) loadShifts();
-});
+// immediate: POSSale opens this dialog while the app is still loading, so it can mount already open.
+watch(
+	show,
+	(value) => {
+		if (value) loadShifts();
+	},
+	{ immediate: true }
+);
 </script>

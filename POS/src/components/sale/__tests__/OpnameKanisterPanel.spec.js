@@ -261,3 +261,35 @@ describe("OpnameKanisterPanel", () => {
 		expect(wrapper.find('[data-test="ajukan-opname"]').element.disabled).toBe(false);
 	});
 });
+
+describe("OpnameKanisterPanel di HP (prop mobile)", () => {
+	beforeEach(() => call.mockReset());
+
+	async function mountMobile(items = []) {
+		respond({ items });
+		const wrapper = mount(OpnameKanisterPanel, { props: { active: true, mobile: true }, global: { mocks: { __: globalThis.__ } } });
+		await flushPromises();
+		return wrapper;
+	}
+
+	it("satu baris per kanister dengan kotak ml; alasan tombol mati terlihat", async () => {
+		const wrapper = await mountMobile();
+		await wrapper.find('[data-test="opname-baru-mobile"]').trigger("click");
+		await flushPromises();
+		expect(wrapper.find('[data-test="tinta-grid"]').exists()).toBe(false);
+		expect(wrapper.findAll('[data-test="tinta-list"] li')).toHaveLength(TINTA.length);
+		expect(wrapper.find('[data-test="ajukan-opname"]').element.disabled).toBe(true);
+		expect(wrapper.find('[data-test="alasan-nonaktif"]').text()).toBe("Isi sisa fisik minimal satu tinta dulu.");
+		await wrapper.find('[data-test="isi-PRP-BLUE"]').setValue("12,x");
+		expect(wrapper.find('[data-test="salah-PRP-BLUE"]').exists()).toBe(true);
+		await wrapper.find('[data-test="isi-PRP-BLUE"]').setValue("1.200");
+		expect(wrapper.find('[data-test="alasan-nonaktif"]').text()).toContain("Lampirkan 1 foto lagi");
+	});
+
+	it("Tarik milik sendiri tetap ada di HP", async () => {
+		const wrapper = await mountMobile([MILIK]);
+		await wrapper.find('[data-test="tarik"]').trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith(`${M}.batalkan`, { name: "OPN-0002" });
+	});
+});

@@ -301,3 +301,53 @@ describe("TuangTintaPanel tanpa akses", () => {
 		expect(wrapper.text()).not.toContain("tidak punya akses");
 	});
 });
+
+describe("TuangTintaPanel di HP (prop mobile)", () => {
+	beforeEach(() => {
+		call.mockReset();
+		TINTA = TINTA_SPG;
+	});
+
+	async function mountMobile() {
+		respond({ items: [BARU] });
+		const wrapper = mount(TuangTintaPanel, { props: { active: true, mobile: true }, global: { mocks: { __: globalThis.__ } } });
+		await flushPromises();
+		return wrapper;
+	}
+
+	it("status jadi tiga tombol selebar layar dengan jumlah menunggu", async () => {
+		const wrapper = await mountMobile();
+		expect(wrapper.find('[data-test="filter-status"]').exists()).toBe(false);
+		const tombol = wrapper.findAll('[data-test="filter-status-mobile"] button');
+		expect(tombol.map((b) => b.text())).toEqual(["Menunggu · 1", "Disetujui", "Batal"]);
+		await tombol[1].trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith("nextend.tuang_tinta.riwayat", { status: "Disetujui" });
+	});
+
+	it("tinta satu kolom: Tambah lalu -/+ dibatasi stok, Ajukan menunggu foto", async () => {
+		const wrapper = await mountMobile();
+		await wrapper.find('[data-test="tuang-baru-mobile"]').trigger("click");
+		await flushPromises();
+		expect(wrapper.find('[data-test="tinta-grid"]').exists()).toBe(false);
+		expect(wrapper.findAll('[data-test="tinta-list"] li')).toHaveLength(3);
+		// Kemasan belum diatur: tidak bisa dipilih
+		expect(wrapper.find('[data-test="tambah-PRP-BLACK"]').exists()).toBe(false);
+		await wrapper.find('[data-test="tambah-PRP-RED"]').trigger("click");
+		const pilih = wrapper.find('[data-test="pilih-PRP-RED"]');
+		expect(pilih.find('[data-test="qty"]').text()).toBe("1");
+		expect(pilih.findAll("button")[1].element.disabled).toBe(true);
+		expect(wrapper.find('[data-test="ajukan-tuang"]').element.disabled).toBe(true);
+		expect(wrapper.text()).toContain("Lampirkan minimal 1 foto saat menuang.");
+		await pilih.findAll("button")[0].trigger("click");
+		expect(wrapper.find('[data-test="pilih-PRP-RED"]').exists()).toBe(false);
+	});
+
+	it("tampilan komputer tetap memakai kotak 2 kolom", async () => {
+		respond();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		expect(wrapper.find('[data-test="tinta-grid"]').exists()).toBe(true);
+		expect(wrapper.find('[data-test="tinta-list"]').exists()).toBe(false);
+	});
+});

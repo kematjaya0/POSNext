@@ -216,6 +216,41 @@ button.active\:scale-95:active,
 	}
 }
 
+/* Phone payment (Phase 8): the method pills of PaymentDialog as finger-sized chips in the app
+   colours. PaymentDialog marks them `.pay-pills` only when the phone layout is active. */
+@media (max-width: 767px) {
+	body.pos-mobile-ui .pay-pills {
+		gap: 8px;
+	}
+
+	body.pos-mobile-ui .pay-pills > button {
+		min-height: 44px;
+		padding: 0 14px;
+		font-size: 14px;
+		border-radius: 12px;
+	}
+
+	/* emoji icons show as boxes on some phones; the names say it */
+	body.pos-mobile-ui .pay-pills > button > span:first-child {
+		display: none;
+	}
+
+	body.pos-mobile-ui .pay-pills > button > .truncate {
+		max-width: none;
+	}
+
+	/* the amount of each method is in the big display or its row */
+	body.pos-mobile-ui .pay-pills > button .bg-blue-100 {
+		display: none;
+	}
+
+	body.pos-mobile-ui .pay-pills > button.border-blue-500 {
+		border-color: #dc4c31;
+		background: #fdf1ee;
+		color: #b83a23;
+	}
+}
+
 /* Phone layout: finger-sized targets and a cart row that wraps instead of clipping. */
 @media (max-width: 767px) {
 	body.pos-mobile-ui .cart-checkout-btn,

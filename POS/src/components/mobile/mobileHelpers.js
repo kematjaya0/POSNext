@@ -9,3 +9,12 @@ export function cartBarAmount(total, currency) {
 export function nextMobileTab(key, currentTab, cartView) {
 	return { backToItems: key === "jual" && currentTab === "jual" && cartView === "cart" }
 }
+
+// Stock line on a phone catalog card. Same thresholds as composables/useStock:
+// 0 or less = out, up to 10 = low, above = safe.
+export function mobileStockLine(qty) {
+	const n = Math.floor(Number(qty) || 0)
+	if (n <= 0) return { level: "out", text: "Stok habis" }
+	if (n <= 10) return { level: "low", text: `Stok ${n} · hampir habis` }
+	return { level: "safe", text: `Stok ${n}` }
+}

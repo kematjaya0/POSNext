@@ -565,6 +565,7 @@
 						>
 							<ItemsSelector
 								ref="itemsSelectorRef"
+								mobile
 								:pos-profile="shiftStore.profileName"
 								:cart-items="cartStore.invoiceItems"
 								:currency="shiftStore.profileCurrency"
@@ -585,6 +586,7 @@
 								{{ __("Lanjut pilih barang") }}
 							</button>
 							<InvoiceCart
+								mobile
 								:items="cartStore.invoiceItems"
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
@@ -1888,16 +1890,6 @@ function bukaCek(info, { ganti = false } = {}) {
 	showCekDialog.value = true;
 }
 
-watch(
-	() => uiStore.showPaymentDialog,
-	(open) => {
-		if (open || !cekTertunda) return;
-		const { info, ganti } = cekTertunda;
-		cekTertunda = null;
-		bukaCek(info, { ganti });
-	}
-);
-
 // Terima Transfer / Tambah DP paid by a mode treasury must check: shown like a held sale.
 function handleMenungguBaru(result) {
 	showTerimaTransferDialog.value = false;
@@ -1967,11 +1959,6 @@ async function loadSiapKirim({ kabari = false } = {}) {
 		siapKirimLoading.value = false;
 	}
 }
-
-watch(
-	() => [shiftStore.hasOpenShift, cartStore.posProfile],
-	([open]) => open && loadSiapKirim()
-);
 
 function bukaSiapKirim() {
 	showSiapKirimDialog.value = true;
@@ -2108,6 +2095,23 @@ const customerSearchStore = useCustomerSearchStore();
 const bootstrapStore = useBootstrapStore();
 // Note: settingsStore is an alias to posSettingsStore (same Pinia store singleton)
 const settingsStore = posSettingsStore;
+
+// Watches below read uiStore/shiftStore: they must come after those consts (earlier they hit the
+// temporal dead zone, logged a ReferenceError on load and never tracked).
+watch(
+	() => uiStore.showPaymentDialog,
+	(open) => {
+		if (open || !cekTertunda) return;
+		const { info, ganti } = cekTertunda;
+		cekTertunda = null;
+		bukaCek(info, { ganti });
+	}
+);
+
+watch(
+	() => [shiftStore.hasOpenShift, cartStore.posProfile],
+	([open]) => open && loadSiapKirim()
+);
 
 // Real-time stock updates
 const { onStockUpdate } = useRealtimeStock();
@@ -3266,6 +3270,10 @@ onUnmounted(() => {
 });
 
 // Handlers
+// Profile the POS was last initialised for. Was assigned without a declaration (ReferenceError
+// in strict mode, aborting handleShiftOpened before session-lock tracking started).
+let _initializedProfile = null;
+
 async function handleShiftOpened() {
 	uiStore.showOpenShiftDialog = false;
 	if (!shiftStore.currentProfile) return;

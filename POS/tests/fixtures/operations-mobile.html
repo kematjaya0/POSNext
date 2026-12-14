@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>POS operations browser fixture</title>
+<div id="app"></div>
+<script type="module">
+import { createApp } from "vue";
+import "/src/index.css";
+window.__ = (text, args = []) => String(text).replace(/\{(\d+)\}/g, (_, i) => args[i]);
+window.csrf_token = "mock-browser-token";
+// Measure native POS typography before the operational stylesheet is loaded.
+const native = document.createElement("section");
+native.id = "native-pos-styles";
+native.innerHTML = '<h1 class="text-base font-bold">Next POS</h1><button class="px-3 py-3 text-sm font-semibold">Items</button><label class="text-sm">Jumlah<input class="text-base px-3 py-2" value="3"></label><p class="text-sm">Keranjang penjualan</p>';
+document.body.append(native);
+window.nativePosStyles = () => [document.documentElement, document.body, native, ...native.querySelectorAll("*")].map(element => {
+  const style = getComputedStyle(element);
+  return Object.fromEntries(["fontSize", "lineHeight", "fontWeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "zoom", "transform"].map(key => [key, style[key]]));
+});
+window.nativePosBaseline = window.nativePosStyles();
+const { default: OperationsFixture } = await import("./OperationsFixture.vue");
+const app = createApp(OperationsFixture);
+app.config.globalProperties.__ = window.__;
+app.mount("#app");
+</script>
+</html>

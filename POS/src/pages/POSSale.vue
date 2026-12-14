@@ -1,6 +1,7 @@
 <template>
 	<div
 		class="flex flex-col bg-gray-50 overflow-x-hidden"
+		:inert="showOperations || undefined"
 		style="height: 100vh; max-height: 100vh"
 	>
 		<!-- Loading State -->
@@ -19,7 +20,7 @@
 				:is-offline="offlineStore.isOffline"
 				:is-syncing="offlineStore.isSyncing"
 				:pending-invoices-count="offlineStore.pendingInvoicesCount"
-				:is-any-dialog-open="uiStore.isAnyDialogOpen"
+				:is-any-dialog-open="uiStore.isAnyDialogOpen || showOperations"
 				:cache-syncing="itemStore.cacheSyncing"
 				:cache-stats="itemStore.cacheStats"
 				:stock-sync-active="isStockSyncActive"
@@ -33,6 +34,16 @@
 				@logout="uiStore.showLogoutDialog = true"
 			>
 				<template #menu-items>
+					<button
+						v-if="operationsContext"
+						type="button"
+						data-test="menu-operasional"
+						class="w-full min-h-11 text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3"
+						@click="showOperations = true"
+					>
+						<FeatherIcon name="clipboard" class="w-5 h-5" />
+						<span>{{ __("Operasional") }}</span>
+					</button>
 					<button
 						v-if="persetujuan.penyetuju"
 						data-test="menu-persetujuan"
@@ -587,6 +598,15 @@
 						</button>
 					</div>
 
+					<!-- Operasional opens independently of the sale/cart tabs. -->
+					<button
+						v-if="operationsContext"
+						type="button"
+						class="lg:hidden flex-shrink-0 min-h-11 px-3 py-2 text-sm font-semibold text-blue-700 bg-blue-50 border-b border-blue-100"
+						data-test="mobile-operasional"
+						@click="showOperations = true"
+					>{{ __("Operasional · Permintaan / Cek barang") }}</button>
+
 					<!-- Left: Items Selector (Desktop) / Tab Content (Mobile) -->
 					<keep-alive>
 						<div
@@ -868,6 +888,14 @@
 				v-model="showPemakaianTintaDialog"
 				:warehouses="tintaUsage.warehouses"
 				:default-warehouse="shiftStore.currentProfile?.warehouse || ''"
+			/>
+			<OperasionalToko
+				v-if="operationsContext && operationsOpened"
+				v-model="showOperations"
+				:context="operationsContext"
+				:offline="offlineStore.isOffline"
+				:locked="isSessionLocked"
+				:default-warehouse="shiftStore.profileWarehouse || ''"
 			/>
 			<KasKecilDialog v-model="showKasKecilDialog" :offline="offlineStore.isOffline" />
 			<SoSiapKirimDialog
@@ -1550,6 +1578,7 @@ import InvoiceManagement from "@/components/invoices/InvoiceManagement.vue";
 import InvoiceDetailDialog from "@/components/invoices/InvoiceDetailDialog.vue";
 import { useRealtimeStock } from "@/composables/useRealtimeStock";
 import { useSessionLock } from "@/composables/useSessionLock";
+import { useDialog } from "@/composables/useDialogState";
 import { usePOSEvents } from "@/composables/usePOSEvents";
 import { useLocale } from "@/composables/useLocale";
 import { session } from "@/data/session";
@@ -1573,7 +1602,7 @@ import { qzConnected, connect as qzConnect, disconnect as qzDisconnect } from "@
 
 import { Button, Dialog, FeatherIcon, createResource } from "frappe-ui";
 import { call } from "@/utils/apiWrapper";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
 
 /**
  * Sales approval (nextend) — a sale below the item's selling price is held as a
@@ -1906,6 +1935,7 @@ const { onStockUpdate } = useRealtimeStock();
 
 // Session lock (inactivity + tab-refocus)
 const {
+	isLocked: isSessionLocked,
 	lock: lockSession,
 	configure: configureSessionLock,
 	startActivityTracking,
@@ -2101,6 +2131,22 @@ const spgOrdersDialogRef = ref(null);
 // SPG: invoices credited to their Sales Person (instead of the cashier's history)
 const showSpgInvoicesDialog = ref(false);
 const showPemakaianTintaDialog = ref(false);
+const OperasionalToko = defineAsyncComponent(() => import("@/components/operations/OperasionalToko.vue"));
+const { isOpen: showOperations, cleanup: cleanupOperationsDialog } = useDialog("pos-operations");
+onUnmounted(cleanupOperationsDialog);
+const operationsOpened = ref(false);
+const operationsContext = ref(null);
+watch(showOperations, (open) => { if (open) operationsOpened.value = true; });
+async function loadOperationsContext() {
+	if (offlineStore.isOffline) return;
+	try {
+		const context = await call("nextend.purchasing.api.get_context");
+		operationsContext.value = context?.capabilities?.requests || context?.capabilities?.check_receipts ? context : null;
+	} catch {
+		// Server authorization remains authoritative. No menu without a context.
+	}
+}
+watch(() => offlineStore.isOffline, (offline) => { if (!offline) loadOperationsContext(); });
 
 // nextend.persetujuan: antrean keputusan Kepala Toko (angka menu, banner, toast real-time)
 const PERSETUJUAN_EVENT = "nextend_persetujuan";
@@ -2346,6 +2392,7 @@ let bodyStyleSnapshot = null;
 onMounted(async () => {
 	loadCachedAddonCatalog();
 	loadTintaUsageContext();
+	loadOperationsContext();
 	loadKasKecilContext();
 
 	// Window resize listeners (passive for better performance)

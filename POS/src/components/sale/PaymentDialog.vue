@@ -1549,7 +1549,7 @@
 											: 'text-blue-600 bg-blue-100',
 									]"
 								>
-									{{ formatCurrency(getMethodTotal(method.mode_of_payment)) }}
+									{{ phoneUi ? rupiahPhone(getMethodTotal(method.mode_of_payment)) : formatCurrency(getMethodTotal(method.mode_of_payment)) }}
 								</span>
 							</button>
 							<!-- nextend cek bayar (D8): modes treasury must check are hidden offline -->
@@ -2425,6 +2425,7 @@ import { useBusy } from "@/composables/useBusy";
 import { haptic } from "@/composables/useHaptics";
 import { isMobileUiActive } from "@/composables/useMotion";
 import { usePOSUIStore } from "@/stores/posUI";
+import { rupiah } from "@/components/mobile/paymentKeypad";
 import { transferByCompany } from "@/utils/saleSplit";
 import { dpMinimal, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
 import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
@@ -4318,6 +4319,8 @@ const phoneUi = computed(() => {
 	return uiStore.isMobileUi && isMobileUiActive();
 });
 const { busy: phoneBusy, run: phoneRun } = useBusy();
+// Pill badges on the phone use the same Rp format as the keypad panel (no decimals)
+const rupiahPhone = (n) => rupiah(n, currencySymbol.value);
 
 // What the selected method has been given so far
 const phoneMethodAmount = computed(() =>

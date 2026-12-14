@@ -769,3 +769,11 @@ button.active\:scale-95:active,
 		min-height: 44px;
 	}
 }
+
+/* Kas Kecil fund request on the phone: primary actions in the accent button colour */
+body.pos-mobile-ui [data-test="ajukan-kirim"]:not(:disabled),
+body.pos-mobile-ui [data-test="ajukan-buka"]:not(:disabled) {
+	background-color: #b83a23;
+	color: #fff;
+	min-height: 44px;
+}

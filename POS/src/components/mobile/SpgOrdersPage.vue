@@ -69,16 +69,26 @@
 					class="min-h-[44px] flex-1 rounded-lg bg-[#B83A23] px-3 text-sm font-medium text-white disabled:opacity-60"
 					:disabled="Boolean(busy)"
 					data-action="batal"
-					@click="cancel(order.name)"
+					@click="askCancel(order.name)"
 				>
 					{{ busy === order.name + ':cancel' ? __("Membatalkan...") : __("Batalkan") }}
 				</button>
 			</div>
 		</article>
+		<ConfirmSheet
+			v-model="confirmOpen"
+			danger
+			:title="__('Batalkan pesanan {0}?', [pendingCancel])"
+			:message="__('Stok yang dikunci dilepas dan pesanan tidak bisa lagi dibayar di kasir.')"
+			:confirm-label="__('Ya, batalkan')"
+			:cancel-label="__('Tidak')"
+			@confirm="cancel(pendingCancel)"
+		/>
 	</div>
 </template>
 
 <script setup>
+import ConfirmSheet from "@/components/mobile/ConfirmSheet.vue"
 import { useToast } from "@/composables/useToast"
 import { call } from "@/utils/apiWrapper"
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency"
@@ -96,6 +106,8 @@ const { showSuccess, showError } = useToast()
 const orders = ref([])
 const loading = ref(false)
 const busy = ref(null)
+const confirmOpen = ref(false)
+const pendingCancel = ref("")
 // order name -> qr svg (from the server, same payload as the printed slip)
 const qr = reactive({})
 
@@ -146,14 +158,12 @@ async function toggleQr(order) {
 	}
 }
 
+function askCancel(name) {
+	pendingCancel.value = name
+	confirmOpen.value = true
+}
+
 async function cancel(name) {
-	if (
-		!window.confirm(
-			__("Batalkan pesanan {0}? Stok yang dikunci akan dilepas.", [name]),
-		)
-	) {
-		return
-	}
 	busy.value = `${name}:cancel`
 	try {
 		await call("nextend.pos_order.cancel_order", { name })

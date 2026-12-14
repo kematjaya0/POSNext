@@ -40,8 +40,7 @@ beforeEach(() => {
 	showError.mockReset()
 	showSuccess.mockReset()
 	orders = [order("SPO-000001-1"), order("SPO-000002-1")]
-	vi.stubGlobal("confirm", () => true)
-	window.confirm = () => true
+	window.confirm = vi.fn(() => true)
 	call.mockImplementation(async (method, args) => {
 		if (method === "nextend.pos_order.get_my_orders") return orders
 		if (method === "nextend.pos_order.cancel_order") {
@@ -70,29 +69,38 @@ describe("SpgOrdersPage", () => {
 		expect(w.text()).toContain("Tidak ada pesanan yang menunggu pembayaran")
 	})
 
-	it("cancel calls cancel_order and removes the row", async () => {
+	const clickBatal = (w, name) =>
+		w.find(`[data-order='${name}'] [data-action='batal']`).trigger("click")
+
+	it("Batalkan opens the confirm sheet and does not call cancel_order yet", async () => {
 		const w = await mountPage()
-		await w
-			.find("[data-order='SPO-000001-1'] [data-action='batal']")
-			.trigger("click")
+		await clickBatal(w, "SPO-000001-1")
+		expect(w.find("[data-test='confirm-title']").text()).toBe("Batalkan pesanan SPO-000001-1?")
+		expect(window.confirm).not.toHaveBeenCalled()
+		expect(call).not.toHaveBeenCalledWith("nextend.pos_order.cancel_order", expect.anything())
+	})
+
+	it("Ya, batalkan calls cancel_order and removes the row", async () => {
+		const w = await mountPage()
+		await clickBatal(w, "SPO-000001-1")
+		await w.find("[data-test='confirm-ok']").trigger("click")
 		await flushPromises()
 		expect(call).toHaveBeenCalledWith("nextend.pos_order.cancel_order", {
 			name: "SPO-000001-1",
 		})
 		expect(w.find("[data-order='SPO-000001-1']").exists()).toBe(false)
 		expect(w.find("[data-order='SPO-000002-1']").exists()).toBe(true)
+		expect(w.find("[data-test='confirm-sheet']").exists()).toBe(false)
 	})
 
-	it("does nothing when the cancel confirmation is declined", async () => {
-		window.confirm = () => false
+	it("Tidak keeps the order and never calls cancel_order", async () => {
 		const w = await mountPage()
-		await w
-			.find("[data-order='SPO-000001-1'] [data-action='batal']")
-			.trigger("click")
-		expect(call).not.toHaveBeenCalledWith(
-			"nextend.pos_order.cancel_order",
-			expect.anything(),
-		)
+		await clickBatal(w, "SPO-000001-1")
+		await w.find("[data-test='confirm-cancel']").trigger("click")
+		await flushPromises()
+		expect(call).not.toHaveBeenCalledWith("nextend.pos_order.cancel_order", expect.anything())
+		expect(w.find("[data-order='SPO-000001-1']").exists()).toBe(true)
+		expect(w.find("[data-test='confirm-sheet']").exists()).toBe(false)
 	})
 
 	it("shows the server error message as-is and keeps the row", async () => {
@@ -104,6 +112,7 @@ describe("SpgOrdersPage", () => {
 		await w
 			.find("[data-order='SPO-000001-1'] [data-action='batal']")
 			.trigger("click")
+		await w.find("[data-test='confirm-ok']").trigger("click")
 		await flushPromises()
 		expect(showError).toHaveBeenCalledWith("Pesanan sudah dibayar di kasir")
 		expect(w.find("[data-order='SPO-000001-1']").exists()).toBe(true)

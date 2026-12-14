@@ -4,7 +4,75 @@ printed - whether the goods are delivered, and where to. The cashier who takes
 the payment still decides (and may change it); Bayar di Tempat is theirs alone.
 -->
 <template>
-	<Dialog v-model="show" :options="{ title: __('Simpan Pesanan'), size: 'md' }">
+	<div
+		v-if="mobile && show"
+		class="save-sheet-overlay fixed inset-0 z-[400] flex items-end bg-black/40"
+		data-test="save-sheet-overlay"
+		@click.self="show = false"
+	>
+		<div
+			class="save-sheet max-h-[90dvh] w-full overflow-y-auto rounded-t-[22px] bg-white px-4 pt-2"
+			style="padding-bottom: calc(1rem + env(safe-area-inset-bottom))"
+			role="dialog"
+			aria-labelledby="save-sheet-title"
+			data-test="save-sheet"
+		>
+			<div class="mx-auto mb-3 h-1 w-10 rounded-full bg-gray-300" data-test="save-handle"></div>
+			<h2 id="save-sheet-title" class="text-lg font-semibold text-[#36414C]">
+				{{ __("Simpan Pesanan") }}
+			</h2>
+			<div class="mt-2 flex flex-col gap-3">
+				<p class="text-sm text-[#5F6B78]">
+					{{ __("Pesanan disimpan, lalu kode QR-nya tampil di Pesanan Saya untuk ditunjukkan ke kasir.") }}
+				</p>
+				<label
+					class="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-semibold text-[#36414C]"
+				>
+					<input
+						v-model="dikirim"
+						type="checkbox"
+						class="h-5 w-5 rounded border-gray-400 text-[#B83A23] focus:ring-[#B83A23]"
+					/>
+					{{ __("Dikirim ke alamat customer") }}
+				</label>
+				<template v-if="dikirim">
+					<DeliveryAddressFields
+						v-model:alamat="alamat"
+						v-model:catatan="catatan"
+						:customer="customer"
+					/>
+					<p class="text-xs text-[#5F6B78]">
+						{{
+							__(
+								"Kasir masih bisa mengubahnya saat pembayaran. Bayar di tempat (COD) diatur di kasir."
+							)
+						}}
+					</p>
+				</template>
+			</div>
+			<div class="mt-4 flex flex-col gap-2">
+				<button
+					type="button"
+					class="save-sheet-primary h-[52px] w-full rounded-[14px] bg-[#B83A23] text-base font-semibold text-white disabled:opacity-60"
+					:disabled="saving || (dikirim && !alamat.trim())"
+					data-test="save-sheet-save"
+					@click="save"
+				>
+					{{ saving ? __("Menyimpan...") : __("Simpan Pesanan") }}
+				</button>
+				<button
+					type="button"
+					class="min-h-[48px] w-full rounded-[14px] px-3 text-sm font-medium text-[#36414C]"
+					:disabled="saving"
+					data-test="save-sheet-cancel"
+					@click="show = false"
+				>
+					{{ __("Batal") }}
+				</button>
+			</div>
+		</div>
+	</div>
+	<Dialog v-else v-model="show" :options="{ title: __('Simpan Pesanan'), size: 'md' }">
 		<template #body-content>
 			<div class="flex flex-col gap-3">
 				<p class="text-sm text-gray-600">

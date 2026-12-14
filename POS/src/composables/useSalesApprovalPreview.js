@@ -2,6 +2,7 @@ import { computed, onScopeDispose, ref, watch } from "vue"
 import { createResource } from "frappe-ui"
 import { isOffline } from "@/utils/offline"
 import { logger } from "@/utils/logger"
+import { serverMessage } from "@/utils/errorHandler"
 
 const log = logger.create("SalesApprovalPreview")
 const emptyPreview = () => ({
@@ -39,7 +40,7 @@ export function useSalesApprovalPreview(props, formatItems) {
 				preview.value = result?.message || result || emptyPreview()
 		} catch (error) {
 			log.debug("Sales approval pre-check failed:", error)
-			if (current === revision) preview.value = {...emptyPreview(), error: error.message || __("Pemeriksaan harga belum berhasil.")}
+			if (current === revision) preview.value = {...emptyPreview(), error: serverMessage(error) || error?.message || __("Pemeriksaan harga belum berhasil.")}
 		}
 	}
 

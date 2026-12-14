@@ -22,7 +22,7 @@
 /**
  * Clean HTML and extra whitespace from error messages
  */
-function cleanErrorMessage(rawMessage) {
+export function cleanErrorMessage(rawMessage) {
 	if (!rawMessage) return "";
 
 	if (Array.isArray(rawMessage)) {
@@ -45,6 +45,27 @@ function cleanErrorMessage(rawMessage) {
 	}
 
 	return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The server's own sentence for a failed call (what the user can pass on), or "" when the
+ * error carries none. Without it error.message is only "ExcType for url", which says
+ * nothing to a cashier.
+ */
+export function serverMessage(error) {
+	if (!error) return "";
+	if (Array.isArray(error.messages) && error.messages.length > 0) {
+		return cleanErrorMessage(error.messages[0]);
+	}
+	if (error._server_messages) {
+		try {
+			const first = JSON.parse(JSON.parse(error._server_messages)[0]);
+			return cleanErrorMessage(first.message || first.title);
+		} catch {
+			return "";
+		}
+	}
+	return "";
 }
 
 /**

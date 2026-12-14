@@ -1653,7 +1653,7 @@
 				</div>
 			</div>
 
-			<p v-if="approvalPreview.error" class="mb-2 rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800" role="alert">{{ approvalPreview.error }}</p>
+			<p v-if="approvalPreview.error" class="mb-2 rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800 text-start whitespace-normal break-words" role="alert" data-test="approval-error">{{ approvalPreview.error }}</p>
 			<!-- Sales Approval pre-check (nextend) -->
 			<div
 				v-if="approvalPreview.needs_approval"

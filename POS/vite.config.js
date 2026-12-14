@@ -75,8 +75,8 @@ export default defineConfig({
 			registerType: "autoUpdate",
 			includeAssets: ["favicon.png", "icon.svg", "icon-maskable.svg"],
 			manifest: {
-				name: "Next POS",
-				short_name: "Next POS",
+				name: "NextPOS",
+				short_name: "NextPOS",
 				description:
 					"Point of Sale system with real-time billing, stock management, and offline support",
 				theme_color: "#DC4C31",

@@ -8,7 +8,11 @@ the payment still decides (and may change it); Bayar di Tempat is theirs alone.
 		<template #body-content>
 			<div class="flex flex-col gap-3">
 				<p class="text-sm text-gray-600">
-					{{ __("Pesanan disimpan dan struknya dicetak untuk dibawa ke kasir.") }}
+					{{
+						mobile
+							? __("Pesanan disimpan, lalu kode QR-nya tampil di Pesanan Saya untuk ditunjukkan ke kasir.")
+							: __("Pesanan disimpan dan struknya dicetak untuk dibawa ke kasir.")
+					}}
 				</p>
 				<label
 					class="flex items-center gap-2 text-sm font-semibold text-gray-900 cursor-pointer"
@@ -59,6 +63,8 @@ import { computed, ref, watch } from "vue";
 
 const props = defineProps({
 	modelValue: Boolean,
+	/** Phone layout: no slip is printed, the order QR shows in "Pesanan Saya" */
+	mobile: { type: Boolean, default: false },
 	/** Customer of the order; empty for a walk-in */
 	customer: { type: String, default: "" },
 	/** Delivery of the order being changed ({ alamat, catatan }), null for a new one */

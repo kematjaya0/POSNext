@@ -80,6 +80,14 @@ describe("SpgSaveOrderDialog", () => {
 		return wrapper;
 	}
 
+	it("on a phone says the QR shows in Pesanan Saya instead of a printed slip", async () => {
+		const desktop = await open();
+		expect(desktop.text()).toContain("struknya dicetak");
+		const phone = await open({ mobile: true });
+		expect(phone.text()).toContain("kode QR-nya tampil di Pesanan Saya");
+		expect(phone.text()).not.toContain("struknya dicetak");
+	});
+
 	it("saves an order taken along without asking for an address", async () => {
 		const wrapper = await open();
 		await saveButton(wrapper).trigger("click");

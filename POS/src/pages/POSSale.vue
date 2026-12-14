@@ -1048,6 +1048,7 @@
 			<!-- SPG: Dikirim or taken along, asked before the order is saved -->
 			<SpgSaveOrderDialog
 				v-model="showSpgSaveDialog"
+				:mobile="Boolean(mobileRole)"
 				:customer="spgOrderCustomer"
 				:initial="cartStore.posOrderDelivery"
 				:saving="savingSpgOrder"

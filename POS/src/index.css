@@ -215,3 +215,32 @@ button.active\:scale-95:active,
 		border-top: 1px solid #e5e7eb;
 	}
 }
+
+/* Phone layout: finger-sized targets and a cart row that wraps instead of clipping. */
+@media (max-width: 767px) {
+	body.pos-mobile-ui .cart-checkout-btn,
+	body.pos-mobile-ui .cart-qty-btn,
+	body.pos-mobile-ui .mobile-shell .snap-x > button,
+	body.pos-mobile-ui .mobile-shell button.w-full,
+	body.pos-mobile-ui .dialog-content > :last-child button {
+		min-height: 44px;
+	}
+
+	body.pos-mobile-ui .cart-qty-btn {
+		min-width: 44px;
+	}
+
+	body.pos-mobile-ui .cart-qty-input {
+		height: 44px;
+	}
+
+	body.pos-mobile-ui .cart-line,
+	body.pos-mobile-ui .cart-line-main,
+	body.pos-mobile-ui .cart-customer-row {
+		flex-wrap: wrap;
+	}
+
+	body.pos-mobile-ui .cart-line-total {
+		flex-basis: 100%;
+	}
+}

@@ -687,7 +687,9 @@
 					>
 						<span class="text-sm">
 							{{ __("{0} barang", [cartStore.itemCount]) }} ·
-							<strong>{{ formatCurrency(cartStore.grandTotal) }}</strong>
+							<strong>{{
+								cartBarAmount(cartStore.grandTotal, shiftStore.profileCurrency)
+							}}</strong>
 						</span>
 						<span class="text-sm font-semibold">{{ __("Lihat keranjang") }}</span>
 					</button>
@@ -1677,7 +1679,7 @@
 			/>
 
 			<!-- Footer -->
-			<POSFooter />
+			<POSFooter v-if="!mobileRole" />
 		</template>
 
 		<!-- Session Lock Screen (outside v-if/v-else so it renders even during loading) -->
@@ -1762,6 +1764,7 @@ import { cleanupUserSession } from "@/utils/sessionCleanup";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { cacheOfflineReceiptPayload } from "@/utils/offline/offlineReceiptCache";
 import { roundCurrency } from "@/utils/currency";
+import { cartBarAmount, nextMobileTab } from "@/components/mobile/mobileHelpers";
 import { splitSubmissionItems } from "@/utils/saleSplit";
 import { offlineOrderFields } from "@/utils/offlineOrder";
 import { cacheInvoiceHistory, getCachedInvoiceHistory, removeCachedInvoices } from "@/utils/offline/sync";
@@ -2506,6 +2509,10 @@ function handleMobileNavigate(key) {
 		return;
 	}
 	if (key !== "pesanan") lastSavedSpgOrder.value = null;
+	// Tapping "Jual" while already on it goes back from the cart to the catalog
+	if (key === "jual" && nextMobileTab(key, mobileTab.value, uiStore.mobileActiveTab).backToItems) {
+		uiStore.setMobileTab("items");
+	}
 	mobileTab.value = key;
 }
 
@@ -2514,7 +2521,7 @@ function handleMobileMenu(key) {
 		case "tuang":
 		case "unggah":
 		case "status-tinta":
-			tintaInitialTab.value = { tuang: "tuang", unggah: "upload", "status-tinta": "riwayat" }[key];
+			tintaInitialTab.value = { tuang: "tuang", unggah: "upload", "status-tinta": "tuang" }[key];
 			showPemakaianTintaDialog.value = true;
 			break;
 		case "ganti-kasir":

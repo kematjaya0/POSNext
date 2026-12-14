@@ -5,21 +5,16 @@ import { nextTick, reactive } from "vue"
 
 globalThis.__ = (s) => s
 
-const { session } = vi.hoisted(() => ({ session: {} }))
 vi.mock("frappe-ui", () => ({ FeatherIcon: { template: "<i />" } }))
 vi.mock("vue-router", () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock("@/data/session", async () => {
 	const { reactive } = await import("vue")
-	Object.assign(
-		session,
-		reactive({
-			isLoggedIn: false,
-			login: { loading: false, error: null, submit: vi.fn(), reset() { this.error = null } },
-		}),
-	)
+	const session = reactive({
+		isLoggedIn: false,
+		login: { loading: false, error: null, submit: vi.fn(), reset() { this.error = null } },
+	})
 	return { session }
 })
-vi.mock("../../data/session", () => ({ session }))
 vi.mock("../../composables/useSessionLock", () => ({ useSessionLock: () => ({ cachePasswordHashFromLogin: vi.fn() }) }))
 vi.mock("../../utils/sessionCleanup", () => ({ cleanupUserSession: vi.fn() }))
 vi.mock("../../utils/csrf", () => ({ ensureCSRFToken: vi.fn() }))
@@ -27,6 +22,7 @@ vi.mock("../../utils/offline/workerClient", () => ({ offlineWorker: { setCSRFTok
 vi.mock("@/utils/logger", () => ({ logger: { create: () => ({ info: vi.fn(), error: vi.fn() }) } }))
 vi.mock("../../components/ShiftOpeningDialog.vue", () => ({ default: { template: "<i />" } }))
 
+import { session } from "@/data/session"
 import Login from "../Login.vue"
 
 const setOnline = (v) => Object.defineProperty(navigator, "onLine", { value: v, configurable: true })

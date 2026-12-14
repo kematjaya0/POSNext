@@ -44,7 +44,7 @@
 								· {{ __("Uang dihitung saat tutup") }} Rp {{ formatNumber(saldo.nyata) }}
 							</span>
 						</div>
-						<div v-if="!periodeName" class="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+						<div v-if="!periodeName && cabangAktif?.ada_pengaturan" class="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
 							{{ __("Belum ada dana. Tekan Ajukan dana di bawah untuk meminta dana awal ke accounting.") }}
 						</div>
 					</div>
@@ -74,6 +74,18 @@
 							{{ __("Batalkan pengajuan") }}
 						</button>
 						<div v-if="ajukanError && !ajukanBuka" class="mt-2 whitespace-pre-wrap text-xs text-red-700">{{ ajukanError }}</div>
+					</div>
+
+					<!-- Cabang tanpa baris Pengaturan Pengeluaran Kas: belum bisa mengajukan, jelaskan alasannya. -->
+					<div
+						v-if="!offline && cabangAktif && !cabangAktif.ada_pengaturan"
+						class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+						data-test="ajukan-belum-diatur"
+					>
+						<div class="font-medium">{{ __("Kas kecil cabang {0} belum diatur", [cabangAktif.label || cabangAktif.warehouse_group]) }}</div>
+						<div class="mt-1 text-xs">
+							{{ __("Plafon dan akun kas kecil cabang ini belum diisi accounting, jadi dana belum bisa diajukan. Minta accounting mengisi cabang ini di Pengaturan Pengeluaran Kas.") }}
+						</div>
 					</div>
 
 					<!-- Tombol & form ajukan dana (HP: lembar bawah, desktop: kartu di dialog). -->

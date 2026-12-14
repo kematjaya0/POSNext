@@ -205,9 +205,15 @@ describe("KasKecilDialog pengajuan dana", () => {
 	})
 
 	it("offers no request when offline or the branch has no settings", async () => {
-		ctx.cabang = [cabang({ ada_pengaturan: false })]
+		ctx.cabang = [cabang({ ada_pengaturan: false, label: "UTAMA" })]
 		const w = await open()
 		expect(t(w, "ajukan-buka").exists()).toBe(false)
+		// The kepala toko is told why, instead of a missing button
+		const info = t(w, "ajukan-belum-diatur")
+		expect(info.exists()).toBe(true)
+		expect(info.text()).toContain("UTAMA")
+		expect(info.text()).toContain("Pengaturan Pengeluaran Kas")
+		expect(w.text()).not.toContain("Tekan Ajukan dana di bawah")
 	})
 
 	it("disables the button when the plafon is already reached", async () => {

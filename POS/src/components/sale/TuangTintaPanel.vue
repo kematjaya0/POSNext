@@ -1,5 +1,5 @@
 <template>
-	<div class="flex flex-col gap-3" data-test="tuang-panel">
+	<div class="flex flex-col gap-3" :class="{ 'flex-1': mobile }" data-test="tuang-panel">
 		<p v-if="error" class="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 whitespace-pre-line" data-test="tuang-error">
 			{{ error }}
 		</p>
@@ -10,7 +10,28 @@
 		<template v-if="context.allowed">
 			<!-- ===== Daftar permohonan ===== -->
 			<template v-if="mode === 'daftar'">
-				<div class="flex flex-wrap items-center gap-2">
+				<div
+					v-if="mobile"
+					class="grid grid-cols-3 rounded-xl bg-gray-100 p-1"
+					role="tablist"
+					:aria-label="__('Status')"
+					data-test="filter-status-mobile"
+				>
+					<button
+						v-for="item in STATUS_MOBILE"
+						:key="item.value"
+						type="button"
+						role="tab"
+						:aria-selected="status === item.value"
+						:data-test="`status-${item.value}`"
+						class="min-h-[44px] rounded-lg text-sm"
+						:class="status === item.value ? 'bg-white font-semibold text-[#36414C] shadow-sm' : 'text-[#5F6B78]'"
+						@click="status = item.value"
+					>
+						{{ item.value === "Baru" && jumlahBaru ? __("{0} · {1}", [__(item.label), jumlahBaru]) : __(item.label) }}
+					</button>
+				</div>
+				<div v-else class="flex flex-wrap items-center gap-2">
 					<select
 						v-model="status"
 						class="h-9 min-w-[9rem] rounded-md border border-gray-300 pe-8 ps-3 text-sm"
@@ -39,11 +60,23 @@
 					@done="selesaiAksi"
 					@error="(pesan) => (error = pesan)"
 				/>
+
+				<div v-if="mobile" class="sticky bottom-0 -mx-4 mt-auto border-t border-gray-200 bg-white px-4 py-3">
+					<button
+						type="button"
+						class="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#DC4C31] text-base font-semibold text-white active:bg-[#B83A23]"
+						data-test="tuang-baru-mobile"
+						@click="bukaForm"
+					>
+						<FeatherIcon name="plus" class="h-5 w-5" />
+						{{ __("Tuang baru") }}
+					</button>
+				</div>
 			</template>
 
 			<!-- ===== Form tuang baru ===== -->
 			<template v-else>
-				<div class="flex items-center gap-2">
+				<div v-if="!mobile" class="flex items-center gap-2">
 					<Button variant="ghost" data-test="kembali" @click="tutupForm">
 						<template #prefix><FeatherIcon name="chevron-left" class="h-4 w-4" /></template>
 						{{ __("Kembali") }}
@@ -57,7 +90,8 @@
 				<select
 					v-if="context.warehouse_groups.length > 1"
 					v-model="cabang"
-					class="h-9 w-fit min-w-[12rem] rounded-md border border-gray-300 pe-8 ps-3 text-sm"
+					class="rounded-md border border-gray-300 pe-8 ps-3 text-sm"
+					:class="mobile ? 'h-11 w-full rounded-xl' : 'h-9 w-fit min-w-[12rem]'"
 					:aria-label="__('Cabang')"
 					data-test="pilih-cabang"
 				>
@@ -70,7 +104,8 @@
 					{{ __("Ambil dari gudang") }}
 					<select
 						v-model="gudang"
-						class="h-9 w-fit min-w-[12rem] rounded-md border border-gray-300 pe-8 ps-3 text-sm"
+						class="rounded-md border border-gray-300 pe-8 ps-3 text-sm"
+						:class="mobile ? 'h-11 w-full rounded-xl' : 'h-9 w-fit min-w-[12rem]'"
 						data-test="pilih-gudang"
 					>
 						<option v-for="row in gudangList" :key="row.warehouse" :value="row.warehouse">
@@ -85,14 +120,24 @@
 				<p v-if="loaded && !brands.length" class="text-sm text-gray-500">
 					{{ __("Belum ada tinta add on di cabang ini.") }}
 				</p>
-				<div v-else-if="brands.length > 1" class="inline-flex w-fit rounded-lg bg-gray-100 p-1" role="group" :aria-label="__('Brand')">
+				<div
+					v-else-if="brands.length > 1"
+					class="rounded-lg bg-gray-100 p-1"
+					:class="mobile ? 'grid auto-cols-fr grid-flow-col rounded-xl' : 'inline-flex w-fit'"
+					role="group"
+					:aria-label="__('Brand')"
+				>
 					<button
 						v-for="name in brands"
 						:key="name"
 						type="button"
 						:data-test="`brand-${name}`"
-						class="h-8 rounded-md px-4 text-sm"
-						:class="brand === name ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+						:aria-pressed="brand === name"
+						class="rounded-md px-4 text-sm"
+						:class="[
+							mobile ? 'min-h-[44px] rounded-lg' : 'h-8',
+							brand === name ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900',
+						]"
 						@click="brand = name"
 					>
 						{{ name }}
@@ -102,7 +147,62 @@
 				<p v-if="brand && tampilSaldo" class="text-xs text-gray-500" data-test="penjelasan-mesin">
 					{{ __("Di mesin = perkiraan isi kanister: tinta yang sudah dituang dikurangi pemakaian di file mesin yang sudah diupload.") }}
 				</p>
-				<div v-if="brand" class="grid grid-cols-2 gap-2 md:grid-cols-3" data-test="tinta-grid">
+				<ul
+					v-if="brand && mobile"
+					class="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white"
+					data-test="tinta-list"
+				>
+					<li
+						v-for="row in tinta"
+						:key="row.item_code"
+						:data-test="`tinta-${row.item_code}`"
+						class="flex min-h-[64px] items-center gap-3 px-3 py-2"
+						:class="qty[row.item_code] ? 'bg-[#FFF7F5]' : ''"
+					>
+						<div class="min-w-0 flex-1">
+							<div class="truncate text-[15px] font-semibold text-[#36414C]">{{ shortName(row.item_name, brand) }}</div>
+							<div v-if="row.error" class="text-xs text-red-700">{{ __("Kemasan belum diatur di data item") }}</div>
+							<div v-else class="text-xs" :class="hampirHabis(row) ? 'font-semibold text-[#B45309]' : 'text-[#5F6B78]'">
+								<template v-if="ada(row)">{{ __("Di mesin ± {0} ml", [isiMesin(row)]) }} · </template>
+								<span v-if="hampirHabis(row)" data-test="hampir-habis">{{ __("Hampir habis") }} · </span>
+								{{ row.stok_kemasan ? __("Stok {0} {1}", [row.stok_kemasan, row.uom]) : __("Stok habis") }}
+							</div>
+						</div>
+						<div v-if="qty[row.item_code]" class="flex items-center gap-1" :data-test="`pilih-${row.item_code}`">
+							<button
+								type="button"
+								class="flex h-11 w-11 items-center justify-center rounded-xl border border-gray-300 bg-white active:bg-gray-100"
+								:aria-label="__('Kurangi')"
+								@click="ubah(row, -1)"
+							>
+								<FeatherIcon name="minus" class="h-4 w-4" />
+							</button>
+							<div class="w-10 text-center">
+								<div class="text-lg font-bold leading-none" data-test="qty">{{ qty[row.item_code] }}</div>
+								<div class="text-[11px] text-[#5F6B78]">{{ row.uom }}</div>
+							</div>
+							<button
+								type="button"
+								class="flex h-11 w-11 items-center justify-center rounded-xl border border-gray-300 bg-white active:bg-gray-100 disabled:opacity-40"
+								:aria-label="__('Tambah')"
+								:disabled="qty[row.item_code] >= row.stok_kemasan"
+								@click="ubah(row, 1)"
+							>
+								<FeatherIcon name="plus" class="h-4 w-4" />
+							</button>
+						</div>
+						<button
+							v-else-if="bisaDipilih(row)"
+							type="button"
+							class="min-h-[44px] rounded-xl border border-[#F1C2B8] bg-white px-4 text-sm font-semibold text-[#B83A23] active:bg-[#FFF7F5]"
+							:data-test="`tambah-${row.item_code}`"
+							@click="tambah(row)"
+						>
+							{{ __("Tambah") }}
+						</button>
+					</li>
+				</ul>
+				<div v-else-if="brand" class="grid grid-cols-2 gap-2 md:grid-cols-3" data-test="tinta-grid">
 					<div
 						v-for="row in tinta"
 						:key="row.item_code"
@@ -161,6 +261,32 @@
 				/>
 
 				<div
+					v-if="mobile"
+					class="sticky bottom-0 -mx-4 mt-auto flex flex-col gap-2 border-t border-gray-200 bg-white px-4 py-3"
+					data-test="ringkasan"
+				>
+					<div class="text-sm">
+						<div v-if="dipilih.length" class="font-semibold text-[#36414C]">{{ ringkasan }}</div>
+						<div v-else class="text-[#5F6B78]">{{ __("Ketuk Tambah pada tinta yang dituang.") }}</div>
+						<div v-if="dipilih.length && !fotoSiap.length" class="text-xs text-[#B45309]">
+							{{ __("Lampirkan minimal 1 foto saat menuang.") }}
+						</div>
+						<div class="text-xs text-[#5F6B78]">{{ __("Stok dipotong setelah disetujui Auditor.") }}</div>
+					</div>
+					<button
+						type="button"
+						class="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#DC4C31] text-base font-semibold text-white active:bg-[#B83A23] disabled:bg-gray-200 disabled:text-gray-500"
+						:disabled="saving || !bisaAjukan"
+						:aria-busy="saving"
+						data-test="ajukan-tuang"
+						@click="ajukan"
+					>
+						<MobileSpinner v-if="saving" class="h-5 w-5" />
+						{{ __("Ajukan tuang") }}
+					</button>
+				</div>
+				<div
+					v-else
 					class="sticky bottom-0 flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2.5 shadow-sm"
 					data-test="ringkasan"
 				>
@@ -194,6 +320,7 @@
 import { call } from "@/utils/apiWrapper";
 import { Button, FeatherIcon } from "frappe-ui";
 import { computed, reactive, ref, watch } from "vue";
+import MobileSpinner from "@/components/mobile/MobileSpinner.vue";
 import FotoDokumentasi from "./FotoDokumentasi.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";
 
@@ -206,7 +333,18 @@ const KOSONG = {
 
 const MAKS_FOTO = 5;
 
-const props = defineProps({ active: Boolean, defaultWarehouse: { type: String, default: "" } });
+const STATUS_MOBILE = [
+	{ value: "Baru", label: "Menunggu" },
+	{ value: "Disetujui", label: "Disetujui" },
+	{ value: "Batal", label: "Batal" },
+];
+
+const props = defineProps({
+	active: Boolean,
+	defaultWarehouse: { type: String, default: "" },
+	// Phone page (components/mobile/tinta): segmented status, one-column rows, full-width sticky action.
+	mobile: Boolean,
+});
 
 const context = ref({ allowed: false, warehouse_groups: [], labels: {} });
 const loaded = ref(false);
@@ -398,6 +536,8 @@ function ubah(row, step) {
 	if (next < 1) delete qty[row.item_code];
 	else qty[row.item_code] = Math.min(next, row.stok_kemasan);
 }
+
+defineExpose({ mode, tutupForm });
 
 async function ajukan() {
 	if (saving.value) return;

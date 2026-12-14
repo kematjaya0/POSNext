@@ -524,7 +524,17 @@
 			>
 				<template #header>
 					<button
-						v-if="mobileRole === 'kt' && mobileTab === 'jual'"
+						v-if="mobileTab === 'tinta'"
+						type="button"
+						class="-ms-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#36414C]"
+						:aria-label="__('Kembali')"
+						data-test="mobile-back-tinta"
+						@click="tintaBack"
+					>
+						<FeatherIcon name="chevron-left" class="h-6 w-6" />
+					</button>
+					<button
+						v-else-if="mobileRole === 'kt' && mobileTab === 'jual'"
 						type="button"
 						class="-ms-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#36414C]"
 						:aria-label="__('Kembali')"
@@ -682,8 +692,15 @@
 						@changed="(data) => (persetujuan = data)"
 					/>
 				</template>
+				<TintaPage
+					v-if="mobileTab === 'tinta'"
+					ref="tintaPageRef"
+					:warehouses="tintaUsage.warehouses"
+					:default-warehouse="shiftStore.currentProfile?.warehouse || ''"
+					@title="(value) => (tintaTitle = value)"
+				/>
 				<MobileMenuList
-					v-if="mobileTab === 'lainnya'"
+					v-else-if="mobileTab === 'lainnya'"
 					:groups="mobileMenuGroups"
 					@select="handleMobileMenu"
 				/>
@@ -1741,6 +1758,7 @@ import MobileMenuList from "@/components/mobile/MobileMenuList.vue";
 import MobileInstallSheet from "@/components/mobile/MobileInstallSheet.vue";
 import MobileShell from "@/components/mobile/MobileShell.vue";
 import SpgOrdersPage from "@/components/mobile/SpgOrdersPage.vue";
+import TintaPage from "@/components/mobile/tinta/TintaPage.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
 import PersetujuanDialog from "@/components/sale/PersetujuanDialog.vue";
 import KasKecilDialog from "@/components/sale/KasKecilDialog.vue";
@@ -2466,6 +2484,12 @@ const lastSavedSpgOrder = ref(null);
 const spgOrdersPageRef = ref(null);
 const tintaInitialTab = ref("tuang");
 const installSheetRef = ref(null);
+// Phone Tinta page (components/mobile/tinta): its header title and back step
+const tintaPageRef = ref(null);
+const tintaTitle = ref("Tinta");
+function tintaBack() {
+	if (!tintaPageRef.value?.back()) goMobileTab("lainnya");
+}
 
 // The page is re-created when translations load (router-view :key); the new instance sets
 // the body class before the old one unmounts, so count owners instead of removing blindly.
@@ -2488,7 +2512,9 @@ onUnmounted(() => setMobileUiOwner(false));
 
 // Kepala Toko selling ("Bantu jual") lives under Lainnya in the nav
 const mobileActiveTab = computed(() =>
-	mobileRole.value === "kt" && mobileTab.value === "jual" ? "lainnya" : mobileTab.value
+	(mobileRole.value === "kt" && mobileTab.value === "jual") || mobileTab.value === "tinta"
+		? "lainnya"
+		: mobileTab.value
 );
 const mobileBadges = computed(() => ({
 	pesanan: spgOrdersCount.value,
@@ -2505,7 +2531,9 @@ const MOBILE_TITLES = {
 const mobileTitle = computed(() =>
 	mobileRole.value === "kt" && mobileTab.value === "jual"
 		? __("Bantu jual")
-		: __(MOBILE_TITLES[mobileTab.value] || "")
+		: mobileTab.value === "tinta"
+			? tintaTitle.value
+			: __(MOBILE_TITLES[mobileTab.value] || "")
 );
 
 // The desktop banners are hidden on the phone: show each one's news once as a toast
@@ -2546,8 +2574,7 @@ const mobileMenuGroups = computed(() => {
 			{
 				title: __("Tinta"),
 				items: [
-					{ key: "tuang", label: __("Tuang tinta ke kanister"), icon: "droplet", show: tinta },
-					{ key: "unggah", label: __("Unggah pemakaian tinta"), icon: "upload", show: tinta },
+					{ key: "tinta", label: __("Tuang, opname, unggah file"), icon: "droplet", show: tinta },
 				],
 			},
 			{
@@ -2630,11 +2657,9 @@ function goMobileTab(key) {
 
 function handleMobileMenu(key) {
 	switch (key) {
-		case "tuang":
-		case "unggah":
+		case "tinta":
 		case "status-tinta":
-			tintaInitialTab.value = { tuang: "tuang", unggah: "upload", "status-tinta": "tuang" }[key];
-			showPemakaianTintaDialog.value = true;
+			goMobileTab("tinta");
 			break;
 		case "ganti-kasir":
 			showSpgShiftDialog.value = true;

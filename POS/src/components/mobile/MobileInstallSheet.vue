@@ -17,7 +17,7 @@
 				{{ __("Pasang aplikasi di HP") }}
 			</h2>
 			<p class="mt-1 text-sm text-[#5F6B78]" data-test="install-text">
-				{{ isIos ? __("Ketuk Bagikan lalu Tambah ke Layar Utama") : __("Buka lebih cepat dari layar utama, tanpa mengetik alamat lagi.") }}
+				{{ hintText }}
 			</p>
 			<div class="mt-4 flex gap-2">
 				<button
@@ -29,7 +29,7 @@
 					{{ __("Nanti saja") }}
 				</button>
 				<button
-					v-if="!isIos"
+					v-if="!isIos && isInstallable"
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg bg-[#B83A23] px-3 text-sm font-semibold text-white"
 					data-action="pasang"
@@ -64,9 +64,14 @@ const visible = computed(
 		!isInstalled.value &&
 		(forced.value || showInstallBadge.value || showIosHint.value),
 )
-const canInstall = computed(
-	() => !isInstalled.value && (isInstallable.value || isIos),
-)
+// The menu item stays available: without Chrome's offer the sheet shows manual steps
+const canInstall = computed(() => !isInstalled.value)
+
+const hintText = computed(() => {
+	if (isIos) return __("Ketuk Bagikan lalu Tambah ke Layar Utama")
+	if (isInstallable.value) return __("Buka lebih cepat dari layar utama, tanpa mengetik alamat lagi.")
+	return __("Di Chrome: ketuk menu titik tiga (kanan atas), lalu pilih Instal aplikasi atau Tambahkan ke layar utama.")
+})
 
 async function install() {
 	await promptInstall()

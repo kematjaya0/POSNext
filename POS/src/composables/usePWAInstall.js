@@ -47,6 +47,24 @@ const hasActiveDismissal = () => {
 	}
 };
 
+// Chrome fires beforeinstallprompt once, soon after load - usually before the POS has
+// finished loading and mounted anything that listens. main.js calls this at startup so
+// the offer is kept until a component asks for it.
+let earlyPrompt = null;
+let earlyCaptureStarted = false;
+
+export function captureInstallPromptEarly() {
+	if (!isClient() || earlyCaptureStarted) return;
+	earlyCaptureStarted = true;
+	window.addEventListener("beforeinstallprompt", (event) => {
+		event.preventDefault();
+		earlyPrompt = event;
+	});
+	window.addEventListener("appinstalled", () => {
+		earlyPrompt = null;
+	});
+}
+
 export function usePWAInstall() {
 	const deferredPrompt = ref(null);
 	const isInstallable = ref(false);
@@ -102,6 +120,9 @@ export function usePWAInstall() {
 		if (isIos && !hasActiveDismissal()) {
 			showIosHint.value = true;
 		}
+		if (earlyPrompt) {
+			handleBeforeInstallPrompt(earlyPrompt);
+		}
 		window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
 		window.addEventListener("appinstalled", handleAppInstalled);
 		if (typeof document !== "undefined") {
@@ -125,6 +146,7 @@ export function usePWAInstall() {
 		deferredPrompt.value.prompt();
 		const { outcome } = await deferredPrompt.value.userChoice;
 		deferredPrompt.value = null;
+		earlyPrompt = null;
 		isInstallable.value = false;
 		if (outcome === "accepted") {
 			showInstallBadge.value = false;

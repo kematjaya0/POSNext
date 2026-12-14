@@ -1,7 +1,11 @@
 <template>
 	<div
 		class="flex flex-col bg-gray-50 overflow-x-hidden"
-		style="height: 100vh; max-height: 100vh"
+		:style="
+			mobileRole
+				? 'height: 100dvh; max-height: 100dvh'
+				: 'height: 100vh; max-height: 100vh'
+		"
 	>
 		<!-- Loading State -->
 		<LoadingSpinner v-if="uiStore.isLoading" />

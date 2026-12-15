@@ -6,7 +6,7 @@ const call = vi.fn()
 vi.mock("@/utils/apiWrapper", () => ({ call: (...a) => call(...a) }))
 vi.mock("@/utils/currency", () => ({
 	DEFAULT_CURRENCY: "IDR",
-	formatCurrency: (v) => `Rp ${Number(v || 0).toLocaleString("id-ID")}`,
+	formatCurrency: (v, c) => `${c === "USD" ? "$" : "Rp"} ${Number(v || 0).toLocaleString("id-ID")}`,
 }))
 vi.hoisted(() => {
 	globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i])
@@ -74,6 +74,15 @@ beforeEach(() => {
 	})
 })
 
+describe("SpgOmsetPage - currency", () => {
+	it("uses the company currency from the server when the SPG has no shift yet (prop falls back to USD)", async () => {
+		call.mockImplementation(async () => ({ ...dayData, currency: "IDR" }))
+		const w = mount(SpgOmsetPage, { props: { currency: "USD" }, global: { mocks: { __: globalThis.__ } } })
+		await flushPromises()
+		expect(t(w, "omset-total").text()).toBe("Rp 90.000")
+	})
+})
+
 describe("SpgOmsetPage - day view (U7)", () => {
 	it("asks for the day and shows totals, tiles and one card per Sales Invoice", async () => {
 		const w = await mountPage()
@@ -97,7 +106,7 @@ describe("SpgOmsetPage - day view (U7)", () => {
 		const ret = w.findAll("[data-test='omset-invoice']")[2]
 		const amount = ret.find("[data-test='invoice-amount']")
 		expect(amount.text()).toContain("-30.000")
-		expect(amount.classes()).toContain("text-red-600")
+		expect(amount.classes()).toContain("text-[#C53030]")
 		expect(ret.find("[data-test='invoice-tag']").text()).toBe("Retur")
 		expect(w.findAll("[data-test='invoice-tag']")[0].text()).toBe("Lunas")
 	})

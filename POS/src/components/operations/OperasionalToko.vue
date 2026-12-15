@@ -2,7 +2,10 @@
 	<Teleport to="body">
 		<section v-show="modelValue && !locked" ref="panel" class="ops-screen" role="dialog" aria-modal="true" aria-labelledby="ops-title" :style="viewport" @keydown="trapFocus">
 			<header class="ops-header">
-				<button type="button" class="ops-button" data-test="back-pos" :disabled="busy" @click="close">← {{ __("Kembali ke POS") }}</button>
+				<button type="button" class="ops-button ops-back" data-test="back-pos" :disabled="busy" :aria-label="__('Kembali ke POS')" @click="close">
+					<svg class="ops-back-icon" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+					<span class="ops-back-text">← {{ __("Kembali ke POS") }}</span>
+				</button>
 				<strong id="ops-title">{{ __("Operasional") }}</strong>
 			</header>
 			<div v-if="offline" class="ops-notice" role="status">{{ __("Anda sedang offline. Isian tetap tersedia; sambungkan internet untuk mengirim.") }}</div>

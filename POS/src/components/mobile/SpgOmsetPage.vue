@@ -1,7 +1,7 @@
 <template>
 	<div class="flex flex-col gap-3 p-4" data-test="spg-omset-page">
 		<!-- Hari ini | Minggu ini | Bulan ini -->
-		<div class="flex rounded-xl bg-gray-200 p-1" role="tablist" data-test="omset-periods">
+		<div class="flex rounded-xl bg-gray-100 p-1" role="tablist" data-test="omset-periods">
 			<button
 				v-for="option in PERIODS"
 				:key="option.key"
@@ -10,7 +10,7 @@
 				:data-period="option.key"
 				:aria-selected="period === option.key"
 				class="min-h-[40px] flex-1 rounded-lg text-sm font-semibold"
-				:class="period === option.key ? 'bg-white text-[#0F766E] shadow-sm' : 'text-[#5F6B78]'"
+				:class="period === option.key ? 'bg-white text-[#36414C] shadow-sm' : 'text-[#5F6B78]'"
 				@click="choosePeriod(option.key)"
 			>
 				{{ option.label }}
@@ -21,7 +21,7 @@
 		<div v-if="period !== 'day'" class="flex items-center justify-between" data-test="omset-stepper">
 			<button
 				type="button"
-				class="h-11 w-11 rounded-lg border border-gray-300 bg-white text-lg"
+				class="h-11 w-11 rounded-xl border border-[#ECEEF1] bg-white text-lg text-[#36414C]"
 				data-action="prev"
 				:aria-label="__('Sebelumnya')"
 				@click="step(-1)"
@@ -31,7 +31,7 @@
 			<span class="text-sm font-semibold">{{ rangeLabel }}</span>
 			<button
 				type="button"
-				class="h-11 w-11 rounded-lg border border-gray-300 bg-white text-lg disabled:opacity-40"
+				class="h-11 w-11 rounded-xl border border-[#ECEEF1] bg-white text-lg text-[#36414C] disabled:opacity-40"
 				data-action="next"
 				:disabled="isCurrentRange"
 				:aria-label="__('Berikutnya')"
@@ -43,7 +43,7 @@
 		<button
 			v-else-if="backTo"
 			type="button"
-			class="self-start text-sm font-semibold text-[#0F766E] underline"
+			class="self-start text-sm font-semibold text-[#B83A23] underline"
 			data-test="omset-back"
 			@click="goBack"
 		>
@@ -80,10 +80,10 @@
 		</p>
 
 		<template v-else-if="data">
-			<section class="rounded-2xl bg-[#0F766E] p-4 text-white" data-test="omset-summary">
+			<section class="rounded-2xl bg-[#B83A23] p-4 text-white" data-test="omset-summary">
 				<p class="text-xs opacity-80">{{ summaryRange }}</p>
 				<p class="mt-1 text-3xl font-extrabold" data-test="omset-total">
-					{{ formatCurrency(data.net_total, currency) }}
+					{{ formatCurrency(data.net_total, shownCurrency) }}
 				</p>
 				<p class="text-xs opacity-80">{{ __("Tanpa pajak, sudah dikurangi retur") }}</p>
 				<div class="mt-3 grid grid-cols-3 gap-2">
@@ -107,7 +107,7 @@
 				<article
 					v-for="order in data.pending_orders"
 					:key="order.name"
-					class="rounded-xl border border-amber-200 bg-amber-50 p-3"
+					class="rounded-2xl border border-[#F3D9A4] bg-[#FFF8E6] p-4"
 					data-test="omset-pending"
 				>
 					<div class="flex items-start justify-between gap-2">
@@ -121,10 +121,10 @@
 						</div>
 						<div class="shrink-0 text-end">
 							<p class="text-[15px] font-semibold text-[#5F6B78]">
-								{{ formatCurrency(order.grand_total, currency) }}
+								{{ formatCurrency(order.grand_total, shownCurrency) }}
 							</p>
 							<span
-								class="rounded bg-amber-200 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900"
+								class="rounded-full bg-[#FFF4DB] px-2 py-0.5 text-[11px] font-semibold text-[#7A5200]"
 								>{{ __("Menunggu kasir") }}</span
 							>
 						</div>
@@ -134,8 +134,8 @@
 				<article
 					v-for="invoice in data.invoices"
 					:key="invoice.name"
-					class="rounded-xl border bg-white p-3"
-					:class="invoice.is_return ? 'border-red-200' : 'border-gray-200'"
+					class="rounded-2xl border bg-white p-4"
+					:class="invoice.is_return ? 'border-[#F1C2B8]' : 'border-[#ECEEF1]'"
 					data-test="omset-invoice"
 				>
 					<div class="flex items-start justify-between gap-2">
@@ -155,17 +155,17 @@
 						<div class="shrink-0 text-end">
 							<p
 								class="text-[15px] font-semibold"
-								:class="invoice.is_return ? 'text-red-600' : ''"
+								:class="invoice.is_return ? 'text-[#C53030]' : ''"
 								data-test="invoice-amount"
 							>
-								{{ formatCurrency(invoice.allocated_amount, currency) }}
+								{{ formatCurrency(invoice.allocated_amount, shownCurrency) }}
 							</p>
 							<span
-								class="rounded px-1.5 py-0.5 text-[11px] font-semibold"
+								class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
 								:class="
 									invoice.is_return
-										? 'bg-red-100 text-red-700'
-										: 'bg-emerald-100 text-emerald-800'
+										? 'bg-[#FBE4E0] text-[#8F2C1A]'
+										: 'bg-[#E3F4E8] text-[#1F6B3A]'
 								"
 								data-test="invoice-tag"
 								>{{ invoice.is_return ? __("Retur") : __("Lunas") }}</span
@@ -189,7 +189,7 @@
 					v-for="day in data.days"
 					:key="day.date"
 					type="button"
-					class="rounded-xl border border-gray-200 bg-white p-3 text-start"
+					class="rounded-2xl border border-[#ECEEF1] bg-white p-4 text-start"
 					data-test="omset-day"
 					:data-date="day.date"
 					@click="openDay(day.date)"
@@ -198,13 +198,13 @@
 						<span class="text-sm font-semibold">{{ dayLabel(day.date) }}</span>
 						<span
 							class="text-[15px] font-semibold"
-							:class="day.net_total < 0 ? 'text-red-600' : ''"
-							>{{ formatCurrency(day.net_total, currency) }}</span
+							:class="day.net_total < 0 ? 'text-[#C53030]' : ''"
+							>{{ formatCurrency(day.net_total, shownCurrency) }}</span
 						>
 					</div>
 					<div class="mt-2 h-2 rounded-full bg-gray-100">
 						<div
-							class="h-2 rounded-full bg-[#0F766E]"
+							class="h-2 rounded-full bg-[#DC4C31]"
 							data-test="day-bar"
 							:style="{ width: barWidth(day) }"
 						/>
@@ -239,7 +239,7 @@ import { computed, onMounted, ref } from "vue"
  * nextend.pos_order.get_my_omset; omset = Sales Team allocated_amount, net of tax,
  * returns negative. Orders still waiting at the cashier are listed, never summed.
  */
-defineProps({
+const props = defineProps({
 	currency: { type: String, default: DEFAULT_CURRENCY },
 })
 
@@ -258,6 +258,9 @@ const backTo = ref(null)
 const data = ref(null)
 const loading = ref(false)
 const error = ref("")
+// The server sends the company currency: an SPG without a chosen shift has no POS Profile,
+// so the prop falls back to DEFAULT_CURRENCY ("$").
+const shownCurrency = computed(() => data.value?.currency || props.currency)
 
 function pad(n) {
 	return String(n).padStart(2, "0")

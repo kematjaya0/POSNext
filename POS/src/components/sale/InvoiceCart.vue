@@ -1742,44 +1742,64 @@
 				</div>
 			</div>
 
-			<!-- Direct sale: optional SPG who served the customer (omset goes to them) -->
+			<!-- SPG row (only with items): locked to the order SPG, or optional SPG of a direct sale -->
 			<div
-				v-if="showSpgPicker"
-				data-test="spg-picker"
-				class="rounded-lg border border-gray-200 bg-white p-2 mb-1.5"
+				v-if="showSpgLocked"
+				data-test="spg-locked"
+				class="flex items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 mb-1.5"
 			>
-				<div class="flex items-center justify-between mb-1">
-					<span class="text-xs font-bold text-gray-900">{{ __("SPG yang melayani") }}</span>
-					<span class="text-[11px] text-gray-500">{{ __("Tidak wajib") }}</span>
-				</div>
-				<div class="flex flex-col gap-0.5 max-h-28 overflow-y-auto">
-					<label
-						class="flex items-center gap-2 rounded px-1.5 py-1 cursor-pointer hover:bg-gray-50"
+				<span class="text-xs font-bold text-gray-900">{{ __("SPG") }}</span>
+				<span class="flex items-center gap-1.5 min-w-0 text-sm font-semibold text-teal-900">
+					<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+						<rect x="5" y="11" width="14" height="10" rx="2" />
+						<path stroke-linecap="round" d="M8 11V7a4 4 0 018 0v4" />
+					</svg>
+					<span class="truncate" data-test="spg-locked-name">{{ cartStore.posOrderSpgName }}</span>
+					<span class="text-[11px] font-normal text-teal-700 shrink-0">{{ __("dari pesanan") }}</span>
+				</span>
+			</div>
+			<div v-else-if="showSpgPicker" data-test="spg-picker" class="relative mb-1.5">
+				<button
+					type="button"
+					data-test="spg-toggle"
+					class="w-full flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 touch-manipulation"
+					@click="spgOpen = !spgOpen"
+				>
+					<span class="text-xs font-bold text-gray-900">{{ __("SPG") }}</span>
+					<span class="flex items-center gap-1 min-w-0 text-sm text-gray-900">
+						<span class="truncate" data-test="spg-value">{{
+							cartStore.directSalesPerson?.sales_person_name || __("Tanpa SPG")
+						}}</span>
+						<svg class="w-3.5 h-3.5 shrink-0 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+							<path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6" />
+						</svg>
+					</span>
+				</button>
+				<div
+					v-if="spgOpen"
+					data-test="spg-list"
+					class="absolute bottom-full left-0 right-0 mb-1 z-20 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg py-1"
+				>
+					<button
+						type="button"
+						data-test="spg-none"
+						class="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50"
+						:class="{ 'font-bold': !cartStore.directSalesPerson }"
+						@click="pickSpg(null)"
 					>
-						<input
-							type="radio"
-							name="direct-spg"
-							data-test="spg-none"
-							:checked="!cartStore.directSalesPerson"
-							@change="cartStore.directSalesPerson = null"
-						/>
-						<span class="text-sm text-gray-900">{{ __("Tanpa SPG") }}</span>
-						<span class="text-[11px] text-gray-500">{{ __("Kasir melayani sendiri") }}</span>
-					</label>
-					<label
+						{{ __("Tanpa SPG") }}
+					</button>
+					<button
 						v-for="spg in spgChoices"
 						:key="spg.sales_person"
-						class="flex items-center gap-2 rounded px-1.5 py-1 cursor-pointer hover:bg-gray-50"
+						type="button"
+						data-test="spg-option"
+						class="w-full text-left px-3 py-1.5 text-sm hover:bg-gray-50"
+						:class="{ 'font-bold': cartStore.directSalesPerson?.sales_person === spg.sales_person }"
+						@click="pickSpg(spg)"
 					>
-						<input
-							type="radio"
-							name="direct-spg"
-							data-test="spg-option"
-							:checked="cartStore.directSalesPerson?.sales_person === spg.sales_person"
-							@change="cartStore.directSalesPerson = spg"
-						/>
-						<span class="text-sm text-gray-900">{{ spg.sales_person_name }}</span>
-					</label>
+						{{ spg.sales_person_name }}
+					</button>
 				</div>
 			</div>
 
@@ -1908,8 +1928,16 @@ import { pricingDiscountFactor } from "@/utils/itemPricing";
  */
 const cartStore = usePOSCartStore(); // Pinia store for cart state management
 
+const spgOpen = ref(false);
+function pickSpg(spg) {
+	cartStore.directSalesPerson = spg;
+	spgOpen.value = false;
+}
+const showSpgLocked = computed(
+	() => !props.spgMode && Boolean(cartStore.posOrder) && props.items.length > 0
+);
 const showSpgPicker = computed(
-	() => !props.spgMode && !cartStore.posOrder && props.spgChoices.length > 0
+	() => !props.spgMode && !cartStore.posOrder && props.items.length > 0 && props.spgChoices.length > 0
 );
 const isSalesOrder = computed(() => cartStore.targetDoctype === "Sales Order");
 

@@ -1779,6 +1779,7 @@ import SpgOrdersDialog from "@/components/sale/SpgOrdersDialog.vue";
 import OrderQrCameraDialog from "@/components/sale/OrderQrCameraDialog.vue";
 import SpgQueueDialog from "@/components/sale/SpgQueueDialog.vue";
 import { useBranchSpgs } from "@/composables/useBranchSpgs";
+import { useQueuePolling } from "@/composables/useQueuePolling";
 import SpgSaveOrderDialog from "@/components/sale/SpgSaveOrderDialog.vue";
 import SpgShiftDialog from "@/components/sale/SpgShiftDialog.vue";
 import { openSpgOrderSlipWindow, printSpgOrderSlip } from "@/utils/printSpgOrder";
@@ -2908,6 +2909,16 @@ watch(
 
 onMounted(() => {
 	window.frappe?.realtime?.on("nextend_pos_order_queue", handleSpgQueueEvent);
+});
+
+// Cadangan bila socket putus: badge Ambil Pesanan tetap segar (kasir saja, online, shift terbuka)
+useQueuePolling({
+	enabled: () =>
+		canAccessShiftActions.value &&
+		!shiftStore.isSpgMode &&
+		!offlineStore.isOffline &&
+		Boolean(shiftStore.currentShift?.name),
+	refresh: refreshSpgQueue,
 });
 
 onUnmounted(() => {

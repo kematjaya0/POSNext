@@ -33,9 +33,9 @@ import PaymentDialog from "@/components/sale/PaymentDialog.vue";
 
 const t = (w, name) => w.find(`[data-test="${name}"]`);
 
-async function open({ phone, props = {} }) {
+async function open({ phone, props = {}, mode = "Single" }) {
 	setActivePinia(createPinia());
-	usePOSSettingsStore().settings.enable_sales_persons = "Single";
+	usePOSSettingsStore().settings.enable_sales_persons = mode;
 	window.innerWidth = phone ? 390 : 1366;
 	document.body.classList.toggle("pos-mobile-ui", phone);
 	const w = mount(PaymentDialog, {
@@ -93,5 +93,36 @@ describe("PaymentDialog SPG on a direct sale (Single mode)", () => {
 		await t(w, "pay-submit").trigger("click");
 		await flushPromises();
 		expect(w.emitted("payment-completed")[0][0].sales_team).toBeNull();
+	});
+});
+
+describe("PaymentDialog SPG on a direct sale (Multiple mode acts like Single)", () => {
+	it("has no multi picker in the dialog", async () => {
+		const w = await open({ phone: false, mode: "Multiple" });
+		expect(t(w, "dialog-sales-person").exists()).toBe(false);
+	});
+
+	it("sends the cart's SPG as one row at 100%", async () => {
+		const w = await open({
+			phone: true,
+			mode: "Multiple",
+			props: { directSalesPerson: { sales_person: "Rina", sales_person_name: "Rina" } },
+		});
+		await t(w, "pay-pas").trigger("click");
+		await flushPromises();
+		await t(w, "pay-submit").trigger("click");
+		await flushPromises();
+		expect(w.emitted("payment-completed")[0][0].sales_team).toEqual([
+			{ sales_person: "Rina", sales_person_name: "Rina", allocated_percentage: 100 },
+		]);
+	});
+
+	it("store: Single and Multiple pick one SPG, Disabled none", () => {
+		setActivePinia(createPinia());
+		const store = usePOSSettingsStore();
+		for (const [mode, expected] of [["Single", true], ["Multiple", true], ["Disabled", false]]) {
+			store.settings.enable_sales_persons = mode;
+			expect(store.isSingleSalesPerson).toBe(expected);
+		}
 	});
 });

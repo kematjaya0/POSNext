@@ -73,43 +73,63 @@ describe("InvoiceCart - SPG order strip (U4)", () => {
 	});
 });
 
-describe("InvoiceCart - SPG picker on a direct sale (U5)", () => {
+const ITEMS = [
+	{ item_code: "A", item_name: "Cat A", quantity: 1, rate: 10000, uom: "Nos", warehouse: "W", amount: 10000 },
+];
+
+describe("InvoiceCart - SPG row on a direct sale (U5, F4)", () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		cartStore = usePOSCartStore();
 	});
 
-	it("defaults to Tanpa SPG and writes one chosen SPG into the cart state", async () => {
-		const w = mountCart({ spgChoices: SPGS });
+	it("is hidden on an empty cart and visible once there are items", () => {
+		expect(t(mountCart({ spgChoices: SPGS }), "spg-picker").exists()).toBe(false);
+		const w = mountCart({ spgChoices: SPGS, items: ITEMS });
 		expect(t(w, "spg-picker").exists()).toBe(true);
-		expect(t(w, "spg-picker").text()).toContain("SPG yang melayani");
-		expect(t(w, "spg-picker").text()).toContain("Tidak wajib");
-		expect(t(w, "spg-picker").text()).toContain("Kasir melayani sendiri");
-		expect(t(w, "spg-none").element.checked).toBe(true);
+		expect(t(w, "spg-value").text()).toBe("Tanpa SPG");
+		expect(t(w, "spg-list").exists()).toBe(false);
 		expect(cartStore.directSalesPerson).toBeNull();
+	});
 
-		await w.findAll("[data-test='spg-option']")[0].setValue(true);
+	it("opens a small list, picks one SPG into the cart state, and back to Tanpa SPG", async () => {
+		const w = mountCart({ spgChoices: SPGS, items: ITEMS });
+		await t(w, "spg-toggle").trigger("click");
+		expect(w.findAll("[data-test='spg-option']")).toHaveLength(2);
+
+		await w.findAll("[data-test='spg-option']")[0].trigger("click");
 		expect(cartStore.directSalesPerson).toEqual(SPGS[0]);
+		expect(t(w, "spg-list").exists()).toBe(false);
+		expect(t(w, "spg-value").text()).toBe("Rina");
 
-		await t(w, "spg-none").setValue(true);
+		await t(w, "spg-toggle").trigger("click");
+		await t(w, "spg-none").trigger("click");
 		expect(cartStore.directSalesPerson).toBeNull();
 	});
 
 	it("resets to Tanpa SPG when the cart is cleared (also after a sale)", async () => {
-		const w = mountCart({ spgChoices: SPGS });
-		await w.findAll("[data-test='spg-option']")[1].setValue(true);
+		const w = mountCart({ spgChoices: SPGS, items: ITEMS });
+		await t(w, "spg-toggle").trigger("click");
+		await w.findAll("[data-test='spg-option']")[1].trigger("click");
 		expect(cartStore.directSalesPerson?.sales_person).toBe("Dewi");
 
 		await cartStore.clearCart();
 		expect(cartStore.directSalesPerson).toBeNull();
 	});
 
-	it("is hidden for an SPG order, for the SPG, and without a branch list", () => {
-		cartStore.loadPosOrder({ name: "SPO-1", sales_person: "Rina", items: [] });
-		expect(t(mountCart({ spgChoices: SPGS }), "spg-picker").exists()).toBe(false);
+	it("an SPG order shows the locked name, no list and no click target", () => {
+		cartStore.loadPosOrder({ name: "SPO-1", sales_person: "Rina", spg_name: "Rina Wati", items: [] });
+		const w = mountCart({ spgChoices: SPGS, items: ITEMS });
+		expect(t(w, "spg-picker").exists()).toBe(false);
+		expect(t(w, "spg-locked-name").text()).toBe("Rina Wati");
+		expect(t(w, "spg-locked").text()).toContain("dari pesanan");
+		expect(t(w, "spg-toggle").exists()).toBe(false);
+		// nothing on an empty cart even for an order
+		expect(t(mountCart({ spgChoices: SPGS }), "spg-locked").exists()).toBe(false);
+	});
 
-		setActivePinia(createPinia());
-		expect(t(mountCart({ spgChoices: SPGS, spgMode: true }), "spg-picker").exists()).toBe(false);
-		expect(t(mountCart({ spgChoices: [] }), "spg-picker").exists()).toBe(false);
+	it("is hidden for the SPG and without a branch list", () => {
+		expect(t(mountCart({ spgChoices: SPGS, items: ITEMS, spgMode: true }), "spg-picker").exists()).toBe(false);
+		expect(t(mountCart({ spgChoices: [], items: ITEMS }), "spg-picker").exists()).toBe(false);
 	});
 });

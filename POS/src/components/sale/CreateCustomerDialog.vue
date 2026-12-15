@@ -132,6 +132,36 @@
 					</select>
 				</div>
 
+				<fieldset class="rounded-lg border border-gray-200 p-3 text-sm" :disabled="savingIdentity">
+					<legend class="px-1 font-medium text-gray-700">Identitas customer (opsional)</legend>
+					<p v-if="identityPending">Memeriksa kelengkapan…</p>
+					<p v-else-if="identityError" class="text-gray-600">
+						Status identitas belum tersedia.
+						<button type="button" class="underline" @click="loadIdentity">Coba lagi</button>
+					</p>
+					<div v-else class="flex flex-col gap-3">
+						<label class="flex flex-col gap-1">
+							NIK
+							<span v-if="stored.nik" class="text-green-700">Sudah tersimpan</span>
+							<input v-else v-model="nik" type="text" inputmode="numeric" autocomplete="off"
+								placeholder="16 digit angka" class="rounded-lg border border-gray-300 px-3 py-2" />
+						</label>
+						<div>
+							<div class="mb-1">Foto KTP</div>
+							<span v-if="stored.photo" class="text-green-700">Sudah tersimpan</span>
+							<template v-else>
+								<label class="cursor-pointer inline-flex rounded-lg border border-gray-300 px-3 py-2 focus-within:ring-2">
+									{{ photo ? "Ganti foto" : "Pilih foto" }}
+									<input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp"
+										aria-label="Foto KTP" @change="pickPhoto" />
+								</label>
+								<button v-if="photo" class="ml-3 text-red-600" type="button" @click="photo = null">Hapus pilihan</button>
+								<p class="mt-1 text-xs text-gray-600 break-all">{{ photo?.name || "JPG, PNG, atau WebP hingga 5 MB. Disimpan secara privat." }}</p>
+							</template>
+						</div>
+					</div>
+				</fieldset>
+
 				<!-- Data tambahan: dilipat supaya form utama tidak ramai untuk SPG -->
 				<div class="rounded-lg border border-gray-200">
 					<button
@@ -245,15 +275,16 @@
 						variant="solid"
 						@click="handleCreate"
 						:loading="
+							savingIdentity ||
 							createCustomerResource.loading ||
 							updateCustomerResource.loading ||
 							checkingPermission
 						"
-						:disabled="!canSubmitCustomer"
+						:disabled="!canSubmitCustomer || savingIdentity"
 					>
 						{{ isEditMode ? __("Save Changes") : __("Create Customer") }}
 					</Button>
-					<Button variant="subtle" @click="show = false">
+					<Button variant="subtle" :disabled="savingIdentity" @click="show = false">
 						{{ __("Cancel") }}
 					</Button>
 				</div>
@@ -280,6 +311,7 @@
 import { usePOSPermissions } from "@/composables/usePermissions";
 import { useToast } from "@/composables/useToast";
 import { usePOSSettingsStore } from "@/stores/posSettings";
+import { ensureCSRFToken } from "@/utils/csrf";
 import { parseError } from "@/utils/errorHandler";
 import { logger } from "@/utils/logger";
 import { normalizeMobile } from "@/utils/mobileNo";
@@ -293,7 +325,7 @@ const log = logger.create("CreateCustomerDialog");
 // =============================================================================
 
 const posSettingsStore = usePOSSettingsStore();
-const { canCreateCustomer } = usePOSPermissions();
+const { canCreateCustomer, canEditCustomer } = usePOSPermissions();
 const { showSuccess, showError } = useToast();
 
 // =============================================================================
@@ -318,6 +350,45 @@ const checkingPermission = ref(false);
 /** Nomor apa adanya yang diketik pengguna; bentuk bakunya ada di mobileBaku */
 const phoneNumber = ref("");
 const showExtra = ref(false);
+const nik = ref("");
+const photo = ref(null);
+const stored = ref({});
+const identityPending = ref(false);
+const identityError = ref(false);
+const savingIdentity = ref(false);
+let identityRequest = 0;
+
+function pickPhoto(event) {
+	const file = event.target.files[0];
+	event.target.value = "";
+	if (!file) return;
+	if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+		return showError("Pilih foto JPG, PNG, atau WebP hingga 5 MB.");
+	}
+	photo.value = file;
+}
+
+async function loadIdentity() {
+	const request = ++identityRequest;
+	nik.value = "";
+	photo.value = null;
+	stored.value = {};
+	identityError.value = false;
+	identityPending.value = false;
+	if (!props.modelValue || !props.customer?.name) return;
+	identityPending.value = true;
+	try {
+		const result = await call("nextend.pos_customer_identity.status", { customer: props.customer.name });
+		if (request === identityRequest) stored.value = result;
+	} catch {
+		if (request === identityRequest) identityError.value = true;
+	} finally {
+		if (request === identityRequest) identityPending.value = false;
+	}
+}
+
+watch(() => [props.modelValue, props.customer?.name], loadIdentity, { immediate: true });
+
 
 /** "", "checking", "free", "taken", "error" */
 const cekStatus = ref("");
@@ -349,7 +420,7 @@ const customerData = ref({
 
 const show = computed({
 	get: () => props.modelValue,
-	set: (val) => emit("update:modelValue", val),
+	set: (val) => { if (!savingIdentity.value) emit("update:modelValue", val); },
 });
 
 const isEditMode = computed(() => !!props.customer?.name);
@@ -451,51 +522,61 @@ const saveFakturData = async (customer) => {
 	}
 };
 
+const createParams = () => ({
+	customer_name: miraayaCustomerSync.value
+		? computedCustomerName.value
+		: customerData.value.customer_name,
+	mobile_no: mobileBaku.value,
+	email_id: customerData.value.email_id || "",
+	customer_group: customerData.value.customer_group || "",
+	territory: customerData.value.territory || "",
+	custom_first_name: customerData.value.custom_first_name || "",
+	custom_last_name: customerData.value.custom_last_name || "",
+	custom_is_publish: 1,
+	pos_profile: props.posProfile,
+});
+const createSuccess = async (data) => {
+	showSuccess(__("Customer {0} created successfully", [data.customer_name]));
+	await saveFakturData(data);
+	delete data.nextend_nik;
+	delete data.nextend_foto_ktp;
+	emit("customer-created", data);
+	show.value = false;
+};
+
 const createCustomerResource = createResource({
 	url: "pos_next.api.customers.create_customer",
-	makeParams: () => ({
-		customer_name: miraayaCustomerSync.value
-			? computedCustomerName.value
-			: customerData.value.customer_name,
-		mobile_no: mobileBaku.value,
-		email_id: customerData.value.email_id || "",
-		customer_group: customerData.value.customer_group || "",
-		territory: customerData.value.territory || "",
-		custom_first_name: customerData.value.custom_first_name || "",
-		custom_last_name: customerData.value.custom_last_name || "",
-		custom_is_publish: 1,
-		pos_profile: props.posProfile,
-	}),
-	onSuccess: async (data) => {
-		showSuccess(__("Customer {0} created successfully", [data.customer_name]));
-		await saveFakturData(data);
-		emit("customer-created", data);
-		show.value = false;
-	},
+	makeParams: createParams,
+	onSuccess: createSuccess,
 	onError: (error) => {
 		log.error("Error creating customer", error);
 		showError(parseError(error).message);
 	},
 });
 
+const updateParams = () => ({
+	doctype: "Customer",
+	name: props.customer?.name,
+	fieldname: {
+		customer_name: customerData.value.customer_name,
+		customer_group: customerData.value.customer_group || "",
+		territory: customerData.value.territory || "",
+		mobile_no: mobileBaku.value,
+		email_id: customerData.value.email_id || "",
+	},
+});
+const updateSuccess = (data) => {
+	showSuccess(__("Customer {0} updated successfully", [data.customer_name]));
+	delete data.nextend_nik;
+	delete data.nextend_foto_ktp;
+	emit("customer-updated", data);
+	show.value = false;
+};
+
 const updateCustomerResource = createResource({
 	url: "frappe.client.set_value",
-	makeParams: () => ({
-		doctype: "Customer",
-		name: props.customer?.name,
-		fieldname: {
-			customer_name: customerData.value.customer_name,
-			customer_group: customerData.value.customer_group || "",
-			territory: customerData.value.territory || "",
-			mobile_no: mobileBaku.value,
-			email_id: customerData.value.email_id || "",
-		},
-	}),
-	onSuccess: (data) => {
-		showSuccess(__("Customer {0} updated successfully", [data.customer_name]));
-		emit("customer-updated", data);
-		show.value = false;
-	},
+	makeParams: updateParams,
+	onSuccess: updateSuccess,
 	onError: (error) => {
 		log.error("Error updating customer", error);
 		showError(parseError(error).message);
@@ -581,7 +662,7 @@ const loadDialogData = async () => {
 	// bawah bersifat pelengkap (default grup/wilayah) dan bisa gagal — SPG
 	// tidak punya izin baca Selling Settings, dan dulu kegagalan itu memutus
 	// fungsi ini sehingga No HP tidak pernah terisi.
-	applyInitialName();
+	if (!isEditMode.value) applyInitialName();
 
 	try {
 		await sellingSettingsResource.reload();
@@ -605,7 +686,7 @@ const loadDialogData = async () => {
 const checkPermissions = async () => {
 	checkingPermission.value = true;
 	try {
-		hasPermission.value = await canCreateCustomer();
+		hasPermission.value = isEditMode.value ? await canEditCustomer() : await canCreateCustomer();
 	} catch (err) {
 		log.error("Permission check failed", err);
 		hasPermission.value = false;
@@ -613,6 +694,36 @@ const checkPermissions = async () => {
 		checkingPermission.value = false;
 	}
 };
+
+async function saveWithIdentity() {
+	if (savingIdentity.value) return;
+	const editing = isEditMode.value;
+	const body = new FormData();
+	body.set("payload", JSON.stringify(editing ? updateParams().fieldname : createParams()));
+	if (editing) body.set("customer", props.customer.name);
+	if (nik.value) body.set("nik", nik.value);
+	if (photo.value) body.set("photo", photo.value);
+	savingIdentity.value = true;
+	try {
+		if (!(await ensureCSRFToken())) throw new Error("Sesi belum siap. Coba lagi.");
+		const response = await fetch("/api/method/nextend.pos_customer_identity.save", {
+			method: "POST",
+			headers: { Accept: "application/json", "X-Frappe-CSRF-Token": window.csrf_token },
+			body,
+		});
+		const result = await response.json();
+		if (!response.ok || !result.message) {
+			const messages = JSON.parse(result._server_messages || "[]");
+			throw new Error(messages.length ? JSON.parse(messages.at(-1)).message : "Customer belum tersimpan. Coba lagi.");
+		}
+		savingIdentity.value = false;
+		await (editing ? updateSuccess : createSuccess)(result.message);
+	} catch (error) {
+		showError(error instanceof SyntaxError ? "Gagal menyimpan customer. Periksa koneksi." : error.message);
+	} finally {
+		savingIdentity.value = false;
+	}
+}
 
 const handleCreate = async () => {
 	if (miraayaCustomerSync.value) {
@@ -650,6 +761,8 @@ const handleCreate = async () => {
 			return showError(__("Email faktur wajib diisi"));
 		}
 	}
+	if (nik.value && !/^\d{16}$/.test(nik.value)) return showError("NIK harus 16 digit angka.");
+	if (nik.value || photo.value) return saveWithIdentity();
 	if (isEditMode.value) {
 		await updateCustomerResource.submit();
 	} else {
@@ -687,7 +800,7 @@ const resetForm = () => {
 
 // Pre-fill form when customer prop changes (edit mode)
 watch(
-	() => props.customer,
+	() => props.modelValue ? props.customer : null,
 	(customer) => {
 		if (customer?.name) {
 			customerData.value.customer_name = customer.customer_name || "";

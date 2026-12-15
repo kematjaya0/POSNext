@@ -14,7 +14,7 @@ vi.mock("frappe-ui", () => ({
 globalThis.__ = (s, args = []) =>
 	String(s).replace(/\{(\d+)\}/g, (_, i) => args[i])
 
-import KasKecilDialog from "@/components/sale/KasKecilDialog.vue"
+import KasKecilPage from "@/components/mobile/kaskecil/KasKecilPage.vue"
 import PersetujuanDialog from "@/components/sale/PersetujuanDialog.vue"
 
 const mocks = { __: globalThis.__ }
@@ -42,14 +42,11 @@ describe("dialogs rendered as a page (asPage)", () => {
 		expect(w.find("[data-test='real-dialog']").exists()).toBe(false)
 	})
 
-	it("KasKecilDialog loads on mount and skips the Dialog frame", async () => {
-		const w = mount(KasKecilDialog, {
-			props: { modelValue: true, asPage: true },
-			global: { mocks },
-		})
+	it("KasKecilPage loads on mount without a Dialog frame", async () => {
+		const w = mount(KasKecilPage, { global: { mocks, stubs: { teleport: true } } })
 		await flushPromises()
 		expect(call).toHaveBeenCalledWith("nextend.kas_kecil.get_context")
-		expect(w.find("[data-test='page-frame']").exists()).toBe(true)
+		expect(w.find("[data-test='kaskecil-page']").exists()).toBe(true)
 		expect(w.find("[data-test='real-dialog']").exists()).toBe(false)
 	})
 

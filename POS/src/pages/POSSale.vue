@@ -683,10 +683,8 @@
 						@open-pesanan-cek="kirimSiap"
 						@bantu-jual="goMobileTab('jual')"
 					/>
-					<KasKecilDialog
+					<KasKecilPage
 						v-else-if="mobileTab === 'kaskecil'"
-						as-page
-						:model-value="true"
 						:offline="offlineStore.isOffline"
 					/>
 					<PersetujuanDialog
@@ -1772,6 +1770,7 @@ import TintaPage from "@/components/mobile/tinta/TintaPage.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
 import PersetujuanDialog from "@/components/sale/PersetujuanDialog.vue";
 import KasKecilDialog from "@/components/sale/KasKecilDialog.vue";
+import KasKecilPage from "@/components/mobile/kaskecil/KasKecilPage.vue";
 import PanduanDialog from "@/components/sale/PanduanDialog.vue";
 import AmbilPesananDialog from "@/components/sale/AmbilPesananDialog.vue";
 import TerimaTransferDialog from "@/components/sale/TerimaTransferDialog.vue";

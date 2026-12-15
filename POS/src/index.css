@@ -770,10 +770,18 @@ button.active\:scale-95:active,
 	}
 }
 
-/* Kas Kecil fund request on the phone: primary actions in the accent button colour */
-body.pos-mobile-ui [data-test="ajukan-kirim"]:not(:disabled),
-body.pos-mobile-ui [data-test="ajukan-buka"]:not(:disabled) {
-	background-color: #b83a23;
-	color: #fff;
-	min-height: 44px;
+/* Kas Kecil phone inputs: the wrapper or the field draws the border, so drop
+   the form plugin's inner border and focus ring. */
+.kk-input,
+.kk-input:focus {
+	box-shadow: none;
+	outline: none;
+}
+.kk-input-bare,
+.kk-input-bare:focus {
+	border: 0;
+	padding: 0;
+	background: transparent;
+	box-shadow: none;
+	outline: none;
 }

@@ -1,7 +1,7 @@
 <template>
-	<form class="space-y-3" data-test="ajukan-form" @submit.prevent="kirim">
-		<div class="text-sm font-semibold">{{ __("Ajukan Dana ke Accounting") }}</div>
-		<div class="text-xs text-gray-500" data-test="ajukan-jatah">
+	<form :class="mobile ? 'ajukan-mobile flex flex-col gap-4 text-[#36414C]' : 'space-y-3'" data-test="ajukan-form" @submit.prevent="kirim">
+		<div :class="mobile ? 'text-lg font-bold' : 'text-sm font-semibold'">{{ __("Ajukan Dana ke Accounting") }}</div>
+		<div :class="mobile ? 'text-sm text-[#5F6B78]' : 'text-xs text-gray-500'" data-test="ajukan-jatah">
 			<template v-if="sisaJatah > 0">
 				{{ __("Paling banyak bisa diminta Rp {0} (plafon Rp {1} dikurangi saldo dan kiriman yang menunggu).", [format(sisaJatah), format(plafon)]) }}
 			</template>
@@ -11,21 +11,21 @@
 		</div>
 
 		<div>
-			<label class="block text-xs font-medium text-gray-500" for="ajukan-jumlah">{{ __("Jumlah dana") }}</label>
+			<label class="block font-medium" :class="mobile ? 'text-sm' : 'text-xs text-gray-500'" for="ajukan-jumlah">{{ __("Jumlah dana") }}</label>
 			<input
 				id="ajukan-jumlah"
 				:value="jumlahShown"
 				type="text"
 				inputmode="numeric"
 				:placeholder="__('Rp 0')"
-				class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-right text-base"
+				:class="mobile ? 'kk-input mt-1.5 h-14 w-full rounded-2xl border-2 border-[#ECEEF1] px-4 text-right text-2xl font-bold tabular-nums outline-none focus:border-[#DC4C31]' : 'mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-right text-base'"
 				data-test="ajukan-jumlah"
 				@input="onInput"
 			/>
 			<button
 				v-if="sisaJatah > 0"
 				type="button"
-				class="mt-1 text-xs text-blue-600 underline"
+				:class="mobile ? 'mt-1 min-h-[40px] text-sm font-semibold text-[#B83A23]' : 'mt-1 text-xs text-blue-600 underline'"
 				data-test="ajukan-semua"
 				@click="jumlah = sisaJatah"
 			>
@@ -37,13 +37,13 @@
 		</div>
 
 		<div>
-			<label class="block text-xs font-medium text-gray-500" for="ajukan-alasan">{{ __("Alasan") }}</label>
+			<label class="block font-medium" :class="mobile ? 'text-sm' : 'text-xs text-gray-500'" for="ajukan-alasan">{{ __("Alasan") }}</label>
 			<textarea
 				id="ajukan-alasan"
 				v-model="alasan"
 				rows="2"
 				:placeholder="__('Mis. saldo awal toko, atau kas kecil hampir habis')"
-				class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+				:class="mobile ? 'kk-input mt-1.5 w-full rounded-xl border border-[#ECEEF1] px-3 py-2.5 text-base outline-none focus:border-[#DC4C31]' : 'mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm'"
 				data-test="ajukan-alasan"
 			></textarea>
 		</div>
@@ -53,13 +53,23 @@
 		<div class="flex gap-2">
 			<button
 				type="button"
-				class="min-h-[44px] flex-1 rounded-md border border-gray-300 px-3 text-sm font-medium"
+				:class="mobile ? 'min-h-[52px] flex-1 rounded-xl border border-[#ECEEF1] text-base font-semibold' : 'min-h-[44px] flex-1 rounded-md border border-gray-300 px-3 text-sm font-medium'"
 				data-test="ajukan-batal"
 				@click="$emit('cancel')"
 			>
 				{{ __("Batal") }}
 			</button>
+			<button
+				v-if="mobile"
+				type="submit"
+				class="min-h-[52px] flex-1 rounded-xl bg-[#DC4C31] text-base font-semibold text-white active:bg-[#B83A23] disabled:opacity-40"
+				:disabled="!bisaKirim || busy"
+				data-test="ajukan-kirim"
+			>
+				{{ busy ? __("Mengirim…") : __("Kirim Pengajuan") }}
+			</button>
 			<Button
+				v-else
 				class="flex-1"
 				variant="solid"
 				:label="__('Kirim Pengajuan')"
@@ -81,6 +91,8 @@ const props = defineProps({
 	sisaJatah: { type: Number, default: 0 },
 	busy: { type: Boolean, default: false },
 	error: { type: String, default: "" },
+	// Phone styling (orange tokens, bigger targets); desktop keeps frappe-ui
+	mobile: { type: Boolean, default: false },
 })
 const emit = defineEmits(["submit", "cancel"])
 

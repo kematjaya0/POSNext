@@ -7,7 +7,8 @@ vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }))
 vi.mock("frappe-ui", () => ({
 	Dialog: {
 		props: ["options"],
-		template: "<div><h2>{{ options.title }}</h2><slot name='body-content' /></div>",
+		template:
+			"<div><h2>{{ options.title }}</h2><slot name='body-content' /></div>",
 	},
 	Button: {
 		props: ["disabled", "loading", "label"],
@@ -176,7 +177,12 @@ describe("KasKecilDialog", () => {
 							status: "Ditolak",
 							perlu_perbaikan: [],
 							ditolak: [
-								{ name: "KK-9", jenis: "Upah Kuli", total: 300_000, catatan_validasi: "Tanpa nota" },
+								{
+									name: "KK-9",
+									jenis: "Upah Kuli",
+									total: 300_000,
+									catatan_validasi: "Tanpa nota",
+								},
 							],
 						},
 					],
@@ -189,6 +195,55 @@ describe("KasKecilDialog", () => {
 		expect(wrapper.text()).toContain("Ditolak finance")
 		expect(wrapper.text()).toContain("Upah Kuli")
 		expect(wrapper.text()).toContain("Tanpa nota")
+	})
+
+	it("locks recording, closing and asking for funds while money is owed to accounting", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_context"))
+				return context({
+					cabang: [
+						cabang({
+							setor_menunggu: [
+								{ name: "MKK-7", jumlah: 1_980_000, periode: "PKK-0" },
+							],
+						}),
+					],
+				})
+			if (method.endsWith("daftar")) return rows()
+		})
+		const wrapper = await open()
+		expect(wrapper.find("[data-test='kk-kunci']").text()).toContain(
+			"Serahkan Rp 1.980.000 ke accounting dulu",
+		)
+		expect(wrapper.text()).not.toContain("Catat Pengeluaran")
+		expect(wrapper.text()).not.toContain("Tutup Periode")
+		expect(
+			wrapper.find("[data-test='ajukan-buka']").attributes("disabled"),
+		).toBeDefined()
+	})
+
+	it("shows no record or close form once the money went back to accounting", async () => {
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_context"))
+				return context({
+					cabang: [
+						cabang({
+							saldo_seharusnya: 0,
+							sisa_jatah: 2_000_000,
+							dikembalikan: true,
+						}),
+					],
+				})
+			if (method.endsWith("daftar")) return rows()
+		})
+		const wrapper = await open()
+		expect(wrapper.find("[data-test='kk-dikembalikan-info']").exists()).toBe(
+			true,
+		)
+		expect(wrapper.text()).not.toContain("Tutup Periode")
+		expect(
+			wrapper.find("[data-test='ajukan-buka']").attributes("disabled"),
+		).toBeUndefined()
 	})
 
 	it("shows the pending float and accepts it", async () => {

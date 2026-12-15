@@ -43,6 +43,9 @@ export function useInvoice() {
 	const posOrderSalesPerson = ref(null);
 	// Display name of that SPG (cart strip)
 	const posOrderSpgName = ref(null);
+	// What the slip shows and the cashier scans: the group code of a PT/CV
+	// order (posOrder is its first order, sent as custom_pos_order)
+	const posOrderCode = ref(null);
 	/** Direct sale: SPG the cashier picked in the cart ({ sales_person, sales_person_name }), null = none */
 	const directSalesPerson = ref(null);
 	/** nextend Pengiriman: Dikirim as the loaded order's SPG chose it ({ alamat, catatan }), null = taken along */
@@ -1729,6 +1732,7 @@ export function useInvoice() {
 		posOrder.value = editable ? null : order.name;
 		posOrderSalesPerson.value = editable ? null : order.sales_person || null;
 		posOrderSpgName.value = editable ? null : order.spg_name || order.sales_person || null;
+		posOrderCode.value = editable ? null : order.kode || order.name;
 		// The SPG's delivery choice follows the order both ways: into the
 		// cashier's payment dialog, and back to the SPG who reopens the order
 		posOrderDelivery.value = order.dikirim
@@ -1745,6 +1749,7 @@ export function useInvoice() {
 		posOrder.value = null;
 		posOrderSalesPerson.value = null;
 		posOrderSpgName.value = null;
+		posOrderCode.value = null;
 		directSalesPerson.value = null;
 		posOrderDelivery.value = null;
 		delivery.value = null;
@@ -1781,6 +1786,7 @@ export function useInvoice() {
 		posOrder.value = null;
 		posOrderSalesPerson.value = null;
 		posOrderSpgName.value = null;
+		posOrderCode.value = null;
 		directSalesPerson.value = null;
 		posOrderDelivery.value = null;
 		delivery.value = null;
@@ -1850,6 +1856,7 @@ export function useInvoice() {
 		posOrder,
 		posOrderSalesPerson,
 		posOrderSpgName,
+		posOrderCode,
 		directSalesPerson,
 		posOrderDelivery,
 		delivery,

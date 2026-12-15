@@ -7,6 +7,8 @@
  */
 
 const ORDER_NAME = /^SPO-\d{6}-\d+$/i;
+// Group code printed on the slip: one SPG cart split into a PT and a CV order
+const GROUP_CODE = /^SPG-\d{6}-\d+$/i;
 
 /**
  * @param {string} text - Scanned barcode / typed search text
@@ -14,7 +16,7 @@ const ORDER_NAME = /^SPO-\d{6}-\d+$/i;
  */
 export function parsePosOrderCode(text) {
 	const value = (text || "").trim();
-	if (ORDER_NAME.test(value)) {
+	if (ORDER_NAME.test(value) || GROUP_CODE.test(value)) {
 		return { name: value.toUpperCase(), payload: null };
 	}
 	if (!value.startsWith("{")) return null;
@@ -22,7 +24,7 @@ export function parsePosOrderCode(text) {
 	try {
 		const payload = JSON.parse(value);
 		if (payload?.v === 1 && ORDER_NAME.test(payload.o || "") && Array.isArray(payload.i)) {
-			return { name: payload.o, payload };
+			return { name: payload.g || payload.o, payload };
 		}
 	} catch {
 		// Not JSON - an ordinary barcode
@@ -39,6 +41,7 @@ export function parsePosOrderCode(text) {
 export function orderFromQrPayload(payload) {
 	return {
 		name: payload.o,
+		kode: payload.g || payload.o,
 		status: "Pending",
 		pos_opening_shift: payload.sh,
 		sales_person: payload.sp,

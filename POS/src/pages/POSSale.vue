@@ -3586,7 +3586,7 @@ function addItemToSessionWarehouse(item, qty, autoAdd, warehouse = null, manual 
 function handleItemSelected(item, autoAdd = false) {
 	if (cartStore.posOrder) {
 		showWarning(
-			__("Keranjang berisi pesanan SPG {0} - item tidak bisa ditambah", [cartStore.posOrder])
+			__("Keranjang berisi pesanan SPG {0} - item tidak bisa ditambah", [cartStore.posOrderCode])
 		);
 		return;
 	}
@@ -3762,7 +3762,7 @@ async function handlePosOrderScanned(code) {
 		showWarning(__("Pesanan SPG dibayar di kasir"));
 		return;
 	}
-	if (cartStore.posOrder === code.name) return;
+	if (cartStore.posOrderCode === code.name) return;
 	if (!cartStore.isEmpty) {
 		showWarning(
 			__("Selesaikan atau kosongkan keranjang sebelum memuat pesanan {0}", [code.name])
@@ -3781,7 +3781,7 @@ async function handlePosOrderScanned(code) {
 			}
 		}
 		if (order && order.status !== "Pending") {
-			showError(__("Pesanan {0} sudah {1}", [order.name, __(order.status)]));
+			showError(__("Pesanan {0} sudah {1}", [order.kode || order.name, __(order.status)]));
 			return;
 		}
 	}
@@ -3799,7 +3799,7 @@ async function handlePosOrderScanned(code) {
 		cartStore.setCustomer({ name: order.customer, customer_name: order.customer });
 	}
 	previousCartHash = computeCartHash();
-	showSuccess(__("Pesanan {0} dimuat", [order.name]));
+	showSuccess(__("Pesanan {0} dimuat", [order.kode || order.name]));
 }
 
 /**
@@ -3849,7 +3849,7 @@ async function handleEditSpgOrder(name) {
 /** Cashier picked an order from the SPG queue - same path as a scanned slip. */
 async function handleLoadQueueOrder(name) {
 	await handlePosOrderScanned({ name });
-	if (cartStore.posOrder === name) {
+	if (cartStore.posOrderCode === name) {
 		showSpgQueueDialog.value = false;
 	}
 }
@@ -3934,7 +3934,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 		cartStore.clearCart();
 		previousCartHash = "";
 		await cartStore.setDefaultCustomer();
-		showSuccess(__("Pesanan {0} tersimpan", [order.name]));
+		showSuccess(__("Pesanan {0} tersimpan", [order.kode || order.name]));
 		haptic(20);
 		refreshSpgOrders();
 

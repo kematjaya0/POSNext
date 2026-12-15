@@ -71,7 +71,7 @@
 		>
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<span class="text-sm font-bold text-teal-900">
-					{{ __("Pesanan {0}", [cartStore.posOrder]) }}
+					{{ __("Pesanan {0}", [cartStore.posOrderCode]) }}
 				</span>
 				<span
 					data-test="order-strip-spg"

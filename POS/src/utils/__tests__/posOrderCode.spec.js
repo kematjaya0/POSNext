@@ -25,6 +25,23 @@ describe("parsePosOrderCode", () => {
 		expect(code.payload.i).toHaveLength(6);
 	});
 
+	it("recognises a typed group code (PT/CV order)", () => {
+		expect(parsePosOrderCode("spg-261215-0001")).toEqual({
+			name: "SPG-261215-0001",
+			payload: null,
+		});
+	});
+
+	it("names a group QR by its group code", () => {
+		const payload = { ...JSON.parse(QR), g: "SPG-260927-0001" };
+		const code = parsePosOrderCode(JSON.stringify(payload));
+		expect(code.name).toBe("SPG-260927-0001");
+		const order = orderFromQrPayload(code.payload);
+		// The first order goes to the server; it moves each nota to its company's order
+		expect(order.name).toBe("SPO-260927-0001");
+		expect(order.kode).toBe("SPG-260927-0001");
+	});
+
 	it("leaves ordinary barcodes and foreign JSON alone", () => {
 		expect(parsePosOrderCode("8991234567890")).toBeNull();
 		expect(parsePosOrderCode('{"o":"SPO-260927-0001"}')).toBeNull();

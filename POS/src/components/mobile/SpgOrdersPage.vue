@@ -28,11 +28,11 @@
 			v-for="order in sortedOrders"
 			:key="order.name"
 			class="rounded-xl border bg-white p-4"
-			:class="order.name === highlight?.name ? 'border-[#DC4C31]' : 'border-gray-200'"
+			:class="order.name === highlightKey ? 'border-[#DC4C31]' : 'border-gray-200'"
 			:data-order="order.name"
 		>
 			<p
-				v-if="order.name === highlight?.name"
+				v-if="order.name === highlightKey"
 				class="mb-2 text-xs font-semibold text-[#2F6B4F]"
 			>
 				{{ __("Pesanan tersimpan. Tunjukkan kode ini ke kasir.") }}
@@ -58,6 +58,35 @@
 				data-test="order-qr"
 				v-html="qrOf(order)"
 			/>
+			<!-- Same split as the printed slip: one nota per company, then the total -->
+			<div
+				v-if="qrOf(order) && detailOf(order)?.parts?.length"
+				class="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm"
+				data-test="order-parts"
+			>
+				<div
+					v-for="part in detailOf(order).parts"
+					:key="part.name"
+					class="flex items-start justify-between gap-2 py-1"
+					data-test="order-part"
+				>
+					<span>
+						{{ part.label }}
+						<span v-if="part.abbr" class="text-xs text-[#5F6B78]">({{ part.abbr }})</span>
+						<span v-if="part.is_pkp" class="block text-xs text-[#5F6B78]">
+							{{ __("termasuk PPN {0}", [formatCurrency(part.total_taxes_and_charges, currency)]) }}
+						</span>
+					</span>
+					<span class="font-medium tabular-nums">{{ formatCurrency(part.grand_total, currency) }}</span>
+				</div>
+				<div
+					class="mt-1 flex justify-between border-t border-gray-200 pt-1.5 font-semibold"
+					data-test="order-total"
+				>
+					<span>{{ __("Total keseluruhan") }}</span>
+					<span class="tabular-nums">{{ formatCurrency(detailOf(order).grand_total, currency) }}</span>
+				</div>
+			</div>
 
 			<div class="mt-3 flex flex-wrap gap-2">
 				<button
@@ -131,14 +160,16 @@ const loading = ref(false)
 const busy = ref(null)
 const confirmOpen = ref(false)
 const pendingCancel = ref("")
-// order name -> qr svg (from the server, same payload as the printed slip)
-const qr = reactive({})
+// list name (group code) -> get_order result: qr svg and the nota split, same as the printed slip
+const detail = reactive({})
+
+// The list names an order by its group code; create_order returns it in `kode`
+const highlightKey = computed(() => props.highlight?.kode || props.highlight?.name || null)
 
 const sortedOrders = computed(() =>
 	[...orders.value].sort(
 		(a, b) =>
-			Number(b.name === props.highlight?.name) -
-			Number(a.name === props.highlight?.name),
+			Number(b.name === highlightKey.value) - Number(a.name === highlightKey.value),
 	),
 )
 
@@ -146,10 +177,13 @@ function errorMessage(error, fallback) {
 	return error?.messages?.[0] || error?.message || fallback
 }
 
+function detailOf(order) {
+	if (order.name === highlightKey.value && !(order.name in detail)) return props.highlight
+	return detail[order.name] || null
+}
+
 function qrOf(order) {
-	if (order.name === props.highlight?.name && !(order.name in qr))
-		return props.highlight.qr_svg
-	return qr[order.name] || ""
+	return detailOf(order)?.qr_svg || ""
 }
 
 async function loadOrders() {
@@ -168,14 +202,13 @@ async function loadOrders() {
 
 async function toggleQr(order) {
 	if (qrOf(order)) {
-		qr[order.name] = ""
+		detail[order.name] = null
 		return
 	}
 	busy.value = `${order.name}:qr`
 	try {
-		qr[order.name] =
-			(await call("nextend.pos_order.get_order", { name: order.name }))
-				?.qr_svg || ""
+		detail[order.name] =
+			(await call("nextend.pos_order.get_order", { name: order.name })) || null
 	} catch (error) {
 		showError(errorMessage(error, __("Gagal memuat kode pesanan")))
 	} finally {

@@ -1,6 +1,8 @@
 /**
  * Order slip for an SPG order (nextend POS Order): the customer carries it to
- * the cashier, who scans the QR. The QR SVG comes from the server
+ * the cashier, who scans the QR. One cart is one group code; the slip shows a
+ * section per nota (Nota PPN for the PT order, Nota Non PPN for the CV order)
+ * and the total of both. The QR SVG comes from the server
  * (nextend.pos_order) and holds the whole order, so an offline cashier can
  * still load it.
  *
@@ -29,16 +31,15 @@ export function buildSpgOrderSlipHTML(order, currency) {
 	const showWarehouse = (order.items || []).some(
 		(item) => !item.addon_parent_key && item.warehouse !== order.store_warehouse
 	);
-	const itemsHtml = (order.items || [])
-		.map((item) => {
-			if (item.addon_parent_key) {
-				return `
+	const itemHtml = (item) => {
+		if (item.addon_parent_key) {
+			return `
 				<div class="row addon">
 					<span>+ ${escapeHtml(item.addon_item ? item.item_name || item.addon_item : item.addon_group)}</span>
 					<span>${formatCurrency(item.amount || 0, currency)}</span>
 				</div>`;
-			}
-			return `
+		}
+		return `
 				<div class="item">${escapeHtml(item.item_name || item.item_code)}</div>
 				<div class="row">
 					<span>${item.qty} ${escapeHtml(item.uom)} x ${formatCurrency(item.rate || 0, currency)}</span>
@@ -57,10 +58,39 @@ export function buildSpgOrderSlipHTML(order, currency) {
 						? `<div class="wh">${__("Tinting job")}: ${escapeHtml(item.tinting_job)}</div>`
 						: ""
 				}`;
-		})
-		.join("");
+	};
+	const money = (label, value, cls = "") =>
+		`<div class="row ${cls}"><span>${label}</span><span>${formatCurrency(
+			value || 0,
+			currency
+		)}</span></div>`;
+	// One section per nota the cashier will issue: Nota PPN (PT) and Nota Non PPN
+	// (CV), each with its own items and totals, then the grand total of both
+	const partHtml = (part) => {
+		const discount = Number.parseFloat(part.discount_amount) || 0;
+		const items = (order.items || []).filter((item) => item.parent === part.name);
+		return `
+	<div class="sep"></div>
+	<div class="part">${escapeHtml(part.label)}${
+		part.abbr ? ` <span class="abbr">(${escapeHtml(part.abbr)})</span>` : ""
+	}</div>
+	${items.map(itemHtml).join("")}
+	<div class="sep thin"></div>
+	${money(__("Subtotal"), part.total)}${
+		discount
+			? `<div class="row"><span>${__("Diskon")}</span><span>-${formatCurrency(
+					discount,
+					currency
+			  )}</span></div>`
+			: ""
+	}${
+		part.is_pkp
+			? money(__("DPP"), part.net_total) + money(__("PPN"), part.total_taxes_and_charges)
+			: ""
+	}${money(__("Total"), part.grand_total, "subtotal")}`;
+	};
+	const partsHtml = (order.parts || []).map(partHtml).join("");
 
-	const discount = Number.parseFloat(order.discount_amount) || 0;
 	// nextend Pengiriman: the SPG marked the order Dikirim
 	const deliveryHtml = order.dikirim
 		? `
@@ -77,7 +107,7 @@ export function buildSpgOrderSlipHTML(order, currency) {
 <html>
 <head>
 	<meta charset="utf-8">
-	<title>${escapeHtml(order.name)}</title>
+	<title>${escapeHtml(order.kode || order.name)}</title>
 	<style>
 		@page { margin: 0; }
 		body { font-family: monospace; font-size: 12px; width: 58mm; margin: 0 auto; padding: 4mm 2mm; color: #000; }
@@ -89,7 +119,13 @@ export function buildSpgOrderSlipHTML(order, currency) {
 		.item { margin-top: 4px; }
 		.wh { font-size: 11px; padding-left: 8px; }
 		.sep { border-top: 1px dashed #000; margin: 6px 0; }
+		.sep.thin { margin: 3px 0; border-top-style: dotted; }
+		.sep.double { border-top: 3px double #000; }
+		.part { font-weight: bold; font-size: 13px; text-transform: uppercase; }
+		.part .abbr { font-weight: normal; font-size: 11px; }
+		.subtotal { font-weight: bold; }
 		.total { font-weight: bold; font-size: 14px; }
+		.right { text-align: right; }
 		.qr svg { width: 100%; height: auto; }
 		.note { font-size: 11px; margin-top: 4px; }
 		.kirim { font-weight: bold; font-size: 14px; }
@@ -98,7 +134,7 @@ export function buildSpgOrderSlipHTML(order, currency) {
 </head>
 <body>
 	<div class="center title">${__("PESANAN")}</div>
-	<div class="center order-no">${escapeHtml(order.name)}</div>
+	<div class="center order-no">${escapeHtml(order.kode || order.name)}</div>
 	<div class="center">${escapeHtml(order.pos_profile)}</div>
 	<div class="sep"></div>
 	<div class="row"><span>${__("SPG")}</span><span>${escapeHtml(
@@ -107,21 +143,10 @@ export function buildSpgOrderSlipHTML(order, currency) {
 	<div class="row"><span>${__("Waktu")}</span><span>${escapeHtml(
 		String(order.creation || "").slice(0, 16)
 	)}</span></div>
-	<div class="sep"></div>
-	${itemsHtml}
-	<div class="sep"></div>
-	${
-		discount
-			? `<div class="row"><span>${__("Diskon")}</span><span>-${formatCurrency(
-					discount,
-					currency
-			  )}</span></div>`
-			: ""
-	}
-	<div class="row total"><span>${__("TOTAL")}</span><span>${formatCurrency(
-		order.grand_total || 0,
-		currency
-	)}</span></div>${deliveryHtml}
+	${partsHtml}
+	<div class="sep double"></div>
+	<div class="total">${__("TOTAL KESELURUHAN")}</div>
+	<div class="total right">${formatCurrency(order.grand_total || 0, currency)}</div>${deliveryHtml}
 	<div class="sep"></div>
 	<div class="qr">${order.qr_svg || ""}</div>
 	<div class="center note">${__("Bawa struk ini ke kasir untuk pembayaran")}</div>

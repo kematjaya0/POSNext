@@ -6,6 +6,7 @@ import { call } from "@/utils/apiWrapper"
 const TUANG = "nextend.tuang_tinta"
 const APPROVAL = "nextend.sales_approval.api"
 const BATAL = "nextend.batal_nota"
+const TUTUP = "nextend.penjualan_grup.tutup"
 
 export const pesanDari = (err) => err?.messages?.join("\n") || err?.message || String(err)
 
@@ -52,3 +53,18 @@ export const dobelPesan = (doc, keputusan) =>
 	keputusan === "setuju"
 		? __("No. referensi disetujui. Treasury sekarang bisa memeriksa transfer {0}.", [doc.name])
 		: __("Transfer {0} ditolak. Kasir akan diberi tahu alasannya.", [doc.name])
+
+// Tutup SO (tutup paksa pesanan, per kode grup PT + CV)
+export const tutupSetujui = (kode_grup, perlakuan) =>
+	call(`${TUTUP}.setujui_tutup`, { kode_grup, perlakuan: perlakuan || null })
+export const tutupTolak = (kode_grup, alasan) => call(`${TUTUP}.tolak_tutup`, { kode_grup, alasan })
+export const tutupSetujuiPesan = (doc) =>
+	doc.perlu_pilihan_dana
+		? __("Pesanan {0} ditutup. Sisa uang muka sudah diatur.", [doc.kode_grup])
+		: __("Pesanan {0} ditutup.", [doc.kode_grup])
+export const tutupTolakPesan = (doc) =>
+	__("Pengajuan tutup pesanan {0} ditolak, kasir sudah diberi tahu.", [doc.kode_grup])
+export const tutupAlasanNonaktif = (doc, perlakuan) =>
+	doc.perlu_pilihan_dana && !perlakuan
+		? __("Pilih dulu sisa uang muka dikembalikan atau dititip.")
+		: ""

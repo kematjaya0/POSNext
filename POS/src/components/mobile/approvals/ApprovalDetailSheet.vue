@@ -94,7 +94,7 @@
 
 			<fieldset v-if="card.choice" class="mt-4" data-test="detail-choice">
 				<legend class="mb-1.5 text-sm font-semibold">
-					{{ __("Uang transfer pelanggan {0}", [card.choiceAmount]) }}
+					{{ card.choiceLabel || __("Uang transfer pelanggan {0}", [card.choiceAmount]) }}
 				</legend>
 				<div class="flex flex-col gap-2" role="radiogroup">
 					<button

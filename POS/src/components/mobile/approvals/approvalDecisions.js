@@ -29,6 +29,13 @@ export async function decide(card, kind, { alasan = "", perlakuan = "" } = {}) {
 			}
 			await A.batalTolak(row.name, teks)
 			return A.batalTolakPesan(row)
+		case "tutup_so":
+			if (kind === "approve") {
+				await A.tutupSetujui(row.kode_grup, perlakuan)
+				return A.tutupSetujuiPesan(row)
+			}
+			await A.tutupTolak(row.kode_grup, teks)
+			return A.tutupTolakPesan(row)
 		case "dana_batal":
 			await A.danaPutuskan(row.asal, perlakuan)
 			return A.danaPesan(row, perlakuan, rp)
@@ -45,6 +52,7 @@ export async function decide(card, kind, { alasan = "", perlakuan = "" } = {}) {
 // Why Setujui is still disabled (shown under the button), or "" when it can be pressed.
 export function alasanApproveNonaktif(card, perlakuan) {
 	if (card.jenis === "batal_nota") return A.batalAlasanNonaktif(card.row, perlakuan)
+	if (card.jenis === "tutup_so") return A.tutupAlasanNonaktif(card.row, perlakuan)
 	if (card.jenis === "dana_batal" && !perlakuan)
 		return __("Pilih dulu uang pelanggan dikembalikan atau dititip.")
 	return ""

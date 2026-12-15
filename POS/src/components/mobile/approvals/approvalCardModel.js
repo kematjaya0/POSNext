@@ -208,6 +208,69 @@ const MODELS = {
 		}
 	},
 
+	tutup_so(row) {
+		const orders = row.orders || []
+		const barang = row.barang || []
+		const total = orders.reduce((sum, o) => sum + Number(o.grand_total || 0), 0)
+		const sisaDp = Number(row.sisa_uang_muka) || 0
+		return {
+			title: __("Tutup SO"),
+			time: row.diajukan_pada,
+			subject: row.customer_name || row.customer || row.kode_grup,
+			amount: total,
+			meta: gabung(row.diajukan_oleh, row.cabang),
+			snippet: row.alasan,
+			chips: sisaDp > 0 ? [{ text: __("Ada sisa uang muka"), tone: "warn" }] : [],
+			facts: facts(
+				fact(__("Kode pesanan"), row.kode_grup),
+				fact(__("Cabang"), row.cabang),
+				fact(__("Diajukan oleh"), row.diajukan_oleh),
+				fact(__("Waktu"), waktuLengkap(row.diajukan_pada)),
+				fact(__("Alasan"), row.alasan),
+				fact(__("Sisa uang muka"), sisaDp > 0 ? rp(sisaDp) : "")
+			),
+			paragraphs: [
+				{
+					text: __(
+						"Barang yang belum terkirim tidak akan dikirim lagi dan pesanan ditutup. Ini tidak bisa diulang."
+					),
+					tone: "muted",
+				},
+			],
+			sections: [
+				{
+					title: __("Sales Order"),
+					lines: orders.map((o) => ({ title: o.name, sub: o.company, right: rp(o.grand_total) })),
+				},
+				{
+					title: __("Barang"),
+					lines: barang.map((b) => ({
+						title: b.item_name,
+						sub: __("Pesan {0} · terkirim {1} {2}", [b.qty, b.terkirim, b.uom]),
+						right: __("Sisa {0} {1}", [b.sisa, b.uom]),
+					})),
+				},
+			],
+			fotos: [],
+			choice: Boolean(row.perlu_pilihan_dana),
+			choiceAmount: rp(sisaDp),
+			choiceLabel: __("Sisa uang muka pelanggan {0}", [rp(sisaDp)]),
+			confirmApprove: {
+				title: __("Tutup pesanan {0}?", [row.kode_grup]),
+				message: __("Sisa barang tidak dikirim lagi dan pesanan ditutup. Ini tidak bisa diulang."),
+				label: __("Ya, tutup pesanan"),
+			},
+			approve: { label: __("Setujui & tutup pesanan") },
+			reject: {
+				label: __("Tolak"),
+				title: __("Tolak penutupan pesanan"),
+				confirmLabel: __("Tolak penutupan"),
+				placeholder: __("Alasan penolakan (wajib, diteruskan ke kasir)"),
+				required: true,
+			},
+		}
+	},
+
 	dana_batal(row) {
 		return {
 			title: __("Uang transaksi batal"),

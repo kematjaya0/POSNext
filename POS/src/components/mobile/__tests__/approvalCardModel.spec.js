@@ -28,6 +28,12 @@ const ROWS = {
 		name: "T1", asal: "T1", creation: "2026-12-14 09:00:00", cabang: "Utama", kasir: "Dewi", customer_name: "Toko Sinar", total: 15250000, keterangan: "Barang kosong",
 		uang: [{ payment_entry: "P1", company: "PT", mode_of_payment: "Transfer BCA", amount: 15250000 }],
 	},
+	tutup_so: {
+		name: "G-1", kode_grup: "G-1", customer: "C1", customer_name: "Toko Sinar", cabang: "Utama", alasan: "Barang tidak ada lagi",
+		diajukan_oleh: "Dewi", diajukan_pada: "2026-12-14 10:00:00", sisa_uang_muka: 400000, perlu_pilihan_dana: true,
+		orders: [{ name: "SO-1", company: "PT", grand_total: 1000000 }, { name: "SO-2", company: "CV", grand_total: 250000 }],
+		barang: [{ item_name: "Cat", uom: "Pail", qty: 5, terkirim: 3, sisa: 2 }],
+	},
 	referensi_dobel: {
 		name: "TRF-1", creation: "2026-12-14 11:50:00", cabang: "Utama", kasir: "Dewi", customer_name: "Sumber", total: 3250000, no_referensi: "BCA123",
 		dokumen: ["SO-1", "N-2"], pesan: "No. referensi sudah dipakai", catatan_kasir: "bukti ada", transfer_lama: "TRF-0", status_lama: "Diterima",
@@ -109,6 +115,27 @@ describe("approvalCardModel", () => {
 		expect(c.reject).toBeNull()
 		expect(c.approve.label).toBe("Simpan keputusan")
 		expect(c.sections[0].lines[0]).toEqual({ title: "Transfer BCA", sub: "PT", right: "Rp 15.250.000" })
+	})
+
+	it("tutup_so: grup PT+CV jadi satu kartu, sisa barang, pilihan dana, alasan tolak wajib", () => {
+		const c = buildCard("tutup_so", ROWS.tutup_so)
+		expect(c.id).toBe("G-1")
+		expect(c.title).toBe("Tutup SO")
+		expect(c.subject).toBe("Toko Sinar")
+		expect(c.amount).toBe(1250000)
+		expect(c.snippet).toBe("Barang tidak ada lagi")
+		expect(c.choice).toBe(true)
+		expect(c.choiceAmount).toBe("Rp 400.000")
+		expect(c.sections.map((s) => s.title)).toEqual(["Sales Order", "Barang"])
+		expect(c.sections[1].lines[0]).toMatchObject({ sub: "Pesan 5 · terkirim 3 Pail", right: "Sisa 2 Pail" })
+		expect(c.confirmApprove.title).toBe("Tutup pesanan G-1?")
+		expect(c.reject.required).toBe(true)
+	})
+
+	it("tutup_so tanpa sisa uang muka tidak meminta pilihan dana", () => {
+		const c = buildCard("tutup_so", { ...ROWS.tutup_so, sisa_uang_muka: 0, perlu_pilihan_dana: false })
+		expect(c.choice).toBe(false)
+		expect(c.chips).toEqual([])
 	})
 
 	it("referensi_dobel: message, kasir note, previous transfer, reason required", () => {

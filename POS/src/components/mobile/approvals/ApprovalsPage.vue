@@ -2,6 +2,7 @@
 	<div class="appr-page flex min-h-full flex-col" data-test="appr-page">
 		<div class="appr-bar sticky top-0 z-10 flex items-center gap-1 bg-[#F5F6F8] py-2 ps-4 pe-1">
 			<div
+				v-if="visibleJenis.length"
 				ref="chipsEl"
 				class="appr-chips flex min-w-0 flex-1 gap-2 overflow-x-auto py-1"
 				role="tablist"
@@ -9,7 +10,7 @@
 				data-test="appr-chips"
 			>
 				<button
-					v-for="row in jenisList"
+					v-for="row in visibleJenis"
 					:key="row.key"
 					type="button"
 					role="tab"
@@ -26,7 +27,6 @@
 				>
 					{{ row.label }}
 					<span
-						v-if="row.jumlah"
 						class="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#C53030] px-1.5 text-xs font-bold leading-none text-white"
 						data-test="chip-badge"
 					>
@@ -34,6 +34,7 @@
 					</span>
 				</button>
 			</div>
+			<div v-else class="flex-1" />
 			<button
 				type="button"
 				class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-[#36414C] disabled:opacity-50"
@@ -120,6 +121,8 @@ const selectedId = ref("")
 const gone = ref(new Set())
 const now = ref(new Date())
 
+// Jenis tanpa antrean tidak ditampilkan; urutan tetap dari server.
+const visibleJenis = computed(() => props.jenisList.filter((row) => row.jumlah))
 const cards = computed(() => props.items.map((row) => buildCard(props.active, row)))
 const shown = computed(() => cards.value.filter((card) => !gone.value.has(card.id)))
 // Keep the open sheet's card even after its row left the list (the decision just succeeded).

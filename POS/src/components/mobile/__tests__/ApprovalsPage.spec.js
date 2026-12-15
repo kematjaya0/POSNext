@@ -37,6 +37,12 @@ const DANA = {
 	name: "T1", asal: "T1", creation: "2026-12-14 09:00:00", cabang: "Utama", kasir: "Dewi", customer_name: "Toko Sinar", total: 1500000, keterangan: "",
 	uang: [{ payment_entry: "P1", company: "PT", mode_of_payment: "BCA", amount: 1500000 }],
 }
+const TUTUP = {
+	name: "G-1", kode_grup: "G-1", customer: "C1", customer_name: "Toko Sinar", cabang: "Utama", alasan: "Barang tidak ada lagi",
+	diajukan_oleh: "Dewi", diajukan_pada: "2026-12-14 10:00:00", sisa_uang_muka: 400000, perlu_pilihan_dana: true,
+	orders: [{ name: "SO-1", company: "PT", grand_total: 1000000 }],
+	barang: [{ item_name: "Cat", uom: "Pail", qty: 5, terkirim: 3, sisa: 2 }],
+}
 const DOBEL = {
 	name: "TRF-1", creation: "2026-12-14 09:00:00", cabang: "Utama", kasir: "Dewi", customer_name: "Sumber", total: 250000, no_referensi: "X1",
 	dokumen: ["N1"], pesan: "Sudah dipakai", catatan_kasir: "", transfer_lama: "TRF-0", status_lama: "Diterima",
@@ -75,14 +81,23 @@ describe("ApprovalsPage (phone)", () => {
 	it("shows chips with count badges only when there is something waiting", async () => {
 		const w = await mountPage("tuang_tinta", [TUANG])
 		const chips = w.findAll("[role='tab']")
-		expect(chips).toHaveLength(3)
+		expect(chips).toHaveLength(2)
+		expect(w.find("[data-test='jenis-dana_batal']").exists()).toBe(false)
 		expect(chips[0].find("[data-test='chip-badge']").text()).toBe("2")
-		expect(chips[2].find("[data-test='chip-badge']").exists()).toBe(false)
+		expect(chips[1].find("[data-test='chip-badge']").text()).toBe("1")
 		expect(chips[0].classes()).toContain("bg-[#DC4C31]")
 		await chips[1].trigger("click")
 		expect(w.emitted("update:active")[0]).toEqual(["batal_nota"])
 		await t(w, "appr-refresh").trigger("click")
 		expect(w.emitted("refresh")).toHaveLength(1)
+	})
+
+	it("all jenis at 0: no chips, only the empty state and refresh", async () => {
+		const w = await mountPage("", [], { jenisList: JENIS.map((j) => ({ ...j, jumlah: 0 })) })
+		expect(w.findAll("[role='tab']")).toHaveLength(0)
+		expect(t(w, "appr-chips").exists()).toBe(false)
+		expect(t(w, "appr-empty").text()).toContain("Tidak ada yang menunggu")
+		expect(t(w, "appr-refresh").exists()).toBe(true)
 	})
 
 	it("card shows what is asked, subject, Rp amount, meta and no table", async () => {
@@ -98,9 +113,9 @@ describe("ApprovalsPage (phone)", () => {
 	})
 
 	it("empty state per jenis and skeleton while loading", async () => {
-		const w = await mountPage("dana_batal", [])
+		const w = await mountPage("tuang_tinta", [])
 		expect(t(w, "appr-empty").text()).toContain("Tidak ada yang menunggu")
-		expect(t(w, "appr-empty").text()).toContain("uang transaksi batal")
+		expect(t(w, "appr-empty").text()).toContain("tuang tinta")
 		await w.setProps({ loading: true })
 		expect(t(w, "setujui-skeleton").exists()).toBe(true)
 		expect(t(w, "appr-empty").exists()).toBe(false)
@@ -215,6 +230,40 @@ describe("ApprovalsPage (phone)", () => {
 		await flushPromises()
 		expect(call).toHaveBeenCalledWith("nextend.dana_batal.putuskan", { asal: "T1", perlakuan: "Dikembalikan" })
 		expect(w.emitted("done")[0][0].message).toBe("Uang Rp 1.500.000 akan dikembalikan bagian keuangan ke pelanggan.")
+	})
+
+	it("tutup SO dengan sisa uang muka: Setujui nonaktif sampai dana dipilih, lalu memanggil setujui_tutup", async () => {
+		const w = await mountPage("tutup_so", [TUTUP])
+		await openCard(w, "G-1")
+		expect(t(w, "aksi-setujui").attributes("disabled")).toBeDefined()
+		expect(t(w, "detail-nonaktif").text()).toBe("Pilih dulu sisa uang muka dikembalikan atau dititip.")
+		await t(w, "pilih-Dikembalikan").trigger("click")
+		await t(w, "aksi-setujui").trigger("click")
+		await flushPromises()
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.setujui_tutup", { kode_grup: "G-1", perlakuan: "Dikembalikan" })
+		expect(w.emitted("done")[0][0].message).toBe("Pesanan G-1 ditutup. Sisa uang muka sudah diatur.")
+	})
+
+	it("tutup SO tanpa sisa uang muka langsung bisa disetujui (perlakuan null)", async () => {
+		const w = await mountPage("tutup_so", [{ ...TUTUP, sisa_uang_muka: 0, perlu_pilihan_dana: false }])
+		await openCard(w, "G-1")
+		expect(t(w, "aksi-setujui").attributes("disabled")).toBeUndefined()
+		await t(w, "aksi-setujui").trigger("click")
+		await flushPromises()
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.setujui_tutup", { kode_grup: "G-1", perlakuan: null })
+	})
+
+	it("tutup SO ditolak wajib alasan dan meneruskan penolakan server apa adanya", async () => {
+		const w = await mountPage("tutup_so", [TUTUP])
+		await openCard(w, "G-1")
+		await t(w, "aksi-tolak").trigger("click")
+		await flushPromises()
+		expect(t(w, "reason-submit").attributes("disabled")).toBeDefined()
+		await t(w, "reason-input").setValue("Barang datang besok")
+		await t(w, "reason-submit").trigger("click")
+		await flushPromises()
+		expect(call).toHaveBeenCalledWith("nextend.penjualan_grup.tutup.tolak_tutup", { kode_grup: "G-1", alasan: "Barang datang besok" })
+		expect(w.emitted("done")[0][0].message).toBe("Pengajuan tutup pesanan G-1 ditolak, kasir sudah diberi tahu.")
 	})
 
 	it("referensi dobel: setuju and tolak (reason required) use putuskan", async () => {
@@ -357,5 +406,72 @@ describe("PersetujuanDialog layouts", () => {
 		expect(w.find("[data-test='appr-page']").exists()).toBe(false)
 		expect(w.find("[data-test='kotak-persetujuan']").exists()).toBe(true)
 		expect(w.find("[data-test='daftar-tuang']").exists()).toBe(true)
+	})
+
+	const dua = (a, b) => ({ penyetuju: true, total: a + b, jenis: [
+		{ key: "tuang_tinta", label: "Tuang Tinta", jumlah: a },
+		{ key: "batal_nota", label: "Batal Nota", jumlah: b },
+		{ key: "dana_batal", label: "Uang Transaksi Batal", jumlah: 0 },
+	] })
+	const mountDua = async (ring, props = {}) => {
+		let ringkasan = ring
+		const daftar = { tuang_tinta: [TUANG], batal_nota: [BATAL] }
+		call.mockImplementation(async (method, args) => {
+			if (method === "nextend.persetujuan.ringkasan") return ringkasan
+			if (method === "nextend.persetujuan.daftar") return daftar[args.jenis] || []
+			return {}
+		})
+		const w = mount(PersetujuanDialog, { props: { modelValue: true, asPage: true, ...props }, global: { mocks: { __: globalThis.__ } } })
+		await flushPromises()
+		return { w, set: (r) => (ringkasan = r) }
+	}
+
+	it("asPage hides jenis at 0 and opens the first one with a queue", async () => {
+		const { w } = await mountDua(dua(0, 1))
+		expect(w.findAll("[role='tab']").map((c) => c.attributes("data-key"))).toEqual(["batal_nota"])
+		expect(w.find("[data-test='appr-card-BN-1']").exists()).toBe(true)
+	})
+
+	it("asPage opens at initialJenis when it still has a queue, else the first with a queue", async () => {
+		const a = await mountDua(dua(2, 1), { initialJenis: "batal_nota" })
+		expect(a.w.find("[data-test='appr-card-BN-1']").exists()).toBe(true)
+		expect(a.w.find("[data-test='appr-card-TT-1']").exists()).toBe(false)
+		const b = await mountDua(dua(2, 0), { initialJenis: "batal_nota" })
+		expect(b.w.find("[data-test='appr-card-TT-1']").exists()).toBe(true)
+	})
+
+	it("asPage follows initialJenis changing while open", async () => {
+		const { w } = await mountDua(dua(2, 1))
+		expect(w.find("[data-test='appr-card-TT-1']").exists()).toBe(true)
+		await w.setProps({ initialJenis: "batal_nota" })
+		await flushPromises()
+		expect(w.find("[data-test='appr-card-BN-1']").exists()).toBe(true)
+		expect(w.find("[data-test='appr-card-TT-1']").exists()).toBe(false)
+	})
+
+	it("active jenis drops to 0 after the last decision: moves to the next jenis, never shows the old rows there", async () => {
+		const { w, set } = await mountDua(dua(1, 1))
+		expect(w.find("[data-test='appr-card-TT-1']").exists()).toBe(true)
+		set(dua(0, 1))
+		await w.find("[data-test='appr-refresh']").trigger("click")
+		await flushPromises()
+		expect(w.find("[data-test='jenis-tuang_tinta']").exists()).toBe(false)
+		expect(w.find("[data-test='appr-card-BN-1']").exists()).toBe(true)
+		expect(w.find("[data-test='appr-card-TT-1']").exists()).toBe(false)
+	})
+
+	it("all jenis at 0 after a decision: empty state without chips", async () => {
+		const { w, set } = await mountDua(dua(1, 0))
+		set(dua(0, 0))
+		await w.find("[data-test='appr-refresh']").trigger("click")
+		await flushPromises()
+		expect(w.findAll("[role='tab']")).toHaveLength(0)
+		expect(w.find("[data-test='appr-empty']").exists()).toBe(true)
+		expect(w.find("[data-test='appr-card-TT-1']").exists()).toBe(false)
+	})
+
+	it("desktop dialog keeps every tab, including 0", async () => {
+		const { w } = await mountDua(dua(0, 1), { asPage: false })
+		expect(w.findAll("[role='tab']")).toHaveLength(3)
 	})
 })

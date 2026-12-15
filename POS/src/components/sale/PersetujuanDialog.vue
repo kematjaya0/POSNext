@@ -92,6 +92,13 @@
 					@done="selesai"
 					@error="(pesan) => (error = pesan)"
 				/>
+				<TutupSoDaftar
+					v-else-if="jenis === 'tutup_so'"
+					:items="items"
+					:loading="loading"
+					@done="selesai"
+					@error="(pesan) => (error = pesan)"
+				/>
 				<ReferensiDobelDaftar
 					v-else-if="jenis === 'referensi_dobel'"
 					:items="items"
@@ -127,6 +134,7 @@ import DanaBatalDaftar from "./DanaBatalDaftar.vue";
 import OpnameKanisterDaftar from "./OpnameKanisterDaftar.vue";
 import ReferensiDobelDaftar from "./ReferensiDobelDaftar.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";
+import TutupSoDaftar from "./TutupSoDaftar.vue";
 
 const METHOD = "nextend.persetujuan";
 
@@ -136,6 +144,8 @@ const props = defineProps({
 	initial: { type: Object, default: () => ({ total: 0, jenis: [] }) },
 	// Phone layout: render the content as a page instead of a Dialog
 	asPage: { type: Boolean, default: false },
+	// Phone: buka langsung di jenis ini (key jenis, mis. "batal_nota") bila masih ada antrean.
+	initialJenis: { type: String, default: "" },
 });
 const emit = defineEmits(["update:modelValue", "changed"]);
 
@@ -163,6 +173,12 @@ watch(
 );
 watch(show, (value) => emit("update:modelValue", value));
 watch(jenis, () => muatDaftar());
+watch(
+	() => props.initialJenis,
+	(key) => {
+		if (props.asPage && ringkasan.value.jenis.some((row) => row.key === key && row.jumlah)) jenis.value = key;
+	}
+);
 
 function pesanDari(err) {
 	return err?.messages?.join("\n") || err?.message || String(err);
@@ -175,10 +191,14 @@ async function muat() {
 	try {
 		ringkasan.value = (await call(`${METHOD}.ringkasan`)) || ringkasan.value;
 		emit("changed", ringkasan.value);
-		// Buka jenis pertama yang punya antrean, atau tetap di jenis yang sedang dibuka.
-		const pertama = ringkasan.value.jenis.find((row) => row.jumlah) || ringkasan.value.jenis[0];
-		if (!jenis.value || !ringkasan.value.jenis.some((row) => row.key === jenis.value)) {
-			jenis.value = pertama?.key || "";
+		const daftarJenis = ringkasan.value.jenis;
+		// Phone: hanya jenis yang masih punya antrean yang bisa aktif (yang 0 tidak tampil).
+		const bisa = (key) => daftarJenis.some((row) => row.key === key && (!props.asPage || row.jumlah));
+		const pertama = daftarJenis.find((row) => row.jumlah) || (props.asPage ? null : daftarJenis[0]);
+		const dipilih = [jenis.value, props.asPage ? props.initialJenis : ""].find((key) => key && bisa(key));
+		const baru = dipilih || pertama?.key || "";
+		if (baru !== jenis.value) {
+			jenis.value = baru;
 		} else {
 			await muatDaftar();
 		}
@@ -191,7 +211,11 @@ async function muat() {
 }
 
 async function muatDaftar() {
-	if (!jenis.value) return;
+	if (!jenis.value) {
+		items.value = [];
+		itemsJenis.value = "";
+		return;
+	}
 	// Baris jenis lain punya bentuk berbeda; jangan dirender di daftar jenis ini.
 	if (itemsJenis.value !== jenis.value) items.value = [];
 	loading.value = true;

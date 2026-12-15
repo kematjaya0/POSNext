@@ -679,7 +679,8 @@
 						:persetujuan="persetujuan"
 						:offline="offlineStore.isOffline"
 						@open-kaskecil="goMobileTab('kaskecil')"
-						@open-setujui="goMobileTab('setujui')"
+						@open-setujui="bukaSetujuiJenis"
+						@open-pesanan-cek="kirimSiap"
 						@bantu-jual="goMobileTab('jual')"
 					/>
 					<KasKecilDialog
@@ -693,6 +694,7 @@
 						as-page
 						:model-value="true"
 						:initial="persetujuan"
+						:initial-jenis="setujuiJenis"
 						@changed="(data) => (persetujuan = data)"
 					/>
 				</template>
@@ -2459,6 +2461,14 @@ function handlePersetujuanRealtime(payload) {
 	loadPersetujuan({ kabari: payload?.action === "baru" });
 }
 
+// Beranda Kepala Toko: tap satu jenis membuka tab Setujui langsung di jenis itu. Jenis dikosongkan
+// begitu tab ditinggalkan, jadi tap jenis yang sama lagi dari Beranda tetap terbaca.
+const setujuiJenis = ref("");
+function bukaSetujuiJenis(jenis) {
+	setujuiJenis.value = jenis || "";
+	goMobileTab("setujui");
+}
+
 function bukaPersetujuan() {
 	if (mobileRole.value === "kt") {
 		mobileTab.value = "setujui";
@@ -2489,6 +2499,9 @@ const mobileRole = computed(() =>
 
 // --- Phone layout state (components/mobile) ---
 const mobileTab = ref("jual");
+watch(mobileTab, (tab) => {
+	if (tab !== "setujui") setujuiJenis.value = "";
+});
 // SPG: order saved on this phone, shown first (with its QR) in "Pesanan Saya"
 const lastSavedSpgOrder = ref(null);
 const spgOrdersPageRef = ref(null);

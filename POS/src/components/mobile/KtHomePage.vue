@@ -64,34 +64,65 @@
 			</div>
 		</section>
 
-		<section>
-			<h2 class="mb-1.5 px-1 text-sm font-semibold">
-				{{ __("Perlu Anda putuskan") }} ({{ total }})
-			</h2>
-			<div
-				v-if="rows.length"
-				class="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white"
-			>
-				<button
-					v-for="row in rows"
-					:key="row.key"
-					type="button"
-					class="flex min-h-[52px] w-full items-center gap-3 px-4 text-start active:bg-gray-50"
-					data-test="putuskan-row"
-					@click="emit('open-setujui')"
-				>
-					<span class="flex-1 text-sm font-medium">{{ row.label }}</span>
-					<span class="min-w-[20px] rounded-full bg-[#C53030] px-1.5 text-center text-xs leading-5 text-white">
-						{{ row.jumlah }}
-					</span>
-				</button>
+		<section class="flex flex-col gap-3" data-test="perlu-kerja">
+			<h2 class="px-1 text-sm font-semibold">{{ __("Perlu Anda kerjakan") }}</h2>
+
+			<div v-if="persetujuanRows.length">
+				<h3 class="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-[#5F6B78]">
+					{{ __("Persetujuan") }}
+				</h3>
+				<div class="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
+					<button
+						v-for="row in persetujuanRows"
+						:key="row.key"
+						type="button"
+						class="flex min-h-[52px] w-full items-center gap-3 px-4 text-start active:bg-gray-50"
+						data-test="putuskan-row"
+						@click="emit('open-setujui', row.key)"
+					>
+						<span class="flex-1 text-sm font-medium">{{ row.label }}</span>
+						<span class="min-w-[20px] rounded-full bg-[#C53030] px-1.5 text-center text-xs leading-5 text-white">
+							{{ row.jumlah }}
+						</span>
+						<MobileIcon name="chevron-right" class="h-4 w-4 flex-shrink-0 text-gray-400" />
+					</button>
+				</div>
 			</div>
+
+			<div v-if="lainRows.length">
+				<h3 class="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-[#5F6B78]">
+					{{ __("Pekerjaan lain") }}
+				</h3>
+				<div class="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
+					<button
+						v-for="row in lainRows"
+						:key="row.key"
+						type="button"
+						class="flex min-h-[52px] w-full items-center gap-3 px-4 text-start active:bg-gray-50"
+						:data-test="`lain-${row.key}`"
+						@click="bukaLain(row)"
+					>
+						<span class="flex-1 text-sm font-medium">{{ row.label }}</span>
+						<span class="min-w-[20px] rounded-full bg-[#C53030] px-1.5 text-center text-xs leading-5 text-white">
+							{{ row.jumlah }}
+						</span>
+						<MobileIcon
+							v-if="isLuar(row)"
+							name="external-link"
+							class="h-4 w-4 flex-shrink-0 text-gray-400"
+							data-test="tab-baru"
+						/>
+						<MobileIcon v-else name="chevron-right" class="h-4 w-4 flex-shrink-0 text-gray-400" />
+					</button>
+				</div>
+			</div>
+
 			<p
-				v-else
+				v-if="!persetujuanRows.length && !lainRows.length"
 				class="rounded-xl border border-gray-200 bg-white p-4 text-sm text-[#5F6B78]"
 				data-test="putuskan-kosong"
 			>
-				{{ __("Tidak ada yang menunggu keputusan Anda.") }}
+				{{ __("Tidak ada yang perlu Anda kerjakan.") }}
 			</p>
 		</section>
 
@@ -107,6 +138,7 @@
 </template>
 
 <script setup>
+import MobileIcon from "@/components/mobile/MobileIcon.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
 import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
@@ -117,7 +149,7 @@ const props = defineProps({
 	persetujuan: { type: Object, default: () => ({ total: 0, jenis: [] }) },
 	offline: { type: Boolean, default: false },
 })
-const emit = defineEmits(["open-kaskecil", "open-setujui", "bantu-jual"])
+const emit = defineEmits(["open-kaskecil", "open-setujui", "open-pesanan-cek", "bantu-jual"])
 
 const progress = useTopProgress()
 const nf = new Intl.NumberFormat("id-ID")
@@ -125,13 +157,49 @@ const cabang = ref([])
 const loading = ref(false)
 const error = ref("")
 
-const total = computed(() => props.persetujuan?.total || 0)
-const rows = computed(() =>
-	(props.persetujuan?.jenis || []).filter((row) => row.jumlah),
+const lain = ref([])
+
+const persetujuanRows = computed(() =>
+	(props.persetujuan?.jenis || []).filter((row) => row.jumlah > 0),
 )
+// Dana dari keuangan sudah ada di konteks Kas Kecil yang dimuat di atas, jadi tidak diminta lagi.
+const danaMenunggu = computed(() =>
+	cabang.value.reduce((sum, cab) => sum + (cab.mutasi_menunggu?.length || 0), 0),
+)
+const lainRows = computed(() => {
+	const rows = lain.value.filter((row) => row.jumlah > 0)
+	if (danaMenunggu.value > 0 && !props.offline) {
+		rows.push({
+			key: "dana_kas_kecil",
+			label: __("Dana kas kecil dari keuangan menunggu diterima"),
+			jumlah: danaMenunggu.value,
+			tujuan: "pos:kaskecil",
+		})
+	}
+	return rows
+})
+
+const isLuar = (row) => String(row.tujuan || "").startsWith("/")
+
+function bukaLain(row) {
+	if (isLuar(row)) window.open(row.tujuan, "_blank")
+	else if (row.tujuan === "pos:kaskecil") emit("open-kaskecil")
+	else if (row.tujuan === "pos:so_perlu_dicek") emit("open-pesanan-cek", row.kode || "")
+}
+
+async function loadLain() {
+	if (props.offline) return
+	try {
+		const data = await call("nextend.pekerjaan_kt.pekerjaan_lain")
+		lain.value = Array.isArray(data) ? data : []
+	} catch {
+		// Daftar ini pelengkap: gagal dimuat tidak boleh mengganggu Beranda.
+	}
+}
 
 async function load() {
 	if (props.offline) return
+	loadLain()
 	loading.value = true
 	error.value = ""
 	progress.start()
@@ -148,5 +216,7 @@ async function load() {
 
 onMounted(load)
 watch(() => props.offline, load)
+// Antrean persetujuan berubah (event real-time/polling di halaman): hitungan lain ikut disegarkan.
+watch(() => props.persetujuan?.total, loadLain)
 defineExpose({ load })
 </script>

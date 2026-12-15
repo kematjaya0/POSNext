@@ -858,6 +858,7 @@
 								:queue-count="spgQueueCount"
 								@pos-order-scanned="handlePosOrderScanned"
 								@open-order-camera="showOrderCameraDialog = true"
+								@show-spg-queue="openSpgQueueDialog"
 							/>
 						</div>
 					</keep-alive>
@@ -941,7 +942,6 @@
 								@edit-addons="openAddonDialog"
 								@view-shift="uiStore.showOpenShiftDialog = true"
 								@show-drafts="uiStore.showDraftDialog = true"
-								@show-spg-queue="openSpgQueueDialog"
 								@show-spg-orders="showSpgOrdersDialog = true"
 								@show-history="openHistoryDialog"
 								@show-return="uiStore.showReturnDialog = true"
@@ -2837,6 +2837,14 @@ watch(
 		if (shiftName && allowed && single && !offlineStore.isOffline) loadBranchSpgs(shiftName);
 	},
 	{ immediate: true }
+);
+
+// An order was paid (or released): the cart empties, so refresh the badge without waiting for realtime
+watch(
+	() => cartStore.posOrder,
+	(current, previous) => {
+		if (previous && !current) setTimeout(refreshSpgQueue, 1000);
+	}
 );
 
 // After the queue dialog closes the scanner keeps working: focus goes back to the search box

@@ -263,6 +263,40 @@
 						</button>
 					</div>
 				</div>
+				<!-- Cashier: open the queue of SPG orders (same list as the side menu) -->
+				<button
+					v-if="!mobile && showQueue"
+					type="button"
+					data-test="ambil-pesanan"
+					class="hidden lg:inline-flex items-center gap-2 flex-shrink-0 h-14 px-5 rounded-lg text-base font-bold text-white touch-manipulation transition-colors hover:brightness-110 active:brightness-95"
+					style="background: #b45309; box-shadow: 0 0 0 4px #fde68a"
+					:title="__('Buka daftar pesanan SPG yang menunggu dibayar')"
+					@click="emit('show-spg-queue')"
+				>
+					<svg
+						class="w-6 h-6"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						viewBox="0 0 24 24"
+						aria-hidden="true"
+					>
+						<path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2" />
+						<rect x="8" y="2" width="8" height="4" rx="1" />
+						<path d="M9 12h6M9 16h6" />
+					</svg>
+					<span>{{ __("Ambil Pesanan") }}</span>
+					<span
+						v-if="queueCount > 0"
+						data-test="ambil-pesanan-badge"
+						class="inline-flex items-center justify-center min-w-[1.75rem] h-7 px-2 rounded-full bg-white text-sm font-bold"
+						style="color: #b45309"
+					>
+						{{ queueCount }}
+					</span>
+				</button>
 				<div
 					v-if="!mobile"
 					class="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5 flex-shrink-0"
@@ -1325,9 +1359,24 @@ const props = defineProps({
 		type: Boolean,
 		default: false,
 	},
+	/** Cashier (desktop): show the "Ambil Pesanan" button beside the search box */
+	showQueue: {
+		type: Boolean,
+		default: false,
+	},
+	/** Number of pending SPG orders, shown as a badge on the button */
+	queueCount: {
+		type: Number,
+		default: 0,
+	},
 });
 
-const emit = defineEmits(["item-selected", "pos-order-scanned", "open-order-camera"]);
+const emit = defineEmits([
+	"item-selected",
+	"pos-order-scanned",
+	"open-order-camera",
+	"show-spg-queue",
+]);
 
 // Use composables
 const { getStockStatus } = useStock();

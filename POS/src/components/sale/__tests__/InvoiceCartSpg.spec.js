@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("frappe-ui", () => ({
+	createResource: () => ({ data: null, loading: false, fetch: vi.fn(), reload: vi.fn(), submit: vi.fn() }),
+	call: vi.fn(async () => ({})),
+	Dialog: { template: "<div><slot name='body-content' /></div>" },
+	Button: { template: "<button><slot /></button>" },
+	FeatherIcon: { template: "<i />" },
+}));
+vi.mock("@/utils/offline/workerClient", () => ({
+	offlineWorker: new Proxy({}, { get: () => vi.fn(async () => null) }),
+}));
+vi.mock("@/composables/useToast", () => ({
+	useToast: () => ({ showWarning: vi.fn(), showInfo: vi.fn(), showError: vi.fn(), showSuccess: vi.fn() }),
+}));
+vi.hoisted(() => {
+	globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
+});
+
+import InvoiceCart from "@/components/sale/InvoiceCart.vue";
+import { usePOSCartStore } from "@/stores/posCart";
+
+const SPGS = [
+	{ sales_person: "Rina", sales_person_name: "Rina" },
+	{ sales_person: "Dewi", sales_person_name: "Dewi" },
+];
+let cartStore;
+
+function mountCart(props = {}) {
+	return mount(InvoiceCart, {
+		props: { items: [], currency: "IDR", ...props },
+		global: {
+			mocks: { __: globalThis.__ },
+			stubs: { EditItemDialog: true, Teleport: true },
+		},
+	});
+}
+const t = (w, name) => w.find(`[data-test="${name}"]`);
+
+describe("InvoiceCart - SPG order strip (U4)", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		cartStore = usePOSCartStore();
+	});
+
+	it("shows the order number, SPG name, customer and the locked hint when an order is loaded", async () => {
+		cartStore.loadPosOrder({
+			name: "SPO-000009-1",
+			sales_person: "Rina",
+			spg_name: "Rina Wati",
+			items: [],
+		});
+		cartStore.setCustomer({ name: "CUST-1", customer_name: "Toko Maju" });
+		const w = mountCart();
+
+		const strip = t(w, "order-strip");
+		expect(strip.exists()).toBe(true);
+		expect(strip.text()).toContain("Pesanan SPO-000009-1");
+		expect(t(w, "order-strip-spg").text()).toBe("SPG: Rina Wati");
+		expect(strip.text()).toContain("Pelanggan: Toko Maju");
+		expect(strip.text()).toContain("Omset Sales Invoice ini otomatis tercatat untuk Rina Wati.");
+		expect(strip.text()).toContain("Isi pesanan SPG dikunci");
+
+		await t(w, "order-strip-release").trigger("click");
+		expect(w.emitted("clear-cart")).toHaveLength(1);
+	});
+
+	it("is absent without an order", () => {
+		expect(t(mountCart(), "order-strip").exists()).toBe(false);
+	});
+});
+
+describe("InvoiceCart - SPG picker on a direct sale (U5)", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		cartStore = usePOSCartStore();
+	});
+
+	it("defaults to Tanpa SPG and writes one chosen SPG into the cart state", async () => {
+		const w = mountCart({ spgChoices: SPGS });
+		expect(t(w, "spg-picker").exists()).toBe(true);
+		expect(t(w, "spg-picker").text()).toContain("SPG yang melayani");
+		expect(t(w, "spg-picker").text()).toContain("Tidak wajib");
+		expect(t(w, "spg-picker").text()).toContain("Kasir melayani sendiri");
+		expect(t(w, "spg-none").element.checked).toBe(true);
+		expect(cartStore.directSalesPerson).toBeNull();
+
+		await w.findAll("[data-test='spg-option']")[0].setValue(true);
+		expect(cartStore.directSalesPerson).toEqual(SPGS[0]);
+
+		await t(w, "spg-none").setValue(true);
+		expect(cartStore.directSalesPerson).toBeNull();
+	});
+
+	it("resets to Tanpa SPG when the cart is cleared (also after a sale)", async () => {
+		const w = mountCart({ spgChoices: SPGS });
+		await w.findAll("[data-test='spg-option']")[1].setValue(true);
+		expect(cartStore.directSalesPerson?.sales_person).toBe("Dewi");
+
+		await cartStore.clearCart();
+		expect(cartStore.directSalesPerson).toBeNull();
+	});
+
+	it("is hidden for an SPG order, for the SPG, and without a branch list", () => {
+		cartStore.loadPosOrder({ name: "SPO-1", sales_person: "Rina", items: [] });
+		expect(t(mountCart({ spgChoices: SPGS }), "spg-picker").exists()).toBe(false);
+
+		setActivePinia(createPinia());
+		expect(t(mountCart({ spgChoices: SPGS, spgMode: true }), "spg-picker").exists()).toBe(false);
+		expect(t(mountCart({ spgChoices: [] }), "spg-picker").exists()).toBe(false);
+	});
+});

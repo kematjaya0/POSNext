@@ -63,6 +63,52 @@
 -->
 <template>
 	<div class="flex flex-col h-full bg-white" :class="{ 'cart-mobile': mobile }">
+		<!-- Loaded SPG order: whose omset this Sales Invoice is, and why the rows are locked -->
+		<div
+			v-if="cartStore.posOrder"
+			data-test="order-strip"
+			class="px-2.5 py-2 border-b border-teal-200 bg-teal-50"
+		>
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+				<span class="text-sm font-bold text-teal-900">
+					{{ __("Pesanan {0}", [cartStore.posOrder]) }}
+				</span>
+				<span
+					data-test="order-strip-spg"
+					class="text-xs font-semibold bg-teal-600 text-white px-2 py-0.5 rounded-full"
+				>
+					{{ __("SPG: {0}", [cartStore.posOrderSpgName]) }}
+				</span>
+				<button
+					type="button"
+					data-test="order-strip-release"
+					class="ms-auto text-xs font-semibold text-teal-700 underline hover:text-teal-900"
+					@click="$emit('clear-cart')"
+				>
+					{{ __("Lepas pesanan") }}
+				</button>
+			</div>
+			<div v-if="cartStore.customer" class="text-xs text-teal-900 mt-1">
+				{{ __("Pelanggan: {0}", [cartStore.customer.customer_name || cartStore.customer.name]) }}
+			</div>
+			<div class="text-xs text-teal-800 mt-0.5">
+				{{
+					__("Omset Sales Invoice ini otomatis tercatat untuk {0}.", [
+						cartStore.posOrderSpgName,
+					])
+				}}
+			</div>
+			<div
+				class="text-xs text-amber-900 bg-amber-100 border border-amber-200 rounded px-2 py-1 mt-1.5"
+			>
+				{{
+					__(
+						"Isi pesanan SPG dikunci. Barang tambahan dibuat di Sales Invoice terpisah."
+					)
+				}}
+			</div>
+		</div>
+
 		<!-- Header with Customer -->
 		<div class="px-2.5 py-2 border-b border-gray-200 bg-gray-50">
 			<!-- Inline Customer Search/Selection -->
@@ -807,45 +853,9 @@
 						}}</span>
 					</button>
 
-					<!-- SPG Order Queue (nextend POS Order) -->
-					<button
-						v-if="!spgMode"
-						type="button"
-						@click="$emit('show-spg-queue')"
-						class="relative flex flex-col items-center justify-center p-3 sm:p-4 bg-white border border-gray-200 rounded-lg hover:border-teal-300 hover:bg-teal-50 active:bg-teal-100 transition-colors shadow-sm hover:shadow touch-manipulation group"
-						:title="__('Lihat antrian pesanan dari SPG')"
-					>
-						<span
-							v-if="spgQueueCount > 0"
-							class="absolute top-1.5 end-1.5 min-w-[1.25rem] text-[10px] font-semibold bg-teal-600 text-white px-1.5 py-0.5 rounded-full"
-						>
-							{{ spgQueueCount }}
-						</span>
-						<div
-							class="w-9 h-9 sm:w-10 sm:h-10 bg-teal-50 rounded-full flex items-center justify-center mb-2 group-hover:bg-teal-100 transition-colors"
-						>
-							<svg
-								class="w-5 h-5 text-teal-600"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
-								/>
-							</svg>
-						</div>
-						<span class="text-[11px] sm:text-xs font-semibold text-gray-700">{{
-							__("Antrian SPG")
-						}}</span>
-					</button>
-
 					<!-- SPG: own Pending orders waiting at the cashier (nextend POS Order) -->
 					<button
-						v-else
+						v-if="spgMode"
 						type="button"
 						@click="$emit('show-spg-orders')"
 						class="relative flex flex-col items-center justify-center p-3 sm:p-4 bg-white border border-gray-200 rounded-lg hover:border-teal-300 hover:bg-teal-50 active:bg-teal-100 transition-colors shadow-sm hover:shadow touch-manipulation group"
@@ -1732,6 +1742,47 @@
 				</div>
 			</div>
 
+			<!-- Direct sale: optional SPG who served the customer (omset goes to them) -->
+			<div
+				v-if="showSpgPicker"
+				data-test="spg-picker"
+				class="rounded-lg border border-gray-200 bg-white p-2 mb-1.5"
+			>
+				<div class="flex items-center justify-between mb-1">
+					<span class="text-xs font-bold text-gray-900">{{ __("SPG yang melayani") }}</span>
+					<span class="text-[11px] text-gray-500">{{ __("Tidak wajib") }}</span>
+				</div>
+				<div class="flex flex-col gap-0.5 max-h-28 overflow-y-auto">
+					<label
+						class="flex items-center gap-2 rounded px-1.5 py-1 cursor-pointer hover:bg-gray-50"
+					>
+						<input
+							type="radio"
+							name="direct-spg"
+							data-test="spg-none"
+							:checked="!cartStore.directSalesPerson"
+							@change="cartStore.directSalesPerson = null"
+						/>
+						<span class="text-sm text-gray-900">{{ __("Tanpa SPG") }}</span>
+						<span class="text-[11px] text-gray-500">{{ __("Kasir melayani sendiri") }}</span>
+					</label>
+					<label
+						v-for="spg in spgChoices"
+						:key="spg.sales_person"
+						class="flex items-center gap-2 rounded px-1.5 py-1 cursor-pointer hover:bg-gray-50"
+					>
+						<input
+							type="radio"
+							name="direct-spg"
+							data-test="spg-option"
+							:checked="cartStore.directSalesPerson?.sales_person === spg.sales_person"
+							@change="cartStore.directSalesPerson = spg"
+						/>
+						<span class="text-sm text-gray-900">{{ spg.sales_person_name }}</span>
+					</label>
+				</div>
+			</div>
+
 			<!-- Grand Total -->
 			<div class="cart-grand bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg p-2.5 mb-1.5">
 				<div class="flex items-center justify-between">
@@ -1857,6 +1908,9 @@ import { pricingDiscountFactor } from "@/utils/itemPricing";
  */
 const cartStore = usePOSCartStore(); // Pinia store for cart state management
 
+const showSpgPicker = computed(
+	() => !props.spgMode && !cartStore.posOrder && props.spgChoices.length > 0
+);
 const isSalesOrder = computed(() => cartStore.targetDoctype === "Sales Order");
 
 // Companies the sale is billed to, when it is not just the session's own
@@ -1931,10 +1985,10 @@ const props = defineProps({
 		type: Boolean,
 		default: false,
 	},
-	/** Cashier: Pending SPG orders waiting in this branch (badge on the queue button) */
-	spgQueueCount: {
-		type: Number,
-		default: 0,
+	/** Cashier, direct sale: SPGs of the branch to pick from (empty = no picker) */
+	spgChoices: {
+		type: Array,
+		default: () => [],
 	},
 	/** SPG: own Pending orders waiting at the cashier (badge on "Pesanan Saya") */
 	spgOrdersCount: {
@@ -2040,7 +2094,6 @@ const emit = defineEmits([
 	"edit-tinting", // (item) - Open tinting dialog for a cart line
 	"view-shift", // () - View current shift details
 	"show-drafts", // () - Show draft/held orders
-	"show-spg-queue", // () - Show Pending SPG orders of this branch
 	"show-spg-orders", // () - SPG: show own Pending orders
 	"show-history", // () - Show invoice history
 	"show-return", // () - Open return invoice dialog

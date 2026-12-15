@@ -16,9 +16,9 @@ const mountShell = (props) =>
 const labels = (w) => w.findAll("[data-tab]").map((b) => b.text())
 
 describe("MobileShell", () => {
-	it("spg shows exactly Jual / Pesanan Saya / Riwayat / Lainnya", () => {
+	it("spg shows exactly Jual / Pesanan Saya / Omset / Lainnya (no Riwayat)", () => {
 		const w = mountShell({ role: "spg", active: "jual" })
-		expect(labels(w)).toEqual(["Jual", "Pesanan Saya", "Riwayat", "Lainnya"])
+		expect(labels(w)).toEqual(["Jual", "Pesanan Saya", "Omset", "Lainnya"])
 		expect(w.find("#body").exists()).toBe(true)
 	})
 
@@ -38,10 +38,10 @@ describe("MobileShell", () => {
 		const w = mountShell({
 			role: "spg",
 			active: "jual",
-			badges: { pesanan: 3, riwayat: 0 },
+			badges: { pesanan: 3, omset: 0 },
 		})
 		expect(w.find("[data-tab='pesanan'] [data-test='badge']").text()).toBe("3")
-		expect(w.find("[data-tab='riwayat'] [data-test='badge']").exists()).toBe(
+		expect(w.find("[data-tab='omset'] [data-test='badge']").exists()).toBe(
 			false,
 		)
 		expect(w.find("[data-tab='jual'] [data-test='badge']").exists()).toBe(false)

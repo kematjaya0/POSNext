@@ -177,7 +177,10 @@ export const usePOSSettingsStore = defineStore("posSettings", () => {
 	// Computed - Sales Persons
 	const enableSalesPersons = computed(() => settings.value.enable_sales_persons !== "Disabled");
 	const salesPersonsMode = computed(() => settings.value.enable_sales_persons || "Disabled");
-	const isSingleSalesPerson = computed(() => settings.value.enable_sales_persons === "Single");
+	// "Multiple" behaves like "Single": one SPG per sale, credited 100% (the server rejects 2+ rows)
+	const isSingleSalesPerson = computed(() =>
+		["Single", "Multiple"].includes(settings.value.enable_sales_persons)
+	);
 	const isMultipleSalesPersons = computed(
 		() => settings.value.enable_sales_persons === "Multiple"
 	);

@@ -152,6 +152,7 @@
 </template>
 
 <script setup>
+import { formatJam } from "@/utils/formatJam";
 import { useOpnameKanister, angka, rupiah, susut, shortName } from "@/composables/useOpnameKanister";
 import { Button } from "frappe-ui";
 import { reactive } from "vue";
@@ -173,7 +174,7 @@ function waktu(doc) {
 		day: "numeric",
 		month: "short",
 	});
-	return `${tanggal}, ${String(doc.posting_time || "").slice(0, 5)}`;
+	return `${tanggal}, ${formatJam(doc.posting_time)}`;
 }
 
 async function konfirmasiTolak(doc) {

@@ -82,7 +82,7 @@ describe("TuangTintaPanel", () => {
 		expect(row.text()).toContain("BLUE");
 		expect(row.text()).toContain("2 Liter");
 		expect(row.text()).toContain("SPG UTAMA");
-		expect(row.text()).toContain("1 Des, 09:15");
+		expect(row.text()).toContain("1 Des, 09.15");
 		expect(wrapper.find('[data-test="tinta-grid"]').exists()).toBe(false);
 	});
 

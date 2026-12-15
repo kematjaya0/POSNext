@@ -60,17 +60,95 @@
 					{{ notice }}
 				</p>
 
-				<div class="overflow-hidden rounded-lg border border-gray-200" data-test="daftar-opname">
-					<div v-if="loadingList && !list.length" class="px-4 py-8 text-center text-sm text-gray-500">
+				<div
+					:class="mobile ? 'flex flex-col gap-3' : 'overflow-hidden rounded-lg border border-gray-200'"
+					data-test="daftar-opname"
+				>
+					<div
+						v-if="loadingList && !list.length"
+						class="px-4 py-8 text-center text-sm text-gray-500"
+						:class="{ 'rounded-2xl border border-[#ECEEF1] bg-white': mobile }"
+					>
 						{{ __("Memuat...") }}
 					</div>
-					<div v-else-if="!list.length" class="px-4 py-8 text-center text-sm text-gray-500" data-test="kosong">
+					<div
+						v-else-if="!list.length"
+						class="px-4 py-8 text-center text-sm text-gray-500"
+						:class="{ 'rounded-2xl border border-[#ECEEF1] bg-white text-[#5F6B78]': mobile }"
+						data-test="kosong"
+					>
 						{{ __(KOSONG[status]) }}
 					</div>
+					<!-- HP: kartu satu kolom - judul + status, sisa per tinta, foto + nomor, Tarik -->
+					<ul v-else-if="mobile" class="flex flex-col gap-3">
+						<li
+							v-for="doc in list"
+							:key="doc.name"
+							class="rounded-2xl border border-[#ECEEF1] bg-white p-4 text-[#36414C]"
+							:data-test="`opname-${doc.name}`"
+						>
+							<div class="flex items-start justify-between gap-3">
+								<div class="min-w-0">
+									<div class="text-base font-semibold">
+										{{ doc.brand }}
+										<span class="ms-1 text-sm font-normal text-[#5F6B78]">· {{ doc.cabang }}</span>
+									</div>
+									<div class="mt-0.5 text-[13px] text-[#5F6B78]">
+										{{ waktu(doc) }} · {{ doc.diajukan_oleh }}
+									</div>
+								</div>
+								<span
+									class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
+									:class="STATUS_TAMPIL[doc.status || status]?.kelas"
+									data-test="status"
+								>
+									{{ __(STATUS_TAMPIL[doc.status || status]?.label || doc.status) }}
+								</span>
+							</div>
+							<dl class="mt-3 divide-y divide-[#ECEEF1] border-y border-[#ECEEF1]">
+								<div v-for="row in doc.tinta" :key="row.item_code" class="py-2 text-sm">
+									<div class="flex items-baseline justify-between gap-3">
+										<dt class="min-w-0">{{ shortName(row.item_name, doc.brand) }}</dt>
+										<dd class="shrink-0 font-semibold tabular-nums">
+											{{ __("Sisa {0} ml", [angka(row.sisa_ml)]) }}
+										</dd>
+									</div>
+									<p v-if="row.saldo_awal" class="mt-0.5 text-xs text-[#5F6B78]" data-test="saldo-awal">
+										{{ __("Saldo awal (isi kanister saat mulai dicatat)") }}
+									</p>
+									<p
+										v-else-if="row.saldo_ml !== undefined && row.saldo_ml !== null"
+										class="mt-0.5 text-xs text-[#5F6B78]"
+									>
+										{{ __("Komputer {0} ml · Susut {1} ml · Jadi biaya penyesuaian {2}", [angka(row.saldo_ml), angka(row.susut_ml), rupiah(row.rp_reklas)]) }}
+									</p>
+								</div>
+							</dl>
+							<p v-if="doc.alasan_batal" class="mt-3 text-[13px] text-[#5F6B78]">
+								{{ __("Alasan: {0}", [doc.alasan_batal]) }}
+							</p>
+							<div class="mt-3 flex items-end justify-between gap-3">
+								<div class="min-w-0 flex-1"><FotoDaftar :foto="doc.foto" /></div>
+								<span class="shrink-0 text-xs tabular-nums text-[#5F6B78]">{{ doc.name }}</span>
+							</div>
+							<button
+								v-if="doc.bisa_tarik"
+								type="button"
+								class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#D9DDE3] bg-white text-sm font-semibold text-[#36414C] active:bg-gray-100"
+								:disabled="acting === doc.name"
+								:aria-busy="acting === doc.name"
+								data-test="tarik"
+								@click="tarik(doc)"
+							>
+								<MobileSpinner v-if="acting === doc.name" />
+								{{ __("Tarik") }}
+							</button>
+						</li>
+					</ul>
 					<ul v-else class="divide-y divide-gray-100">
 						<li v-for="doc in list" :key="doc.name" class="px-3 py-3" :data-test="`opname-${doc.name}`">
 							<div class="flex flex-wrap items-start gap-x-4 gap-y-2">
-								<div :class="mobile ? 'w-full' : 'min-w-[9rem]'">
+								<div class="min-w-[9rem]">
 									<div class="font-semibold text-gray-900">
 										{{ doc.brand }}
 										<span class="ms-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-normal text-gray-600">
@@ -78,7 +156,7 @@
 										</span>
 									</div>
 									<div class="text-xs text-gray-500">{{ waktu(doc) }} · {{ doc.diajukan_oleh }}</div>
-									<div class="text-xs text-gray-400">{{ doc.name }}</div>
+									<div class="text-xs text-gray-500">{{ doc.name }}</div>
 								</div>
 								<div class="flex flex-1 flex-col gap-1">
 									<div
@@ -97,20 +175,7 @@
 									</div>
 									<FotoDaftar :foto="doc.foto" />
 								</div>
-								<div v-if="doc.bisa_tarik && mobile" class="flex w-full justify-end">
-									<button
-										type="button"
-										class="flex min-h-[44px] items-center gap-2 rounded-xl border border-gray-300 bg-white px-4 text-sm text-[#36414C] active:bg-gray-100"
-										:disabled="acting === doc.name"
-										:aria-busy="acting === doc.name"
-										data-test="tarik"
-										@click="tarik(doc)"
-									>
-										<MobileSpinner v-if="acting === doc.name" />
-										{{ __("Tarik") }}
-									</button>
-								</div>
-								<div v-else-if="doc.bisa_tarik" class="flex w-full justify-end sm:w-auto">
+								<div v-if="doc.bisa_tarik" class="flex w-full justify-end sm:w-auto">
 									<Button
 										variant="subtle"
 										:loading="acting === doc.name"
@@ -327,6 +392,7 @@
 </template>
 
 <script setup>
+import { formatJam } from "@/utils/formatJam";
 import { parseAngkaId } from "@/utils/angkaId";
 import { call } from "@/utils/apiWrapper";
 import { Button, FeatherIcon } from "frappe-ui";
@@ -345,6 +411,12 @@ const KOSONG = {
 
 // Server: minimal satu foto per tinta yang diisi, maksimal 30.
 const MAKS_FOTO = 30;
+
+const STATUS_TAMPIL = {
+	Baru: { label: "Menunggu Auditor", kelas: "bg-[#FFF4DB] text-[#7A5200]" },
+	Disetujui: { label: "Disetujui", kelas: "bg-[#E3F4E8] text-[#1F6B3A]" },
+	Batal: { label: "Dibatalkan", kelas: "bg-[#FBE4E0] text-[#8F2C1A]" },
+};
 
 const STATUS_MOBILE = [
 	{ value: "Baru", label: "Menunggu" },
@@ -445,7 +517,7 @@ function waktu(doc) {
 		day: "numeric",
 		month: "short",
 	});
-	return `${tanggal}, ${String(doc.posting_time || "").slice(0, 5)}`;
+	return `${tanggal}, ${formatJam(doc.posting_time)}`;
 }
 
 function pesanDari(err) {

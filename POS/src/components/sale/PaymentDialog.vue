@@ -123,8 +123,13 @@
 					</div>
 
 					<!-- Sales Person Selection (Compact) -->
+					<!-- Single mode: the cashier picks the SPG in the cart, so only a locked (order) SPG shows here -->
 					<div
-						v-if="settingsStore.enableSalesPersons"
+						data-test="dialog-sales-person"
+						v-if="
+							settingsStore.enableSalesPersons &&
+							!(settingsStore.isSingleSalesPerson && !lockedSalesPerson)
+						"
 						:class="[
 							'rounded-lg p-2',
 							!isSalesPersonValid
@@ -2445,6 +2450,11 @@ const { showWarning, showInfo } = useToast();
 const props = defineProps({
 	modelValue: Boolean,
 	/** Sales Person of a loaded SPG order (nextend POS Order): fixed, not changeable */
+	/** Direct sale: SPG picked in the cart ({ sales_person, sales_person_name }) */
+	directSalesPerson: {
+		type: Object,
+		default: null,
+	},
 	lockedSalesPerson: {
 		type: String,
 		default: null,
@@ -3875,6 +3885,12 @@ watch(show, (newVal) => {
 			selectedSalesPersons.value.push({
 				sales_person: props.lockedSalesPerson,
 				sales_person_name: locked?.sales_person_name || props.lockedSalesPerson,
+				allocated_percentage: 100,
+			});
+		} else if (props.directSalesPerson && settingsStore.isSingleSalesPerson) {
+			selectedSalesPersons.value.push({
+				sales_person: props.directSalesPerson.sales_person,
+				sales_person_name: props.directSalesPerson.sales_person_name,
 				allocated_percentage: 100,
 			});
 		}

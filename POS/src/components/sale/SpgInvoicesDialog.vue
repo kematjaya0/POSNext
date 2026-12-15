@@ -56,7 +56,7 @@
 							</div>
 							<div class="text-xs text-gray-500 mt-0.5">
 								{{ invoice.customer_name }} ·
-								{{ String(invoice.posting_time || "").slice(0, 5) }}
+								{{ formatJam(invoice.posting_time) }}
 								<template v-if="invoice.custom_pos_order">
 									· {{ invoice.custom_pos_order }}
 								</template>
@@ -79,6 +79,7 @@
 </template>
 
 <script setup>
+import { formatJam } from "@/utils/formatJam";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency";

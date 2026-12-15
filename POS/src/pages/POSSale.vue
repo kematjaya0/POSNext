@@ -659,6 +659,10 @@
 				</div>
 
 				<template v-if="mobileRole === 'spg'">
+					<SpgOmsetPage
+						v-if="mobileTab === 'omset'"
+						:currency="shiftStore.profileCurrency"
+					/>
 					<SpgOrdersPage
 						v-if="mobileTab === 'pesanan'"
 						ref="spgOrdersPageRef"
@@ -850,8 +854,11 @@
 								:currency="shiftStore.profileCurrency"
 								@item-selected="handleItemSelected"
 								:show-order-camera="canAccessShiftActions"
+								:show-queue="canAccessShiftActions"
+								:queue-count="spgQueueCount"
 								@pos-order-scanned="handlePosOrderScanned"
 								@open-order-camera="showOrderCameraDialog = true"
+								@show-spg-queue="openSpgQueueDialog"
 							/>
 						</div>
 					</keep-alive>
@@ -898,8 +905,8 @@
 								:items="cartStore.invoiceItems"
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
-								:spg-queue-count="spgQueueCount"
 								:spg-orders-count="spgOrdersCount"
+								:spg-choices="directSpgChoices"
 								:subtotal="cartStore.subtotal"
 								:tax-amount="cartStore.totalTax"
 								:discount-amount="cartStore.totalDiscount"
@@ -935,7 +942,6 @@
 								@edit-addons="openAddonDialog"
 								@view-shift="uiStore.showOpenShiftDialog = true"
 								@show-drafts="uiStore.showDraftDialog = true"
-								@show-spg-queue="openSpgQueueDialog"
 								@show-spg-orders="showSpgOrdersDialog = true"
 								@show-history="openHistoryDialog"
 								@show-return="uiStore.showReturnDialog = true"
@@ -1066,6 +1072,7 @@
 				:is-submitting="cartStore.isSubmitting"
 				:applied-offer-count="cartStore.appliedOffers.length"
 				:locked-sales-person="cartStore.posOrderSalesPerson"
+				:direct-sales-person="cartStore.directSalesPerson"
 				:order-delivery="cartStore.posOrderDelivery"
 				@payment-completed="handlePaymentCompleted"
 				@update:target-doctype="cartStore.setTargetDoctype"
@@ -1757,6 +1764,7 @@ import KtHomePage from "@/components/mobile/KtHomePage.vue";
 import MobileMenuList from "@/components/mobile/MobileMenuList.vue";
 import MobileInstallSheet from "@/components/mobile/MobileInstallSheet.vue";
 import MobileShell from "@/components/mobile/MobileShell.vue";
+import SpgOmsetPage from "@/components/mobile/SpgOmsetPage.vue";
 import SpgOrdersPage from "@/components/mobile/SpgOrdersPage.vue";
 import TintaPage from "@/components/mobile/tinta/TintaPage.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
@@ -1770,6 +1778,8 @@ import SpgInvoicesDialog from "@/components/sale/SpgInvoicesDialog.vue";
 import SpgOrdersDialog from "@/components/sale/SpgOrdersDialog.vue";
 import OrderQrCameraDialog from "@/components/sale/OrderQrCameraDialog.vue";
 import SpgQueueDialog from "@/components/sale/SpgQueueDialog.vue";
+import { useBranchSpgs } from "@/composables/useBranchSpgs";
+import { useQueuePolling } from "@/composables/useQueuePolling";
 import SpgSaveOrderDialog from "@/components/sale/SpgSaveOrderDialog.vue";
 import SpgShiftDialog from "@/components/sale/SpgShiftDialog.vue";
 import { openSpgOrderSlipWindow, printSpgOrderSlip } from "@/utils/printSpgOrder";
@@ -1836,7 +1846,7 @@ import { qzConnected, connect as qzConnect, disconnect as qzDisconnect } from "@
 
 import { Button, Dialog, FeatherIcon, createResource } from "frappe-ui";
 import { call } from "@/utils/apiWrapper";
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
 /**
  * Sales approval (nextend) — a sale below the item's selling price is held as a
@@ -2523,6 +2533,7 @@ const mobileBadges = computed(() => ({
 const MOBILE_TITLES = {
 	jual: "Jual",
 	pesanan: "Pesanan Saya",
+	omset: "Omset",
 	lainnya: "Lainnya",
 	beranda: "Beranda",
 	kaskecil: "Kas Kecil",
@@ -2635,10 +2646,6 @@ const mobileMenuGroups = computed(() => {
 });
 
 function handleMobileNavigate(key) {
-	if (key === "riwayat") {
-		showSpgInvoicesDialog.value = true;
-		return;
-	}
 	if (key !== "pesanan") lastSavedSpgOrder.value = null;
 	// Tapping "Jual" while already on it goes back from the cart to the catalog
 	if (key === "jual" && nextMobileTab(key, mobileTab.value, uiStore.mobileActiveTab).backToItems) {
@@ -2820,6 +2827,32 @@ let spgQueueGroup = null;
 let spgQueueRefreshTimer = null;
 const showOrderCameraDialog = ref(false);
 
+// Direct sale: optional SPG (profile setting "Single"), list loaded once per shift
+const { branchSpgs, loadBranchSpgs } = useBranchSpgs();
+const directSpgChoices = computed(() =>
+	canAccessShiftActions.value && posSettingsStore.isSingleSalesPerson ? branchSpgs.value : []
+);
+watch(
+	() => [shiftStore.currentShift?.name, canAccessShiftActions.value, posSettingsStore.isSingleSalesPerson],
+	([shiftName, allowed, single]) => {
+		if (shiftName && allowed && single && !offlineStore.isOffline) loadBranchSpgs(shiftName);
+	},
+	{ immediate: true }
+);
+
+// An order was paid (or released): the cart empties, so refresh the badge without waiting for realtime
+watch(
+	() => cartStore.posOrder,
+	(current, previous) => {
+		if (previous && !current) setTimeout(refreshSpgQueue, 1000);
+	}
+);
+
+// After the queue dialog closes the scanner keeps working: focus goes back to the search box
+watch(showSpgQueueDialog, (open, wasOpen) => {
+	if (wasOpen && !open) nextTick(() => itemsSelectorRef.value?.focusSearchInput?.());
+});
+
 function openSpgQueueDialog() {
 	if (!canAccessShiftActions.value) {
 		return;
@@ -2876,6 +2909,16 @@ watch(
 
 onMounted(() => {
 	window.frappe?.realtime?.on("nextend_pos_order_queue", handleSpgQueueEvent);
+});
+
+// Cadangan bila socket putus: badge Ambil Pesanan tetap segar (kasir saja, online, shift terbuka)
+useQueuePolling({
+	enabled: () =>
+		canAccessShiftActions.value &&
+		!shiftStore.isSpgMode &&
+		!offlineStore.isOffline &&
+		Boolean(shiftStore.currentShift?.name),
+	refresh: refreshSpgQueue,
 });
 
 onUnmounted(() => {

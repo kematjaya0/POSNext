@@ -57,6 +57,7 @@
 					:loading="loadingList"
 					:kosong="__(KOSONG[status])"
 					:show-cabang="context.warehouse_groups.length > 1"
+					:mobile="mobile"
 					@done="selesaiAksi"
 					@error="(pesan) => (error = pesan)"
 				/>

@@ -46,9 +46,8 @@ export function useResponsivePayment() {
 		if (width < 1024) {
 			return "none";
 		}
-		// Desktop: use fixed pixel calculation
-		const availableHeight = height - 100;
-		return `${Math.min(Math.max(500, availableHeight), height - 80)}px`;
+		// Reserve space for the Dialog margins, padding and title.
+		return `${Math.max(240, height - 200)}px`;
 	});
 
 	// Dynamic column heights based on viewport

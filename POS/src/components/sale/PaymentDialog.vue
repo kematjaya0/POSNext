@@ -14,7 +14,7 @@
 					dynamicGap,
 					isMobileView ? '' : 'overflow-hidden',
 				]"
-				:style="isMobileView ? {} : { maxHeight: dialogContentMaxHeight }"
+				:style="isMobileView ? {} : { height: dialogContentMaxHeight }"
 			>
 				<!-- Phone layout (Kepala Toko / SPG): big total, method pills, amount received on an
 				     in-app keypad, sticky Bayar. Same state and functions as the rest of the dialog. -->
@@ -1411,13 +1411,11 @@
 
 				<!-- Right Column (3/5): Payment Methods + Quick Amounts + Numpad -->
 				<div
-					ref="rightColumnRef"
 					:class="[
-						'lg:col-span-3 bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
+						'lg:col-span-3 lg:min-h-0 lg:overflow-y-auto lg:[&>*]:shrink-0 bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
 						phoneUi ? 'order-2' : '',
 						isSmallMobile ? 'p-1.5' : 'p-2 lg:p-3',
 					]"
-					:style="isMobileView ? {} : { minHeight: rightColumnMinHeight }"
 				>
 					<!-- Payment Methods -->
 					<div :class="isSmallMobile ? 'mb-1' : 'mb-1.5 lg:mb-3'">
@@ -2244,8 +2242,8 @@
 					<!-- Action Buttons - Below Keypad (Desktop only) -->
 					<div
 						:class="[
-							'hidden lg:flex items-center gap-2',
-							isCompactMode ? 'mt-2' : 'mt-4',
+							'hidden lg:flex sticky bottom-0 bg-gray-50 items-center gap-2',
+							isCompactMode ? 'pt-2' : 'pt-4',
 						]"
 					>
 						<!-- Pay on Account Button (if credit sales enabled) -->
@@ -2629,10 +2627,6 @@ watch(isSalesOrder, (order) => {
 	if (order) dikirim.value = false;
 });
 
-// Column refs for height matching
-const rightColumnRef = ref(null);
-const rightColumnMinHeight = ref("auto");
-
 // Use responsive payment composable for viewport tracking and dynamic sizing
 const {
 	dynamicDialogSize,
@@ -2647,30 +2641,6 @@ const {
 	mobileButtonSize,
 	dynamicNumpadSize,
 } = useResponsivePayment();
-
-// Calculate and sync column heights when dialog opens
-function syncColumnHeights() {
-	nextTick(() => {
-		if (rightColumnRef.value) {
-			const rightHeight = rightColumnRef.value.offsetHeight;
-			// Preserve initial height to prevent shrinking when Quick Amounts is hidden
-			rightColumnMinHeight.value = `${rightHeight}px`;
-		}
-	});
-}
-
-// Watch for dialog open to sync heights
-watch(
-	() => props.modelValue,
-	(isOpen) => {
-		if (isOpen) {
-			// Reset min height when dialog opens so we can measure fresh
-			rightColumnMinHeight.value = "auto";
-			// Small delay to ensure DOM is rendered
-			setTimeout(syncColumnHeights, 100);
-		}
-	}
-);
 
 // Handle Enter key from numpad keyboard input
 function handleNumpadEnter(value) {

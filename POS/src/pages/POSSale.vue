@@ -1223,7 +1223,7 @@
 			<ApprovalPendingDialog
 				v-model="showApprovalDialog"
 				:info="approvalInfo"
-				@approved="handleApprovalCompleted"
+				@status-checked="handleApprovalStatus"
 				@cancelled="handleApprovalCancelled"
 			/>
 
@@ -1864,7 +1864,7 @@ const approvalInfo = ref({});
  */
 const APPROVAL_EVENT = "nextend_sales_approval_update";
 
-function handleApprovalRealtime(payload) {
+async function handleApprovalRealtime(payload) {
 	if (payload?.pos_order && shiftStore.isSpgMode) {
 		refreshSpgOrders();
 		if (payload.status === "Approved") {
@@ -1874,23 +1874,20 @@ function handleApprovalRealtime(payload) {
 		}
 		return;
 	}
-	// Only react to the sale this till is actually holding — the event is
-	// addressed to the user, and one cashier can have several tills open.
-	if (!payload?.invoice || payload.invoice !== approvalInfo.value?.name) return;
-
-	if (payload.status === "Approved") {
-		showApprovalDialog.value = false;
-		handleApprovalCompleted(payload.invoice);
-		return;
-	}
-
-	if (payload.status === "Rejected") {
-		approvalInfo.value = {
-			...approvalInfo.value,
-			approval_rejected: true,
-			rejection_reason: payload.rejection_reason,
-		};
-		showWarning(__("Approval untuk {0} ditolak.", [payload.invoice]));
+	const info = approvalInfo.value;
+	const doctype = info.doctype || "Sales Invoice";
+	const names = [info.name, ...(info.orders || info.invoices || []).map((row) => row.name)];
+	if (!payload?.invoice || !names.includes(payload.invoice) || (payload.doctype && payload.doctype !== doctype)) return;
+	try {
+		const status = await call("nextend.sales_approval.pos_next_bridge.get_pos_approval_status", {
+			invoice_name: info.name,
+			doctype,
+		});
+		if (approvalInfo.value.name === info.name && (approvalInfo.value.doctype || "Sales Invoice") === doctype) {
+			await handleApprovalStatus(status);
+		}
+	} catch (error) {
+		log.warn("Failed to refresh approval status", error);
 	}
 }
 
@@ -2098,35 +2095,53 @@ function handleApprovalCancelled(invoiceName) {
 	showWarning(__("Transaksi {0} dibatalkan.", [invoiceName]));
 }
 
-/**
- * Fired when the cashier polls "Cek Status" and the document has since been
- * approved and auto-submitted. At that point the sale really is complete, so
- * the cart can be cleared and the receipt printed.
- */
-async function handleApprovalCompleted(invoiceName) {
-	cartStore.clearCart();
-	previousCartHash = "";
+async function handleApprovalStatus(status) {
+	const info = approvalInfo.value;
+	if (!info.name || !status?.found) return;
+	const transaction = status.transaction;
+	const awaitingTransfer = status.status === "Approved" && transaction?.status === "menunggu_cek";
+	if (!status.invoice_submitted && !awaitingTransfer) {
+		approvalInfo.value = {
+			...info,
+			approval_status: status.status,
+			approval_rejected: status.status === "Rejected",
+			release_message: status.release_message,
+			pending_role: status.pending_role,
+			rejection_reason: status.rejection_reason,
+		};
+		if (status.status === "Rejected" && !showApprovalDialog.value) {
+			showWarning(__("Approval untuk {0} ditolak.", [info.name]));
+		}
+		return;
+	}
 
-	// Price approved, but a transfer still waits for treasury (D3: approval first).
-	const doctype = approvalInfo.value?.doctype || "Sales Invoice";
-	const cek = offlineStore.isOffline ? null : await cekBayar.statusCek(invoiceName, { silent: true, doctype });
-	if (cek?.status === "menunggu_cek") {
-		bukaCek(cek);
+	showApprovalDialog.value = false;
+	approvalInfo.value = {};
+	if (info.cartHash === computeCartHash()) {
+		cartStore.clearCart();
+		previousCartHash = "";
+	}
+	if (awaitingTransfer) {
+		bukaCek(transaction);
 		loadMenunggu();
 		return;
 	}
 
-	try {
-		await handlePrintInvoice({ name: invoiceName });
-		showSuccess(__("Approval selesai. Invoice {0} dicetak.", [invoiceName]));
-	} catch (error) {
-		log.error("Approval print error:", error);
-		showWarning(__("Approval selesai untuk {0}, tetapi cetak gagal.", [invoiceName]));
+	const doctype = transaction?.doctype || info.doctype || "Sales Invoice";
+	const names = transaction?.invoices?.map((row) => row.name) || [info.name];
+	handleCekChanged(transaction);
+	uiStore.showSuccess(names, transaction?.grand_total || 0, transaction?.dibayar, {
+		doctype,
+		kodeGrup: transaction?.kode_grup,
+	});
+	if (shiftStore.autoPrintEnabled || posSettingsStore.silentPrint) {
+		try {
+			await printInvoices(names, { doctype, throwOnError: true });
+		} catch (error) {
+			log.error("Approval print error:", error);
+			showWarning(__("Dokumen sudah terbit. Gunakan tombol Cetak untuk mencoba lagi."));
+		}
 	}
-
-	loadInvoiceHistoryData().catch((err) =>
-		log.debug("Background invoice cache refresh failed:", err)
-	);
 }
 import { useToast } from "@/composables/useToast";
 import { confirmAction } from "@/composables/useConfirm";
@@ -4222,7 +4237,7 @@ async function handlePaymentCompleted(paymentData) {
 			// The invoice exists only as a DRAFT: no stock moved, no payment is
 			// final, so this must not fall through to the success/print path.
 			if (result?.requires_approval) {
-				approvalInfo.value = { ...result };
+				approvalInfo.value = { ...result, cartHash: computeCartHash() };
 				showApprovalDialog.value = true;
 				uiStore.showPaymentDialog = false;
 				// The cart is deliberately left intact: if the approver rejects,

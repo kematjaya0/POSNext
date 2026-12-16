@@ -6,18 +6,18 @@
 					<div
 						:class="[
 							'flex h-12 w-12 shrink-0 items-center justify-center rounded-full',
-							rejected ? 'bg-red-100' : 'bg-amber-100',
+								rejected ? 'bg-red-100' : approved ? 'bg-green-100' : 'bg-amber-100',
 						]"
 					>
 						<FeatherIcon
-							:name="rejected ? 'x-circle' : 'clock'"
-							:class="['h-6 w-6', rejected ? 'text-red-600' : 'text-amber-600']"
+							:name="rejected ? 'x-circle' : approved ? 'check-circle' : 'clock'"
+							:class="['h-6 w-6', rejected ? 'text-red-600' : approved ? 'text-green-700' : 'text-amber-600']"
 						/>
 					</div>
 
 					<div class="min-w-0 flex-1">
 						<h3 class="text-lg font-semibold text-gray-900">
-							{{ rejected ? __("Approval Ditolak") : __("Menunggu Approval") }}
+							{{ rejected ? __("Approval Ditolak") : approved ? __("Approval Selesai") : __("Menunggu Approval") }}
 						</h3>
 
 						<p class="mt-1 text-base text-gray-600">
@@ -45,7 +45,7 @@
 								<span class="text-gray-500">{{ __("Menunggu") }}</span>
 								<span class="font-medium text-gray-900">{{ info.pending_role }}</span>
 							</div>
-							<div v-if="!rejected && info.required_role" class="flex justify-between gap-4">
+							<div v-if="!rejected && !approved && info.required_role" class="flex justify-between gap-4">
 								<span class="text-gray-500">{{ __("Sampai Dengan") }}</span>
 								<span class="font-medium text-gray-900">{{ info.required_role }}</span>
 							</div>
@@ -55,14 +55,14 @@
 							</div>
 						</div>
 
-						<p class="mt-4 text-sm text-gray-500">
+						<p v-if="!approved" class="mt-4 text-sm text-gray-500">
 							{{
 								rejected
 									? __(
 											"Ubah harga jual kembali ke tingkat yang disetujui, atau hubungi atasan yang menolak."
 									  )
 									: __(
-											"Transaksi tersimpan sebagai draft dan TIDAK menambah stok keluar. Struk baru bisa dicetak setelah approval selesai — dokumen akan ter-submit otomatis."
+										"Transaksi masih tersimpan sebagai draft. Struk bisa dicetak setelah dokumen terbit."
 									  )
 							}}
 						</p>
@@ -71,6 +71,7 @@
 
 				<div class="mt-6 flex flex-wrap justify-end gap-2">
 					<Button
+						v-if="!approved"
 						theme="red"
 						variant="subtle"
 						:loading="cancelling"
@@ -115,7 +116,7 @@ const props = defineProps({
 	info: { type: Object, default: () => ({}) },
 });
 
-const emit = defineEmits(["update:modelValue", "approved", "cancelled"]);
+const emit = defineEmits(["update:modelValue", "status-checked", "cancelled"]);
 
 const checking = ref(false);
 const cancelling = ref(false);
@@ -126,11 +127,14 @@ const show = computed({
 });
 
 const rejected = computed(() => Boolean(props.info?.approval_rejected));
+const approved = computed(() => props.info?.approval_status === "Approved");
 
 const headline = computed(() => {
 	if (rejected.value) {
 		return __("Penjualan ini ditolak dan tidak bisa diselesaikan apa adanya.");
 	}
+	if (props.info.release_message) return props.info.release_message;
+	if (approved.value) return __("Dokumen masih tersimpan sebagai draft.");
 	const reasons = new Set((props.info?.lines || []).map((line) => line.reason));
 	if (reasons.size === 1 && reasons.has("hpp_unknown")) {
 		return __(
@@ -189,24 +193,12 @@ async function checkStatus() {
 
 	checking.value = true;
 	try {
-		const status = await statusResource.submit({ invoice_name: props.info.name });
-		const data = status?.message || status;
-
-		// Approved but still held for treasury's transfer check (nextend.cek_bayar):
-		// the parent asks the check status and switches to its dialog.
-		if (data?.invoice_submitted || (data?.status === "Approved" && data?.cek?.length)) {
-			emit("approved", props.info.name);
-			close();
-			return;
-		}
-
-		if (data?.status === "Rejected") {
-			props.info.approval_rejected = true;
-			props.info.rejection_reason = data.rejection_reason;
-			return;
-		}
-
-		props.info.pending_role = data?.pending_role || props.info.pending_role;
+		const info = props.info;
+		const status = await statusResource.submit({
+			invoice_name: info.name,
+			doctype: info.doctype || "Sales Invoice",
+		});
+		if (props.info.name === info.name) emit("status-checked", status?.message || status);
 	} finally {
 		checking.value = false;
 	}

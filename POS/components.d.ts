@@ -102,6 +102,7 @@ declare module 'vue' {
     SoSiapKirimDialog: typeof import('./src/components/sale/SoSiapKirimDialog.vue')['default']
     SpgInvoicesDialog: typeof import('./src/components/sale/SpgInvoicesDialog.vue')['default']
     SpgOmsetPage: typeof import('./src/components/mobile/SpgOmsetPage.vue')['default']
+    SpgOrderApprovalBadge: typeof import('./src/components/sale/SpgOrderApprovalBadge.vue')['default']
     SpgOrdersDialog: typeof import('./src/components/sale/SpgOrdersDialog.vue')['default']
     SpgOrdersPage: typeof import('./src/components/mobile/SpgOrdersPage.vue')['default']
     SpgQueueDialog: typeof import('./src/components/sale/SpgQueueDialog.vue')['default']

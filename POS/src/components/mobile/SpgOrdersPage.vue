@@ -31,34 +31,35 @@
 			:class="order.name === highlightKey ? 'border-[#DC4C31]' : 'border-gray-200'"
 			:data-order="order.name"
 		>
-			<p
-				v-if="order.name === highlightKey && qrOf(order)"
-				class="mb-2 text-xs font-semibold text-[#2F6B4F]"
-			>
-				{{ __("Pesanan tersimpan. Tunjukkan kode ini ke kasir.") }}
-			</p>
-			<div class="flex items-center gap-2">
-				<span class="text-base font-semibold" data-test="order-name">{{ order.name }}</span>
-				<span
-					v-if="order.dikirim"
-					class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
-				>
-					{{ __("Dikirim") }}
-				</span>
-			</div>
-			<div class="mt-0.5 text-sm text-[#5F6B78]">
+			<header class="flex items-start justify-between gap-2">
+				<div class="min-w-0">
+					<p class="break-words text-sm font-semibold leading-6 text-gray-900 sm:text-base" data-test="order-name">
+						{{ order.name }}
+					</p>
+					<p v-if="order.customer_name" class="break-words text-sm text-gray-800" data-test="order-customer">
+						{{ order.customer_name }}
+					</p>
+				</div>
+				<SpgOrderApprovalBadge :status="order.approval_status" />
+			</header>
+			<div class="mt-1 text-sm text-[#5F6B78]">
 				{{ order.total_qty }} {{ __("item") }} ·
 				{{ formatCurrency(order.grand_total, currency) }}
+				<span v-if="order.dikirim"> · {{ __("Dikirim") }}</span>
 			</div>
 			<div class="text-xs text-[#5F6B78]">{{ String(order.creation || "").slice(0, 16) }}</div>
-			<p v-if="order.approval_status === 'Pending'" class="mt-1 text-sm font-medium text-amber-800">
-				{{ __("Menunggu persetujuan") }}
+			<p
+				v-if="order.approval_status === 'Rejected' && order.rejection_reason"
+				class="mt-3 break-words rounded-md border-s-2 border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900"
+				data-test="order-rejection"
+			>
+				{{ order.rejection_reason }}
 			</p>
-			<p v-else-if="order.approval_status === 'Rejected'" class="mt-1 text-sm font-medium text-red-700">
-				{{ __("Ditolak") }}<template v-if="order.rejection_reason"> · {{ order.rejection_reason }}</template>
-			</p>
-			<p v-else-if="order.approval_status === 'Approved'" class="mt-1 text-sm font-medium text-[#2F6B4F]">
-				{{ __("Disetujui · Siap dibayar") }}
+			<p
+				v-if="order.name === highlightKey && qrOf(order)"
+				class="mt-3 text-center text-xs font-medium text-[#5F6B78]"
+			>
+				{{ __("Tunjukkan kode ini ke kasir.") }}
 			</p>
 
 			<div
@@ -147,6 +148,7 @@
 import ConfirmSheet from "@/components/mobile/ConfirmSheet.vue"
 import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
+import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue"
 import { useToast } from "@/composables/useToast"
 import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"

@@ -13,42 +13,33 @@
 				</div>
 
 				<div v-else class="flex flex-col gap-2 max-h-96 overflow-y-auto">
-					<div
+					<article
 						v-for="order in orders"
 						:key="order.name"
 						class="bg-white border border-gray-200 rounded-lg p-3"
+						:data-order="order.name"
 					>
-						<div class="flex items-start justify-between gap-2">
-							<div class="flex-1 min-w-0">
-								<div class="flex items-center gap-2 flex-wrap">
-									<span class="text-sm font-semibold text-gray-900">
-										{{ order.name }}
-									</span>
-									<span
-										v-if="order.dikirim"
-										class="text-[10px] font-medium bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded"
-									>
-										{{ __("Dikirim") }}
-									</span>
-								</div>
-								<div class="text-xs text-gray-500 mt-0.5">
-									{{ order.total_qty }} {{ __("item") }} ·
-									{{ formatCurrency(order.grand_total, currency) }}
-								</div>
-								<div class="text-xs text-gray-400 mt-0.5">
-									{{ String(order.creation || "").slice(0, 16) }}
-								</div>
-								<p v-if="order.approval_status === 'Pending'" class="mt-1 text-sm text-amber-800">
-									{{ __("Menunggu persetujuan") }}
-								</p>
-								<p v-else-if="order.approval_status === 'Rejected'" class="mt-1 text-sm text-red-700">
-									{{ __("Ditolak") }}<template v-if="order.rejection_reason"> · {{ order.rejection_reason }}</template>
-								</p>
-								<p v-else-if="order.approval_status === 'Approved'" class="mt-1 text-sm text-green-800">
-									{{ __("Disetujui · Siap dibayar") }}
+						<header class="flex items-start justify-between gap-2">
+							<div class="min-w-0">
+								<p class="break-words text-sm font-semibold leading-6 text-gray-900">{{ order.name }}</p>
+								<p v-if="order.customer_name" class="break-words text-sm text-gray-700">
+									{{ order.customer_name }}
 								</p>
 							</div>
-							<div class="flex items-center gap-1 shrink-0">
+							<SpgOrderApprovalBadge :status="order.approval_status" />
+						</header>
+						<div class="mt-1 flex flex-wrap items-end justify-between gap-2">
+							<div class="min-w-0">
+								<div class="text-xs text-gray-600">
+									{{ order.total_qty }} {{ __("item") }} ·
+									{{ formatCurrency(order.grand_total, currency) }}
+									<span v-if="order.dikirim"> · {{ __("Dikirim") }}</span>
+								</div>
+								<div class="mt-0.5 text-xs text-gray-500">
+									{{ String(order.creation || "").slice(0, 16) }}
+								</div>
+							</div>
+							<div class="ms-auto flex shrink-0 items-center gap-1">
 								<Button
 									size="sm"
 									:disabled="Boolean(busy)"
@@ -74,7 +65,14 @@
 								</Button>
 							</div>
 						</div>
-					</div>
+						<p
+							v-if="order.approval_status === 'Rejected' && order.rejection_reason"
+							class="mt-2 break-words rounded-md border-s-2 border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900"
+							data-test="order-rejection"
+						>
+							{{ order.rejection_reason }}
+						</p>
+					</article>
 				</div>
 			</div>
 		</template>
@@ -82,6 +80,7 @@
 </template>
 
 <script setup>
+import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue";
 import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";

@@ -17,6 +17,12 @@ vi.mock("frappe-ui", () => ({
 		loading: false,
 		fetch: async () => {
 			if (options.url.endsWith("get_payment_methods")) options.onSuccess?.(METHODS);
+			if (options.url.endsWith("get_customer_balance")) {
+				options.onSuccess?.({ total_outstanding: 100000, total_credit: 30000, net_balance: 70000 });
+			}
+			if (options.url.endsWith("get_available_credit")) {
+				options.onSuccess?.([{ type: "Invoice", credit_origin: "RET-1", available_credit: 30000 }]);
+			}
 		},
 		submit: async () => ({}),
 		reload: async () => ({}),
@@ -121,6 +127,37 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 		expect(t(w, "pay-status").text()).toBe("Kurang Rp 82.000");
 		expect(t(w, "pay-status").attributes("data-tone")).toBe("due");
 		expect(t(w, "pay-submit").attributes("disabled")).toBeDefined();
+	});
+
+	it("pays with return credit and cash even when prior debt exceeds the credit", async () => {
+		const w = await open({
+			phone: true,
+			width: 390,
+			props: { customer: "Customer", company: "PT", allowCustomerCreditPayment: true },
+		});
+		await t(w, "apply-customer-credit").trigger("click");
+		await t(w, "pay-pas").trigger("click");
+		await t(w, "pay-submit").trigger("click");
+		await flushPromises();
+		expect(w.emitted("payment-completed")[0][0].payments).toMatchObject([
+			{ is_customer_credit: true, amount: 30000, credit_details: [{ credit_origin: "RET-1" }] },
+			{ mode_of_payment: "Tunai", amount: 57000 },
+		]);
+	});
+
+	it("keeps return credit as payment when the cashier puts the remainder on account", async () => {
+		const w = await open({
+			phone: false,
+			width: 1366,
+			props: { customer: "Customer", company: "PT", allowCreditSale: true },
+		});
+		await t(w, "apply-customer-credit").trigger("click");
+		await t(w, "pay-on-account").trigger("click");
+		await flushPromises();
+		expect(w.emitted("payment-completed")[0][0]).toMatchObject({
+			outstanding_amount: 57000,
+			payments: [{ is_customer_credit: true, amount: 30000 }],
+		});
 	});
 
 	it("split payment: Tunai part, then Transfer for the rest, each listed with remove", async () => {

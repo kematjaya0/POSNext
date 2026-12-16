@@ -36,7 +36,7 @@
 					:busy="phoneBusy || isSubmitting"
 					:pay-label="phonePayLabel"
 					:hint="phoneHint"
-					:allow-credit="allowCreditSale && paymentEntries.length === 0"
+					:allow-credit="canPayOnAccount"
 					:mode-labels="phoneModeLabels"
 					@set-amount="setMethodAmount"
 					@pas="phoneUsePas"
@@ -694,41 +694,13 @@
 						</p>
 					</div>
 
-					<!-- Outstanding Balance Row (full width, two columns) -->
-					<div
-						v-if="customerCreditEnabled && totalAvailableCredit !== 0"
-						:class="[
-							'rounded-lg border p-2 flex items-center justify-between',
-							totalAvailableCredit < 0
-								? 'bg-red-50 border-red-200'
-								: 'bg-emerald-50 border-emerald-200',
-						]"
-					>
-						<span
-							:class="[
-								'text-xs font-semibold',
-								totalAvailableCredit < 0 ? 'text-red-700' : 'text-emerald-700',
-							]"
-						>
-							{{
-								totalAvailableCredit < 0
-									? __("Outstanding Balance")
-									: __("Credit Balance")
-							}}
-						</span>
-						<!-- Show remaining credit (after used amount is deducted) for positive balance -->
-						<span
-							:class="[
-								'text-base font-bold',
-								totalAvailableCredit < 0 ? 'text-red-600' : 'text-emerald-600',
-							]"
-						>
-							{{
-								totalAvailableCredit < 0
-									? formatCurrency(Math.abs(totalAvailableCredit))
-									: formatCurrency(remainingAvailableCredit)
-							}}
-						</span>
+					<div v-if="customerCreditEnabled && totalAvailableCredit > 0" class="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-700">
+						<span class="text-xs font-semibold">{{ __("Credit Balance") }}</span>
+						<span class="font-bold">{{ formatCurrency(remainingAvailableCredit) }}</span>
+					</div>
+					<div v-if="customerCreditEnabled && customerBalance.total_outstanding > 0" class="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 p-2 text-red-700">
+						<span class="text-xs font-semibold">{{ __("Outstanding Balance") }}</span>
+						<span class="font-bold">{{ formatCurrency(customerBalance.total_outstanding) }}</span>
 					</div>
 
 					<!-- Invoice Summary -->
@@ -1570,6 +1542,7 @@
 							</p>
 							<!-- Credit Balance as Payment Method -->
 							<button
+								data-test="apply-customer-credit"
 								v-if="
 									customerCreditEnabled &&
 									(remainingAvailableCredit > 0 ||
@@ -1899,8 +1872,7 @@
 								v-if="
 									lastSelectedMethod &&
 									remainingAmount > 0 &&
-									allowCreditSale &&
-									paymentEntries.length === 0
+									canPayOnAccount
 								"
 								class="grid grid-cols-2"
 								:class="isSmallMobile ? 'gap-1' : 'gap-1.5'"
@@ -2248,14 +2220,15 @@
 					>
 						<!-- Pay on Account Button (if credit sales enabled) -->
 						<button
+							data-test="pay-on-account"
 							v-if="allowCreditSale"
 							@click="addCreditAccountPayment"
-							:disabled="paymentEntries.length > 0 || isSubmitting"
+							:disabled="!canPayOnAccount || isSubmitting"
 							:class="[
 								'flex-1 inline-flex items-center justify-center gap-2 transition-colors focus:outline-none',
 								dynamicButtonHeight,
 								'text-sm font-semibold px-4 rounded-lg',
-								paymentEntries.length > 0 || isSubmitting
+								!canPayOnAccount || isSubmitting
 									? 'bg-orange-300 text-white cursor-not-allowed'
 									: 'bg-orange-500 text-white hover:bg-orange-600 active:bg-orange-700 focus-visible:ring-2 focus-visible:ring-orange-400',
 							]"
@@ -3111,15 +3084,17 @@ const totalPaid = computed(() => {
 // Customer credit payment is enabled if either:
 // - allowCreditSale is enabled (allows going into debt AND using credit)
 // - allowCustomerCreditPayment is enabled (only allows using positive credit)
-const customerCreditEnabled = computed(() => {
-	return props.allowCreditSale || props.allowCustomerCreditPayment;
-});
+const customerCreditEnabled = computed(
+	() => !props.isOffline && !isSalesOrder.value && (props.allowCreditSale || props.allowCustomerCreditPayment)
+);
 
-const totalAvailableCredit = computed(() => {
-	// Use net_balance: negative means customer has credit, positive means they owe
-	// Return negative of net_balance so positive = credit available, negative = outstanding
-	return roundCurrency(-customerBalance.value.net_balance);
-});
+const totalAvailableCredit = computed(() =>
+	roundCurrency(customerCredit.value.reduce((sum, source) => sum + Number(source.available_credit || 0), 0))
+);
+const canPayOnAccount = computed(
+	() => props.allowCreditSale && remainingAmount.value > 0 &&
+		(!paymentEntries.value.length || paymentEntries.value.some((entry) => entry.is_customer_credit))
+);
 
 // Remaining credit after deducting what's already been applied as payment
 const remainingAvailableCredit = computed(() => {
@@ -3680,7 +3655,7 @@ watch(
 watch(() => props.customer?.name || props.customer, resetDelivery);
 watch(() => props.orderDelivery, resetDelivery, { immediate: true });
 
-const canComplete = computed(() => {
+function canCompletePayment(onAccount = false) {
 	// Check sales person validation first (mandatory when enabled)
 	if (!isSalesPersonValid.value) {
 		return false;
@@ -3730,7 +3705,7 @@ const canComplete = computed(() => {
 	}
 
 	// "Pay on Receivable Account": the chosen account holds the unpaid balance
-	if (selectedReceivableAccount.value && props.allowCreditSale) {
+	if ((onAccount || selectedReceivableAccount.value) && props.allowCreditSale) {
 		return totalPaid.value <= roundCurrency(props.grandTotal) + 0.01;
 	}
 
@@ -3746,7 +3721,8 @@ const canComplete = computed(() => {
 
 	// Otherwise require full payment
 	return remainingAmount.value === 0 && paymentEntries.value.length > 0;
-});
+}
+const canComplete = computed(() => canCompletePayment());
 
 const paymentButtonText = computed(() => {
 	if (isCodUnpaid.value) {
@@ -3816,9 +3792,10 @@ watch(
 // Pre-fetch customer balance when customer changes (before dialog opens)
 // This ensures data is available immediately when dialog opens
 watch(
-	() => [props.customer, props.company, props.allowCreditSale, props.allowCustomerCreditPayment],
-	([customer, company, allowCreditSale, allowCustomerCreditPayment]) => {
-		const creditEnabled = allowCreditSale || allowCustomerCreditPayment;
+	() => [props.customer?.name || props.customer, props.company, customerCreditEnabled.value],
+	([customer, company, creditEnabled]) => {
+		paymentEntries.value = paymentEntries.value.filter((entry) => !entry.is_customer_credit);
+		customerCredit.value = [];
 		if (creditEnabled && customer && company) {
 			log.debug("[PaymentDialog] Pre-fetching customer balance for:", customer);
 			customerBalanceResource.fetch();
@@ -3844,7 +3821,7 @@ watch(show, (newVal) => {
 		// empty and break "Apply Customer Credit" with an allocation error.
 		// customerBalance is also refetched so the displayed balance reflects
 		// any redemptions made by other cashiers since the last open.
-		const creditEnabled = props.allowCreditSale || props.allowCustomerCreditPayment;
+		const creditEnabled = customerCreditEnabled.value;
 		if (creditEnabled && props.customer && props.company) {
 			customerBalanceResource.fetch();
 			customerCreditResource.fetch();
@@ -4241,10 +4218,10 @@ function applyCustomerCredit() {
 		currentEntries: paymentEntries.value.length,
 	});
 
-	if (remainingAmount.value === 0 || totalAvailableCredit.value === 0) return;
+	if (!customerCreditEnabled.value || remainingAmount.value <= 0 || remainingAvailableCredit.value <= 0) return;
 
 	// Calculate how much credit to apply (min of remaining amount and available credit)
-	const creditToApply = Math.min(remainingAmount.value, totalAvailableCredit.value);
+	const creditToApply = Math.min(remainingAmount.value, remainingAvailableCredit.value);
 
 	// Add credit as a payment entry
 	paymentEntries.value.push({
@@ -4263,6 +4240,8 @@ function applyCustomerCredit() {
 
 // Add "Pay on Account" - Credit Sale (invoice with outstanding amount)
 function addCreditAccountPayment() {
+	if (!canPayOnAccount.value) return;
+	if (paymentEntries.value.length) return completePayment(true);
 	log.debug("[PaymentDialog] Add credit account payment (Pay Later):", {
 		grandTotal: props.grandTotal,
 		currentPaid: totalPaid.value,
@@ -4388,7 +4367,7 @@ async function phonePay() {
 	});
 }
 
-async function completePayment() {
+async function completePayment(onAccount = false) {
 	log.debug("[PaymentDialog] Complete payment called:", {
 		canComplete: canComplete.value,
 		totalPaid: totalPaid.value,
@@ -4403,7 +4382,7 @@ async function completePayment() {
 		},
 	});
 
-	if (!canComplete.value) {
+	if (!canCompletePayment(onAccount === true)) {
 		log.warn("[PaymentDialog] Cannot complete - validation failed");
 		return;
 	}

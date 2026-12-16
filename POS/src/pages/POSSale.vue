@@ -4022,6 +4022,10 @@ async function handleErrorRetry() {
 
 async function handlePaymentCompleted(paymentData) {
 	try {
+		if (offlineStore.isOffline && paymentData.payments?.some((payment) => payment.is_customer_credit)) {
+			showWarning(__("Sambungkan POS ke internet untuk memakai saldo kredit pelanggan"));
+			return;
+		}
 		if (cartStore.posOrderApprovalState && offlineStore.isOffline) {
 			showWarning(__("Sambungkan POS ke internet untuk menyelesaikan pembayaran pesanan ini"));
 			return;

@@ -66,7 +66,23 @@ describe("SpgOrdersPage", () => {
 	it("shows the empty message", async () => {
 		orders = []
 		const w = await mountPage()
-		expect(w.text()).toContain("Tidak ada pesanan yang menunggu pembayaran")
+		expect(w.text()).toContain("Belum ada pesanan aktif")
+	})
+
+	it("shows pending and rejected orders without QR and enables the QR after approval", async () => {
+		orders = [
+			order("SPO-000001-1", { approval_status: "Pending" }),
+			order("SPO-000002-1", { approval_status: "Rejected", rejection_reason: "Periksa harga" }),
+		]
+		const w = await mountPage()
+		expect(w.text()).toContain("Menunggu persetujuan")
+		expect(w.text()).toContain("Periksa harga")
+		expect(w.findAll("[data-action='qr']")).toHaveLength(0)
+		orders = [order("SPO-000001-1", { approval_status: "Approved" }), orders[1]]
+		await w.vm.loadOrders()
+		await w.find("[data-action='qr']").trigger("click")
+		await flushPromises()
+		expect(w.find("[data-order='SPO-000001-1'] #q").exists()).toBe(true)
 	})
 
 	const clickBatal = (w, name) =>

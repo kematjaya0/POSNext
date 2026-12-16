@@ -8,7 +8,7 @@
 
 				<div v-else-if="orders.length === 0" class="text-center py-6">
 					<p class="text-sm font-medium text-gray-900">
-						{{ __("Tidak ada pesanan yang menunggu pembayaran") }}
+						{{ __("Belum ada pesanan aktif") }}
 					</p>
 				</div>
 
@@ -38,6 +38,15 @@
 								<div class="text-xs text-gray-400 mt-0.5">
 									{{ String(order.creation || "").slice(0, 16) }}
 								</div>
+								<p v-if="order.approval_status === 'Pending'" class="mt-1 text-sm text-amber-800">
+									{{ __("Menunggu persetujuan") }}
+								</p>
+								<p v-else-if="order.approval_status === 'Rejected'" class="mt-1 text-sm text-red-700">
+									{{ __("Ditolak") }}<template v-if="order.rejection_reason"> · {{ order.rejection_reason }}</template>
+								</p>
+								<p v-else-if="order.approval_status === 'Approved'" class="mt-1 text-sm text-green-800">
+									{{ __("Disetujui · Siap dibayar") }}
+								</p>
 							</div>
 							<div class="flex items-center gap-1 shrink-0">
 								<Button
@@ -48,6 +57,7 @@
 									{{ __("Ubah") }}
 								</Button>
 								<Button
+									v-if="!['Pending', 'Rejected'].includes(order.approval_status)"
 									size="sm"
 									:loading="busy === order.name + ':print'"
 									@click="reprint(order.name)"

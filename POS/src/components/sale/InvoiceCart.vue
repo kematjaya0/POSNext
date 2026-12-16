@@ -1158,6 +1158,7 @@
 									</div>
 								</div>
 								<button
+									v-if="!item.pos_order_terms_locked"
 									type="button"
 									@click.stop="$emit('remove-item', item.item_code, item.uom)"
 									class="cart-remove text-gray-400 hover:text-red-600 active:text-red-700 transition-colors flex-shrink-0 p-0.5 -m-0.5 touch-manipulation active:scale-90"
@@ -2094,7 +2095,7 @@ function syncPriceContext(item, context) {
 }
 
 const approvalPreview = useSalesApprovalPreview(props, (items) =>
-	cartStore.formatItemsForSubmission(items)
+	cartStore.posOrderApprovalState ? [] : cartStore.formatItemsForSubmission(items)
 );
 
 /**

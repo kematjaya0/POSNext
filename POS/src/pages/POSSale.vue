@@ -1865,6 +1865,15 @@ const approvalInfo = ref({});
 const APPROVAL_EVENT = "nextend_sales_approval_update";
 
 function handleApprovalRealtime(payload) {
+	if (payload?.pos_order && shiftStore.isSpgMode) {
+		refreshSpgOrders();
+		if (payload.status === "Approved") {
+			showSuccess(__("Pesanan {0} sudah disetujui dan siap dibayar di kasir", [payload.pos_order]));
+		} else {
+			showWarning(__("Pesanan {0} ditolak. Lihat alasannya di Pesanan Saya", [payload.pos_order]));
+		}
+		return;
+	}
 	// Only react to the sale this till is actually holding — the event is
 	// addressed to the user, and one cashier can have several tills open.
 	if (!payload?.invoice || payload.invoice !== approvalInfo.value?.name) return;
@@ -3725,6 +3734,22 @@ async function handleProceedToPayment() {
 		showSpgSaveDialog.value = true;
 		return;
 	}
+	if (cartStore.posOrderApprovalState) {
+		if (offlineStore.isOffline) {
+			showWarning(__("Sambungkan POS ke internet untuk memeriksa pesanan sebelum pembayaran"));
+			return;
+		}
+		try {
+			const order = await call("nextend.pos_order.get_order", { name: cartStore.posOrderCode });
+			if (order?.status !== "Pending") {
+				showError(__("Pesanan {0} sudah tidak tersedia di kasir", [cartStore.posOrderCode]));
+				return;
+			}
+		} catch (error) {
+			showError(error?.messages?.[0] || error?.message || __("Gagal memeriksa pesanan"));
+			return;
+		}
+	}
 
 	const customerValue = cartStore.customer?.name || cartStore.customer;
 	if (!customerValue && !shiftStore.profileCustomer) {
@@ -3743,7 +3768,7 @@ async function handleProceedToPayment() {
 		console.error("Failed to revalidate offers before payment:", error);
 	}
 
-	cartStore.dropOutOfStockFreeItems();
+	if (!cartStore.posOrderApprovalState) cartStore.dropOutOfStockFreeItems();
 	if (cartStore.isEmpty) {
 		showWarning(__("Please add items to cart before proceeding to payment"));
 		return;
@@ -3775,10 +3800,8 @@ async function handlePosOrderScanned(code) {
 		try {
 			order = await call("nextend.pos_order.get_order", { name: code.name });
 		} catch (error) {
-			if (!code.payload) {
-				showError(error?.messages?.[0] || error?.message || __("Pesanan tidak ditemukan"));
-				return;
-			}
+			showError(error?.messages?.[0] || error?.message || __("Pesanan tidak ditemukan"));
+			return;
 		}
 		if (order && order.status !== "Pending") {
 			showError(__("Pesanan {0} sudah {1}", [order.kode || order.name, __(order.status)]));
@@ -3786,6 +3809,10 @@ async function handlePosOrderScanned(code) {
 		}
 	}
 	if (!order) {
+		if (code.payload?.a) {
+			showWarning(__("Sambungkan POS ke internet untuk memeriksa pesanan ini"));
+			return;
+		}
 		if (!code.payload) {
 			showWarning(__("Sedang offline - scan QR pesanan (bukan nomornya)"));
 			return;
@@ -3934,7 +3961,11 @@ async function handleSaveSpgOrder(delivery = {}) {
 		cartStore.clearCart();
 		previousCartHash = "";
 		await cartStore.setDefaultCustomer();
-		showSuccess(__("Pesanan {0} tersimpan", [order.kode || order.name]));
+		if (order.approval_status === "Pending") {
+			showSuccess(__("Pesanan {0} diajukan untuk persetujuan", [order.kode || order.name]));
+		} else {
+			showSuccess(__("Pesanan {0} tersimpan", [order.kode || order.name]));
+		}
 		haptic(20);
 		refreshSpgOrders();
 
@@ -3942,6 +3973,11 @@ async function handleSaveSpgOrder(delivery = {}) {
 			lastSavedSpgOrder.value = order;
 			uiStore.setMobileTab("items");
 			mobileTab.value = "pesanan";
+			return;
+		}
+		if (!order.qr_svg) {
+			printWindow?.close();
+			showSpgOrdersDialog.value = true;
 			return;
 		}
 		try {
@@ -3986,6 +4022,10 @@ async function handleErrorRetry() {
 
 async function handlePaymentCompleted(paymentData) {
 	try {
+		if (cartStore.posOrderApprovalState && offlineStore.isOffline) {
+			showWarning(__("Sambungkan POS ke internet untuk menyelesaikan pembayaran pesanan ini"));
+			return;
+		}
 		const customerValue = cartStore.customer?.name || cartStore.customer;
 		if (!customerValue && !shiftStore.profileCustomer) {
 			showWarning(__("Please select a customer before proceeding"));

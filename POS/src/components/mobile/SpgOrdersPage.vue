@@ -20,7 +20,7 @@
 
 		<div v-else-if="orders.length === 0" class="py-10 text-center">
 			<p class="text-sm font-medium">
-				{{ __("Tidak ada pesanan yang menunggu pembayaran") }}
+				{{ __("Belum ada pesanan aktif") }}
 			</p>
 		</div>
 
@@ -32,7 +32,7 @@
 			:data-order="order.name"
 		>
 			<p
-				v-if="order.name === highlightKey"
+				v-if="order.name === highlightKey && qrOf(order)"
 				class="mb-2 text-xs font-semibold text-[#2F6B4F]"
 			>
 				{{ __("Pesanan tersimpan. Tunjukkan kode ini ke kasir.") }}
@@ -51,6 +51,15 @@
 				{{ formatCurrency(order.grand_total, currency) }}
 			</div>
 			<div class="text-xs text-[#5F6B78]">{{ String(order.creation || "").slice(0, 16) }}</div>
+			<p v-if="order.approval_status === 'Pending'" class="mt-1 text-sm font-medium text-amber-800">
+				{{ __("Menunggu persetujuan") }}
+			</p>
+			<p v-else-if="order.approval_status === 'Rejected'" class="mt-1 text-sm font-medium text-red-700">
+				{{ __("Ditolak") }}<template v-if="order.rejection_reason"> · {{ order.rejection_reason }}</template>
+			</p>
+			<p v-else-if="order.approval_status === 'Approved'" class="mt-1 text-sm font-medium text-[#2F6B4F]">
+				{{ __("Disetujui · Siap dibayar") }}
+			</p>
 
 			<div
 				v-if="qrOf(order)"
@@ -90,6 +99,7 @@
 
 			<div class="mt-3 flex flex-wrap gap-2">
 				<button
+					v-if="canShowQr(order)"
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
 					:disabled="Boolean(busy) || Boolean(editing)"
@@ -183,7 +193,11 @@ function detailOf(order) {
 }
 
 function qrOf(order) {
-	return detailOf(order)?.qr_svg || ""
+	return canShowQr(order) ? detailOf(order)?.qr_svg || "" : ""
+}
+
+function canShowQr(order) {
+	return !["Pending", "Rejected"].includes(order.approval_status)
 }
 
 async function loadOrders() {

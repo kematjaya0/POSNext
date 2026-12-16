@@ -738,8 +738,7 @@
 			<!-- Main Content: Responsive Layout -->
 			<div
 				v-else-if="shiftStore.hasOpenShift"
-				class="flex-1 flex overflow-hidden relative"
-				style="max-height: calc(100vh - 60px - var(--header-height, 60px))"
+				class="flex-1 min-h-0 flex overflow-hidden relative"
 			>
 				<!-- Icon-Only Management Slider - Always Visible -->
 				<ManagementSlider
@@ -992,8 +991,7 @@
 			<!-- No Shift Placeholder -->
 			<div
 				v-else
-				class="flex-1 flex items-center justify-center bg-gray-50"
-				style="max-height: calc(100vh - 60px - var(--header-height, 60px))"
+				class="flex-1 min-h-0 flex items-center justify-center bg-gray-50"
 			>
 				<div class="text-center">
 					<div
@@ -1653,7 +1651,7 @@
 						<p class="mt-2 text-sm text-gray-500">
 							{{
 								successIsOrder
-									? __("Uang muka: {0}", [formatCurrency(uiStore.lastPaidAmount)])
+									? __("Dibayar: {0}", [formatCurrency(uiStore.lastPaidAmount)])
 									: __("Paid: {0}", [formatCurrency(uiStore.lastPaidAmount)])
 							}}
 						</p>
@@ -1740,7 +1738,7 @@
 				@confirm="confirmClearCache"
 			/>
 
-			<!-- Footer -->
+			<!-- Footer: in the column flow, so banners above never push the cart under it -->
 			<POSFooter v-if="!mobileRole" />
 		</template>
 
@@ -1833,7 +1831,7 @@ import { parseError } from "@/utils/errorHandler";
 import { cleanupUserSession } from "@/utils/sessionCleanup";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { cacheOfflineReceiptPayload } from "@/utils/offline/offlineReceiptCache";
-import { roundCurrency } from "@/utils/currency";
+import { roundCurrency, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { cartBarAmount, nextMobileTab } from "@/components/mobile/mobileHelpers";
 import { splitSubmissionItems } from "@/utils/saleSplit";
 import { offlineOrderFields } from "@/utils/offlineOrder";
@@ -4482,7 +4480,7 @@ function switchToDesk() {
 }
 
 function formatCurrency(amount) {
-	return Number.parseFloat(amount || 0).toFixed(2);
+	return formatCurrencyUtil(Number.parseFloat(amount || 0), shiftStore.profileCurrency);
 }
 
 async function confirmLogout() {

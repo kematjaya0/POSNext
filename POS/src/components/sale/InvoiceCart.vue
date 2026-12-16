@@ -91,6 +91,7 @@
 			<div v-if="cartStore.customer" class="text-xs text-teal-900 mt-1">
 				{{ __("Pelanggan: {0}", [cartStore.customer.customer_name || cartStore.customer.name]) }}
 			</div>
+			<SpgFakturStatus :faktur="spgFaktur" />
 			<div class="text-xs text-teal-800 mt-0.5">
 				{{
 					__("Omset Sales Invoice ini otomatis tercatat untuk {0}.", [
@@ -424,6 +425,17 @@
 						</div>
 					</div>
 				</div>
+
+				<button
+					v-if="spgFakturAvailable"
+					type="button"
+					class="mt-0.5 flex min-h-9 items-center gap-1 px-1 text-xs font-semibold text-[#B83A23]"
+					data-test="spg-faktur-open"
+					@click="$emit('edit-spg-faktur')"
+				>
+					<template v-if="spgFaktur"><SpgFakturStatus :faktur="spgFaktur" /> · {{ __("Ubah") }}</template>
+					<template v-else>{{ __("+ Minta faktur pajak") }}</template>
+				</button>
 
 				<!-- Customer Dropdown -->
 				<div
@@ -1904,6 +1916,7 @@
 import { usePOSCartStore } from "@/stores/posCart";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSOffersStore } from "@/stores/posOffers";
+import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
 import { useCustomerSearchStore } from "@/stores/customerSearch";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useFormatters } from "@/composables/useFormatters";
@@ -2009,6 +2022,8 @@ const props = defineProps({
 		default: () => [],
 	},
 	customer: Object,
+	spgFakturAvailable: Boolean,
+	spgFaktur: Object,
 	/** SPG (nextend POS Order): checkout saves an order for the cashier instead of paying */
 	spgMode: {
 		type: Boolean,
@@ -2109,6 +2124,7 @@ const emit = defineEmits([
 	"remove-item", // (itemCode, uom?) - Remove item from cart
 	"select-customer", // (customer) - Select/change customer
 	"edit-customer", // (customer) - Open edit customer dialog
+	"edit-spg-faktur",
 	"create-customer", // (searchText) - Open create customer dialog
 	"proceed-to-payment", // () - Navigate to payment screen
 	"clear-cart", // () - Clear all items from cart

@@ -160,6 +160,7 @@
 								>{{ __("Customer") }}:
 								<b class="text-gray-900">{{ customer }}</b></span
 							>
+							<SpgFakturStatus :faktur="grup.faktur" />
 							<span
 								>{{ __("Sisa tagihan pesanan") }}:
 								<b class="text-gray-900">{{ formatCurrency(totalSisa) }}</b></span
@@ -490,6 +491,7 @@
 		:pos-profile="posProfile"
 		:currency="currency"
 		:customer="customer"
+		:order-faktur="grup?.faktur"
 		:company="firstCompany"
 		:items="paymentItems"
 		:target-doctype="'Sales Invoice'"
@@ -523,6 +525,7 @@ import { useToast } from "@/composables/useToast";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
+import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
 import TambahDpDialog from "@/components/sale/TambahDpDialog.vue";
 import PilihanDana from "@/components/sale/PilihanDana.vue";
 

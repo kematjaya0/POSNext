@@ -25,6 +25,7 @@
 								<p v-if="order.customer_name" class="break-words text-sm text-gray-700">
 									{{ order.customer_name }}
 								</p>
+								<SpgFakturStatus :faktur="order.faktur" />
 							</div>
 							<SpgOrderApprovalBadge :status="order.approval_status" />
 						</header>
@@ -80,6 +81,7 @@
 </template>
 
 <script setup>
+import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
 import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue";
 import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";

@@ -39,6 +39,7 @@
 					<p v-if="order.customer_name" class="break-words text-sm text-gray-800" data-test="order-customer">
 						{{ order.customer_name }}
 					</p>
+					<SpgFakturStatus :faktur="order.faktur" />
 				</div>
 				<SpgOrderApprovalBadge :status="order.approval_status" />
 			</header>
@@ -149,6 +150,7 @@ import ConfirmSheet from "@/components/mobile/ConfirmSheet.vue"
 import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
 import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue"
+import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue"
 import { useToast } from "@/composables/useToast"
 import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"

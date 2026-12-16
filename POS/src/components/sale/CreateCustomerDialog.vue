@@ -201,7 +201,7 @@
 
 						<!-- Faktur Pajak (nextend): optional, new customers only -->
 						<div
-							v-if="!isEditMode"
+							v-if="!isEditMode && !hideFaktur"
 							class="rounded-lg border border-gray-200 bg-gray-50 p-3 flex flex-col gap-2"
 						>
 							<p class="text-start text-sm font-medium text-gray-700">
@@ -337,6 +337,7 @@ const props = defineProps({
 	posProfile: String,
 	initialName: String,
 	customer: Object, // Customer object for edit mode
+	hideFaktur: Boolean,
 });
 
 const emit = defineEmits(["update:modelValue", "customer-created", "customer-updated"]);

@@ -71,6 +71,20 @@ describe("PaymentDialog SPG on a direct sale (Single mode)", () => {
 		expect(t(w, "dialog-sales-person").text()).toContain("dari pesanan SPG");
 	});
 
+	it("keeps a missing tax profile visible without blocking payment of a loaded order", async () => {
+		const w = await open({
+			phone: true,
+			props: { customer: "Pembeli", orderFaktur: { customer: "Pembeli", kurang: ["Alamat"] } },
+		});
+		expect(t(w, "faktur-dari-spg").exists()).toBe(true);
+		expect(w.text()).toContain("Data faktur customer belum lengkap: Alamat.");
+		await t(w, "pay-pas").trigger("click");
+		await flushPromises();
+		await t(w, "pay-submit").trigger("click");
+		expect(w.emitted("payment-completed")).toHaveLength(1);
+		w.unmount();
+	});
+
 	it("sends the cart's SPG as one row at 100%", async () => {
 		const w = await open({
 			phone: true,

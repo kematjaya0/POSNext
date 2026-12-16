@@ -615,6 +615,9 @@
 								:items="cartStore.invoiceItems"
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
+								:spg-faktur="currentSpgFaktur"
+								:spg-faktur-available="spgFakturAvailable"
+								@edit-spg-faktur="showSpgFaktur = true"
 								:subtotal="cartStore.subtotal"
 								:tax-amount="cartStore.totalTax"
 								:discount-amount="cartStore.totalDiscount"
@@ -906,6 +909,9 @@
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
 								:spg-orders-count="spgOrdersCount"
+								:spg-faktur="currentSpgFaktur"
+								:spg-faktur-available="spgFakturAvailable"
+								@edit-spg-faktur="showSpgFaktur = true"
 								:spg-choices="directSpgChoices"
 								:subtotal="cartStore.subtotal"
 								:tax-amount="cartStore.totalTax"
@@ -1074,11 +1080,22 @@
 				:locked-sales-person="cartStore.posOrderSalesPerson"
 				:direct-sales-person="cartStore.directSalesPerson"
 				:order-delivery="cartStore.posOrderDelivery"
+				:order-faktur="currentSpgFaktur"
 				@payment-completed="handlePaymentCompleted"
 				@update:target-doctype="cartStore.setTargetDoctype"
 				@update-additional-discount="handleAdditionalDiscountUpdate"
 				@show-offers="uiStore.showOffersDialog = true"
 				@show-coupon="uiStore.showCouponDialog = true"
+			/>
+
+			<SpgFakturSheet
+				v-if="spgFakturAvailable"
+				v-model="showSpgFaktur"
+				:customer="selectedCustomerId"
+				:customer-label="cartStore.customer?.customer_name || selectedCustomerId"
+				:shift="shiftStore.currentShift?.name"
+				:request="currentSpgFaktur"
+				@save="cartStore.spgFaktur = $event"
 			/>
 
 			<!-- Customer Selection Dialog -->
@@ -1359,6 +1376,7 @@
 			<!-- Create/Edit Customer Dialog -->
 			<CreateCustomerDialog
 				v-model="uiStore.showCreateCustomerDialog"
+				:hide-faktur="shiftStore.isSpgMode"
 				:pos-profile="shiftStore.profileName"
 				:initial-name="uiStore.initialCustomerName"
 				:customer="editCustomer"
@@ -1782,6 +1800,7 @@ import SpgQueueDialog from "@/components/sale/SpgQueueDialog.vue";
 import { useBranchSpgs } from "@/composables/useBranchSpgs";
 import { useQueuePolling } from "@/composables/useQueuePolling";
 import SpgSaveOrderDialog from "@/components/sale/SpgSaveOrderDialog.vue";
+import SpgFakturSheet from "@/components/sale/SpgFakturSheet.vue";
 import SpgShiftDialog from "@/components/sale/SpgShiftDialog.vue";
 import { openSpgOrderSlipWindow, printSpgOrderSlip } from "@/utils/printSpgOrder";
 import { orderFromQrPayload } from "@/utils/posOrderCode";
@@ -2527,6 +2546,25 @@ watch(mobileTab, (tab) => {
 });
 // SPG: order saved on this phone, shown first (with its QR) in "Pesanan Saya"
 const lastSavedSpgOrder = ref(null);
+const showSpgFaktur = ref(false);
+const selectedCustomerId = computed(() => cartStore.customer?.name || cartStore.customer || "");
+const currentSpgFaktur = computed(() =>
+	cartStore.spgFaktur?.customer === selectedCustomerId.value ? cartStore.spgFaktur : null
+);
+const spgFakturAvailable = computed(() => {
+	if (!shiftStore.isSpgMode || offlineStore.isOffline || !shiftStore.currentShift?.name ||
+		!selectedCustomerId.value || selectedCustomerId.value === shiftStore.profileCustomer) return false;
+	const { groups, native } = cartStore.saleSplit;
+	const allocations = groups.length ? groups : [stockStore.scope.companyByWarehouse[native]];
+	return allocations.some((allocation) => allocation?.is_pkp == null || Number(allocation.is_pkp));
+});
+watch(selectedCustomerId, () => {
+	showSpgFaktur.value = false;
+	if (shiftStore.isSpgMode && !currentSpgFaktur.value) cartStore.spgFaktur = null;
+});
+watch(spgFakturAvailable, (available) => {
+	if (!available) showSpgFaktur.value = false;
+});
 const spgOrdersPageRef = ref(null);
 const tintaInitialTab = ref("tuang");
 const installSheetRef = ref(null);
@@ -3943,6 +3981,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 	}
 
 	const customer = cartStore.customer?.name || cartStore.customer;
+	const faktur = spgFakturAvailable.value ? currentSpgFaktur.value : null;
 	const items = cartStore.formatItemsForSubmission(cartStore.invoiceItems).map((row) => ({
 		...row,
 		addon_item: row.custom_addon_item,
@@ -3967,6 +4006,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 				coupon_code:
 					cartStore.appliedCoupon?.code || cartStore.appliedCoupon?.name || null,
 				...delivery,
+				...(faktur ? { minta_faktur: 1, data_faktur: faktur.changes } : {}),
 				items,
 				expected_allocation: cartStore.getExpectedAllocation(),
 			}),

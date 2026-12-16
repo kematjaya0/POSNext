@@ -577,7 +577,10 @@
 							isFakturValid ? 'bg-amber-50 border border-amber-200' : 'bg-red-50 border-2 border-red-300',
 						]"
 					>
-						<label class="flex items-center gap-1.5 text-xs font-semibold text-amber-900 cursor-pointer min-h-[32px]">
+						<p v-if="fakturDariSpg" class="text-xs font-semibold text-amber-900" data-test="faktur-dari-spg">
+							{{ __("Faktur pajak diminta oleh SPG") }}
+						</p>
+						<label v-else class="flex items-center gap-1.5 text-xs font-semibold text-amber-900 cursor-pointer min-h-[32px]">
 							<input
 								type="checkbox"
 								v-model="mintaFaktur"
@@ -586,7 +589,7 @@
 							/>
 							{{ __("Minta Faktur Pajak") }}
 						</label>
-						<template v-if="mintaFaktur">
+						<template v-if="fakturDariSpg || mintaFaktur">
 							<p v-if="fakturCustomerUmum" class="text-xs font-medium text-red-700">
 								{{ __("Pilih atau buat customer dulu. Customer umum tidak punya NPWP/NIK untuk faktur.") }}
 							</p>
@@ -594,7 +597,10 @@
 								<p class="text-xs font-medium text-red-700">
 									{{ __("Data faktur customer belum lengkap: {0}.", [fakturKurang.join(", ")]) }}
 								</p>
-								<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+								<p v-if="fakturDariSpg" class="text-xs text-amber-900">
+									{{ __("Pembayaran bisa dilanjutkan sambil menunggu data faktur dilengkapi.") }}
+								</p>
+								<div v-if="fakturInfo?.customer" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
 									<input
 										v-model="fakturForm.npwp"
 										type="text"
@@ -622,6 +628,7 @@
 									/>
 								</div>
 								<button
+									v-if="fakturInfo?.customer"
 									type="button"
 									class="self-start h-9 px-3 text-xs font-semibold rounded bg-amber-600 text-white disabled:opacity-50"
 									:disabled="fakturSaving"
@@ -630,7 +637,7 @@
 									{{ fakturSaving ? __("Menyimpan…") : __("Simpan data faktur") }}
 								</button>
 							</template>
-							<p v-else class="text-xs text-amber-900">
+							<p v-else-if="fakturEmail" class="text-xs text-amber-900">
 								{{ __("Faktur pajak dikirim ke {0} setelah diterbitkan konsultan pajak.", [fakturEmail]) }}
 							</p>
 						</template>
@@ -2469,6 +2476,7 @@ const props = defineProps({
 		type: Object,
 		default: null,
 	},
+	orderFaktur: Object,
 	customer: {
 		type: [String, Object],
 		default: null,
@@ -3561,32 +3569,40 @@ const fakturInfo = ref(null);
 const fakturForm = ref({ npwp: "", nama: "", alamat: "", email: "" });
 const fakturSaving = ref(false);
 const customerName = computed(() => props.customer?.name || props.customer || "");
+const fakturDariSpg = computed(() => props.orderFaktur?.customer === customerName.value);
 
 const fakturTersedia = computed(
-	() => !props.isOffline && !isSalesOrder.value && Boolean(fakturInfo.value?.pkp)
+	() => !props.isOffline && (fakturDariSpg.value || (!isSalesOrder.value && Boolean(fakturInfo.value?.pkp)))
 );
 const fakturCustomerUmum = computed(
 	() => !customerName.value || Boolean(fakturInfo.value?.customer?.umum)
 );
-const fakturKurang = computed(() => fakturInfo.value?.customer?.kurang || []);
+const fakturKurang = computed(() =>
+	fakturInfo.value?.customer?.kurang || (fakturDariSpg.value && props.orderFaktur?.kurang) || []
+);
 const fakturEmail = computed(() => fakturInfo.value?.customer?.email || "");
 const isFakturValid = computed(
 	() =>
-		!(fakturTersedia.value && mintaFaktur.value) ||
+		fakturDariSpg.value || !(fakturTersedia.value && mintaFaktur.value) ||
 		(!fakturCustomerUmum.value && !fakturKurang.value.length)
 );
 
+let fakturRequest = 0;
 async function loadFakturInfo() {
+	const request = ++fakturRequest;
 	fakturInfo.value = null;
-	if (props.isOffline || isSalesOrder.value || !props.items.length) return;
+	mintaFaktur.value = false;
+	if (props.isOffline || (isSalesOrder.value && !fakturDariSpg.value) || !props.items.length) return;
 	const { groups, company } = cartStore.saleSplit;
 	const companies = groups.length ? groups.map((g) => g.company) : [company || props.company];
 	try {
-		fakturInfo.value = await call("nextend.tax_portal.info_faktur", {
+		const info = await call("nextend.tax_portal.info_faktur", {
 			companies: JSON.stringify(companies.filter(Boolean)),
 			customer: customerName.value || null,
 			pos_profile: props.posProfile,
 		});
+		if (request !== fakturRequest) return;
+		fakturInfo.value = info;
 	} catch (error) {
 		// Not a cashier/staff role or server unreachable: no checkbox, the sale goes on.
 		log.warn("[PaymentDialog] Faktur info unavailable:", error);
@@ -3623,15 +3639,18 @@ async function saveFakturData() {
 
 /** Sales Invoice field of the request, null when no tax invoice is asked. */
 function fakturPayload() {
-	if (!(fakturTersedia.value && mintaFaktur.value && isFakturValid.value)) return null;
+	if (fakturDariSpg.value || !(fakturTersedia.value && mintaFaktur.value && isFakturValid.value)) return null;
 	return { nextend_minta_faktur: 1 };
 }
 
 watch(
-	() => [customerName.value, show.value],
+	() => [customerName.value, show.value, isSalesOrder.value, fakturDariSpg.value],
 	([, open]) => {
 		if (open) loadFakturInfo();
-		else mintaFaktur.value = false;
+		else {
+			fakturRequest++;
+			mintaFaktur.value = false;
+		}
 	}
 );
 

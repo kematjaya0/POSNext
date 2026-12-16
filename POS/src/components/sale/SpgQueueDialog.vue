@@ -70,6 +70,7 @@
 								<div class="text-base font-bold text-gray-900 truncate">
 									{{ order.customer_name || order.customer || __("Tanpa pelanggan") }}
 								</div>
+								<SpgFakturStatus :faktur="order.faktur" />
 								<div class="text-sm text-gray-600 mt-0.5">
 									{{ __("SPG") }} <b>{{ order.spg_name }}</b> ·
 									{{ order.total_qty }} {{ __("barang") }}
@@ -165,6 +166,7 @@
 </template>
 
 <script setup>
+import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
 import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";

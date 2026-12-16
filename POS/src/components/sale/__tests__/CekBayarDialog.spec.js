@@ -247,8 +247,8 @@ describe("CekBayarDialog", () => {
 				{ name: "SO-CV-1", company: "CV", grand_total: 400000, docstatus: 0 },
 			],
 			grand_total: 1400000,
-			dibayar: 700000,
-			dp_minimal: 700000,
+			dibayar: 1400000,
+			dp_minimal: 1400000,
 			kode_grup: "SOG5.2026.12.08.-.00001",
 			cek: [cek({ nominal: 500000, dokumen: ["SO-PT-1"] }), cek({ transfer: "TRF-0002", nominal: 200000, dokumen: ["SO-CV-1"] })],
 			...extra,
@@ -260,7 +260,7 @@ describe("CekBayarDialog", () => {
 		expect(text).toContain("Pesanan");
 		expect(text).toContain("SO-PT-1 + SO-CV-1");
 		expect(text).toContain("Total pesanan");
-		expect(wrapper.find("[data-test=cek-dp]").text()).toContain("Rp 700.000");
+		expect(wrapper.find("[data-test=cek-dp]").text()).toContain("Rp 1.400.000");
 		expect(text).toContain("tanda terima DP belum bisa dicetak");
 		expect(button(wrapper, "Cetak pesanan")).toBeUndefined();
 	});
@@ -277,12 +277,12 @@ describe("CekBayarDialog", () => {
 		expect(wrapper.emitted("print")[0]).toEqual([["SO-PT-1", "SO-CV-1"], "Sales Order"]);
 	});
 
-	it("replaces a rejected order down payment with one mode, not below the minimum", async () => {
+	it("replaces a rejected order payment with one mode, paid in full", async () => {
 		const ditolak = order({
 			keadaan: "ditolak",
 			cek: [
-				cek({ status: "Ditolak", keadaan: "ditolak", alasan: "Dana belum masuk", nominal: 500000 }),
-				cek({ transfer: "TRF-0002", status: "Ditolak", keadaan: "ditolak", alasan: "Dana belum masuk", nominal: 200000 }),
+				cek({ status: "Ditolak", keadaan: "ditolak", alasan: "Dana belum masuk", nominal: 1000000 }),
+				cek({ transfer: "TRF-0002", status: "Ditolak", keadaan: "ditolak", alasan: "Dana belum masuk", nominal: 400000 }),
 			],
 		});
 		call.mockImplementation(async (method) => {
@@ -291,18 +291,18 @@ describe("CekBayarDialog", () => {
 		});
 		const wrapper = await open(ditolak, { startGanti: true });
 		await flushPromises();
-		expect(wrapper.find("[data-test=ganti-total]").text()).toContain("minimal Rp 700.000");
+		expect(wrapper.find("[data-test=ganti-total]").text()).toContain("harus lunas Rp 1.400.000");
 		expect(wrapper.text()).not.toContain("+ Tambah cara bayar");
-		await wrapper.find("input[type=number]").setValue(600000);
-		expect(wrapper.find("[data-test=ganti-reason]").text()).toContain("DP pesanan minimal");
+		await wrapper.find("input[type=number]").setValue(1300000);
+		expect(wrapper.find("[data-test=ganti-reason]").text()).toContain("wajib dibayar lunas");
 		expect(button(wrapper, "Simpan cara bayar baru").attributes("disabled")).toBeDefined();
 
-		await wrapper.find("input[type=number]").setValue(800000);
+		await wrapper.find("input[type=number]").setValue(1400000);
 		await button(wrapper, "Simpan cara bayar baru").trigger("click");
 		await flushPromises();
 		const [, args] = call.mock.calls.find(([m]) => m.endsWith("ganti_cara_bayar"));
 		expect(args).toMatchObject({ draft: "SO-PT-1", doctype: "Sales Order" });
-		expect(JSON.parse(args.payments)).toEqual([{ mode_of_payment: "Cash", amount: 800000 }]);
+		expect(JSON.parse(args.payments)).toEqual([{ mode_of_payment: "Cash", amount: 1400000 }]);
 	});
 
 	it("shows a held payment of bills and prints the settled nota once recorded", async () => {

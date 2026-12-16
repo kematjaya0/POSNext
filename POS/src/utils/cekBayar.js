@@ -56,7 +56,7 @@ export function cetakan(info) {
 /**
  * Rules for a replacement payment, from the server's ganti_cara_bayar:
  * nota - at least what was paid, several modes allowed;
- * pesanan - one mode, from the minimum down payment up to the order total;
+ * pesanan - one mode, paid in full (the order total);
  * pelunasan - one mode, exactly the same amount (the bills paid stay the same).
  */
 export function gantiAturan(info) {
@@ -170,12 +170,12 @@ export function gantiBlockReason(rows, aturan, format = (v) => String(v)) {
 		);
 	}
 	if (rule.max != null && total - rule.max > 0.005) {
-		return __("DP {0} melebihi total pesanan {1}.", [format(total), format(rule.max)]);
+		return __("Pembayaran {0} melebihi total pesanan {1}.", [format(total), format(rule.max)]);
 	}
 	const kurang = round((Number(rule.min) || 0) - total);
 	if (kurang > 0.005) {
 		if (rule.max != null) {
-			return __("Kurang {0}: DP pesanan minimal {1}.", [format(kurang), format(rule.min)]);
+			return __("Kurang {0}: pesanan wajib dibayar lunas {1}.", [format(kurang), format(rule.min)]);
 		}
 		return __(
 			"Kurang {0}: pembayaran baru minimal {1}, sama dengan yang dibayar customer sebelumnya.",
@@ -186,20 +186,23 @@ export function gantiBlockReason(rows, aturan, format = (v) => String(v)) {
 }
 
 /**
- * Minimum down payment of a new Sales Order (nextend, Fase 5): the percentage of the
- * order total, PT and CV together, tax included. {minimal, kurang, reason}; reason is
- * null when the down payment is enough or no minimum is set. The server checks it again.
+ * A new Sales Order must be paid in full (plan 2026-12-16): the order total, PT and CV
+ * together, tax included. {minimal, kurang, reason}; reason is null once paid in full.
+ * The server checks it again.
  */
-export function dpMinimal(total, dp, persen, format = (v) => String(v)) {
+export function bayarLunas(total, dibayar, format = (v) => String(v)) {
 	const round = (v) => Math.round(v * 100) / 100;
-	const p = Number(persen) || 0;
-	const minimal = round(((Number(total) || 0) * p) / 100);
-	const kurang = round(minimal - (Number(dp) || 0));
-	if (p <= 0 || kurang <= 0.005) return { minimal, kurang: 0, reason: null };
+	const minimal = round(Number(total) || 0);
+	const kurang = round(minimal - (Number(dibayar) || 0));
+	if (kurang <= 0.005) return { minimal, kurang: 0, reason: null };
 	return {
 		minimal,
 		kurang,
-		reason: __("DP minimal {0}% = {1}, kurang {2}.", [p, format(minimal), format(kurang)]),
+		reason: __("Pesanan wajib dibayar lunas: total {0}, diterima {1}, kurang {2}.", [
+			format(minimal),
+			format(Number(dibayar) || 0),
+			format(kurang),
+		]),
 	};
 }
 

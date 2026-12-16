@@ -5,7 +5,7 @@ import {
 	uangDiterima,
 	cetakan,
 	doctypeOf,
-	dpMinimal,
+	bayarLunas,
 	eventMenyangkut,
 	gantiAturan,
 	gantiBlockReason,
@@ -143,8 +143,8 @@ describe("cekBayar helpers", () => {
 		jenis: "pesanan",
 		invoices: [{ name: "SO-PT-1" }, { name: "SO-CV-1" }],
 		grand_total: 1400000,
-		dibayar: 700000,
-		dp_minimal: 700000,
+		dibayar: 1400000,
+		dp_minimal: 1400000,
 	};
 	const PELUNASAN = {
 		doctype: "Payment Entry",
@@ -170,22 +170,22 @@ describe("cekBayar helpers", () => {
 		expect(cetakan({ ...PELUNASAN, tagihan: [] }).names).toEqual([]);
 	});
 
-	it("replaces an order's down payment with one mode, from the minimum up to the total", () => {
+	it("replaces an order's payment with one mode, paid in full", () => {
 		const fmt = (v) => `Rp ${v}`;
 		const rule = gantiAturan(ORDER);
-		expect(rule).toMatchObject({ min: 700000, max: 1400000, satuCara: true, awal: 700000 });
-		expect(gantiBlockReason([{ mode_of_payment: "Cash", amount: 700000 }], rule, fmt)).toBeNull();
-		expect(gantiBlockReason([{ mode_of_payment: "Cash", amount: 600000 }], rule, fmt)).toBe(
-			"Kurang Rp 100000: DP pesanan minimal Rp 700000."
+		expect(rule).toMatchObject({ min: 1400000, max: 1400000, satuCara: true, awal: 1400000 });
+		expect(gantiBlockReason([{ mode_of_payment: "Cash", amount: 1400000 }], rule, fmt)).toBeNull();
+		expect(gantiBlockReason([{ mode_of_payment: "Cash", amount: 1300000 }], rule, fmt)).toBe(
+			"Kurang Rp 100000: pesanan wajib dibayar lunas Rp 1400000."
 		);
 		expect(gantiBlockReason([{ mode_of_payment: "Cash", amount: 1500000 }], rule, fmt)).toBe(
-			"DP Rp 1500000 melebihi total pesanan Rp 1400000."
+			"Pembayaran Rp 1500000 melebihi total pesanan Rp 1400000."
 		);
 		expect(
 			gantiBlockReason(
 				[
-					{ mode_of_payment: "Cash", amount: 400000 },
-					{ mode_of_payment: "QRIS", amount: 300000 },
+					{ mode_of_payment: "Cash", amount: 1000000 },
+					{ mode_of_payment: "QRIS", amount: 400000 },
 				],
 				rule,
 				fmt
@@ -202,18 +202,18 @@ describe("cekBayar helpers", () => {
 		);
 	});
 
-	// -- Fase 5: minimum down payment ------------------------------------------
+	// -- Pesanan wajib lunas ----------------------------------------------------
 
-	it("computes the minimum down payment and the shortfall with the numbers", () => {
+	it("asks for the whole order total, with the numbers", () => {
 		const fmt = (v) => `Rp ${v}`;
-		expect(dpMinimal(1400000, 700000, 50, fmt)).toEqual({ minimal: 700000, kurang: 0, reason: null });
-		expect(dpMinimal(1400000, 699860, 50, fmt)).toEqual({
-			minimal: 700000,
-			kurang: 140,
-			reason: "DP minimal 50% = Rp 700000, kurang Rp 140.",
+		expect(bayarLunas(1400000, 1400000, fmt)).toEqual({ minimal: 1400000, kurang: 0, reason: null });
+		expect(bayarLunas(1400000, 1399999, fmt)).toEqual({
+			minimal: 1400000,
+			kurang: 1,
+			reason: "Pesanan wajib dibayar lunas: total Rp 1400000, diterima Rp 1399999, kurang Rp 1.",
 		});
-		expect(dpMinimal(1400000, 0, 0, fmt).reason).toBeNull();
-		expect(dpMinimal(1400000, 0, undefined, fmt).reason).toBeNull();
+		expect(bayarLunas(1400000, 0, fmt).kurang).toBe(1400000);
+		expect(bayarLunas(1400000, 1500000, fmt).reason).toBeNull();
 	});
 });
 

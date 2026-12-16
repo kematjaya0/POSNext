@@ -5,16 +5,14 @@
  * nextend splits it into PT and CV orders on sync, checks the split against
  * `expected_allocation` and flags the group "Perlu Dicek" when it moved.
  *
- * @param {{targetDoctype: string, deliveryDate?: string, dpSplit?: Object<string, number>,
- *   expectedAllocation?: Array}} cart
+ * @param {{targetDoctype: string, deliveryDate?: string, expectedAllocation?: Array}} cart
  * @returns {Object} fields to merge into the offline invoice data
  */
-export function offlineOrderFields({ targetDoctype, deliveryDate, dpSplit, expectedAllocation }) {
+export function offlineOrderFields({ targetDoctype, deliveryDate, expectedAllocation }) {
 	if (targetDoctype !== "Sales Order") return {};
 	return {
 		doctype: "Sales Order",
 		delivery_date: deliveryDate || null,
-		nextend_dp_split: dpSplit ? JSON.stringify(dpSplit) : null,
 		expected_allocation: expectedAllocation || null,
 	};
 }

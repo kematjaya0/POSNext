@@ -386,7 +386,7 @@ const gantiTotal = computed(() =>
 const gantiTotalText = computed(() => {
 	const total = formatCurrency(gantiTotal.value);
 	if (jenis.value === "pesanan") {
-		return __("DP {0} · minimal {1}, maksimal {2}", [total, formatCurrency(aturan.value.min), formatCurrency(aturan.value.max)]);
+		return __("Dibayar {0} · pesanan harus lunas {1}", [total, formatCurrency(aturan.value.min)]);
 	}
 	return __("Total {0} dari {1}", [total, formatCurrency(aturan.value.min)]);
 });

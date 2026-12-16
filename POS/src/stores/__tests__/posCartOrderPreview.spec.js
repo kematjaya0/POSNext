@@ -4,7 +4,9 @@ const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("@/utils/apiWrapper", () => ({ call }));
 vi.mock("frappe-ui", () => ({ createResource: () => ({ submit: vi.fn(), fetch: vi.fn() }) }));
 vi.mock("@/utils/offline", () => ({ isOffline: () => false, getCachedItem: vi.fn() }));
-vi.mock("@/utils/offline/offlineState", () => ({ offlineState: { isOffline: false } }));
+vi.mock("@/utils/offline/offlineState", () => ({
+	offlineState: { isOffline: false, subscribe: () => () => {} },
+}));
 vi.mock("@/utils/offline/db", () => ({ db: {} }));
 vi.mock("@/utils/offline/uuid", () => ({ generateUUID: () => "key" }));
 vi.mock("@/utils/itemAddons", () => ({ getAddonCarrierItem: () => "ADDON" }));

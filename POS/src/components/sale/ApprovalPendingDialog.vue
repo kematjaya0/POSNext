@@ -176,7 +176,10 @@ async function cancelTransaction() {
 
 	cancelling.value = true;
 	try {
-		await cancelResource.submit({ invoice_name: props.info.name });
+		await cancelResource.submit({
+			invoice_name: props.info.name,
+			doctype: props.info.doctype || "Sales Invoice",
+		});
 		emit("cancelled", props.info.name);
 		close();
 	} finally {
@@ -189,7 +192,10 @@ async function checkStatus() {
 
 	checking.value = true;
 	try {
-		const status = await statusResource.submit({ invoice_name: props.info.name });
+		const status = await statusResource.submit({
+			invoice_name: props.info.name,
+			doctype: props.info.doctype || "Sales Invoice",
+		});
 		const data = status?.message || status;
 
 		// Approved but still held for treasury's transfer check (nextend.cek_bayar):

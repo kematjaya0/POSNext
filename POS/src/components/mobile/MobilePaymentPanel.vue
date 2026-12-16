@@ -156,7 +156,6 @@ const props = defineProps({
 	remaining: { type: Number, default: 0 },
 	change: { type: Number, default: 0 },
 	overpayAllowed: { type: Boolean, default: true },
-	isOrder: { type: Boolean, default: false },
 	isCash: { type: Boolean, default: true },
 	exactOnly: { type: Boolean, default: false },
 	entries: { type: Array, default: () => [] },
@@ -204,7 +203,7 @@ const plain = (n) => Math.round(n).toLocaleString("id-ID")
 // Live line under the amount: change in the success colour, a shortfall in the accent.
 const statusTone = computed(() => {
 	if (props.change > 0) return props.overpayAllowed ? "ok" : "due"
-	if (props.remaining > 0) return props.isOrder ? "muted" : "due"
+	if (props.remaining > 0) return "due"
 	return props.amount > 0 ? "ok" : "muted"
 })
 const statusText = computed(() => {
@@ -214,9 +213,7 @@ const statusText = computed(() => {
 			: __("Kelebihan {0}: hanya tunai yang boleh lebih", [money(props.change)])
 	}
 	if (props.remaining > 0) {
-		return props.isOrder
-			? __("Sisa {0} dibayar saat pesanan diambil", [money(props.remaining)])
-			: __("Kurang {0}", [money(props.remaining)])
+		return __("Kurang {0}", [money(props.remaining)])
 	}
 	return props.amount > 0 ? __("Uang pas") : ""
 })

@@ -56,8 +56,6 @@ export function useInvoice() {
 	const transfer = ref(null);
 	/** nextend Faktur Pajak: { nextend_minta_faktur: 1 } when the customer asked for a tax invoice, null = no */
 	const faktur = ref(null);
-	/** nextend POS Terpadu: {company: amount} down payment split of a Sales Order, null = 50:50 */
-	const dpSplit = ref(null);
 	// Sales tax rows per company the session bills (get_company_taxes). A row
 	// is taxed by the company its stock is billed to, like the split invoices.
 	const taxRulesByCompany = ref({});
@@ -331,6 +329,7 @@ export function useInvoice() {
 				is_resolved_barcode: item.is_resolved_barcode || false,
 				// Stock validation fields — needed for qty increase checks in cart
 				actual_qty: item.actual_qty ?? 0,
+				outside_qty: item.outside_qty ?? 0,
 				is_stock_item: item.is_stock_item ?? 1,
 				is_bundle: item.is_bundle || false,
 				allow_negative_stock: item.allow_negative_stock || 0,
@@ -1433,11 +1432,6 @@ export function useInvoice() {
 				if (transfer.value) {
 					Object.assign(invoiceData, transfer.value);
 				}
-				// The cashier's split of the down payment over the PT and CV orders;
-				// nextend checks it again and uses 50:50 without it.
-				if (targetDoctype === "Sales Order" && dpSplit.value) {
-					invoiceData.nextend_dp_split = JSON.stringify(dpSplit.value);
-				}
 				// A Sales Order has no payments table and would drop what the customer
 				// paid; nextend books it as a down payment when the order is submitted.
 				if (targetDoctype === "Sales Order" && invoicePayments.length) {
@@ -1755,7 +1749,6 @@ export function useInvoice() {
 		delivery.value = null;
 		transfer.value = null;
 		faktur.value = null;
-		dpSplit.value = null;
 
 		// Reset incremental cache
 		_cachedSubtotal.value = 0;
@@ -1792,7 +1785,6 @@ export function useInvoice() {
 		delivery.value = null;
 		transfer.value = null;
 		faktur.value = null;
-		dpSplit.value = null;
 
 		// Reset incremental cache
 		_cachedSubtotal.value = 0;
@@ -1862,7 +1854,6 @@ export function useInvoice() {
 		delivery,
 		transfer,
 		faktur,
-		dpSplit,
 		isSubmitting,
 
 		// Computed

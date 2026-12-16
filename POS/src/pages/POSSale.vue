@@ -1066,6 +1066,8 @@
 				:tax-amount="cartStore.totalTax"
 				:discount-amount="cartStore.totalDiscount"
 				:target-doctype="cartStore.targetDoctype"
+				:locked-doctype="cartStore.lockedDoctype || ''"
+				:locked-reason="cartStore.orderOnlyReason"
 				:allow-doctype-switch="
 					posSettingsStore.allowSalesOrder && !posSettingsStore.createOnlySalesOrder
 				"
@@ -1867,11 +1869,16 @@ const APPROVAL_EVENT = "nextend_sales_approval_update";
 function handleApprovalRealtime(payload) {
 	// Only react to the sale this till is actually holding — the event is
 	// addressed to the user, and one cashier can have several tills open.
-	if (!payload?.invoice || payload.invoice !== approvalInfo.value?.name) return;
+	// A Sales Order grup (PT + CV) is held as one sale: the request may sit on any of them.
+	const held = [
+		approvalInfo.value?.name,
+		...(approvalInfo.value?.orders || []).map((order) => order.name),
+	];
+	if (!payload?.invoice || !held.includes(payload.invoice)) return;
 
 	if (payload.status === "Approved") {
 		showApprovalDialog.value = false;
-		handleApprovalCompleted(payload.invoice);
+		handleApprovalCompleted(approvalInfo.value.name);
 		return;
 	}
 
@@ -2094,6 +2101,39 @@ function handleApprovalCancelled(invoiceName) {
  * approved and auto-submitted. At that point the sale really is complete, so
  * the cart can be cleared and the receipt printed.
  */
+/**
+ * An approved Sales Order grup gets the same "Sales Order berhasil dibuat" dialog
+ * (names, kode grup, uang muka) as an order that was never held. Its sibling may
+ * still wait for approval: then the pending dialog comes back instead.
+ */
+async function showApprovedOrder(orderName) {
+	let status = null;
+	try {
+		status = await call("nextend.sales_approval.pos_next_bridge.get_pos_approval_status", {
+			invoice_name: orderName,
+			doctype: "Sales Order",
+		});
+	} catch (error) {
+		log.error("Approved order status error:", error);
+	}
+	const orders = status?.orders || [];
+	if (!status?.invoice_submitted || !orders.length) {
+		approvalInfo.value = { ...approvalInfo.value, pending_role: status?.pending_role };
+		showApprovalDialog.value = true;
+		return;
+	}
+	const total = orders.reduce((sum, o) => sum + (o.rounded_total || o.grand_total || 0), 0);
+	const paid = orders.reduce((sum, o) => sum + (o.advance_paid || 0), 0);
+	uiStore.showSuccess(
+		orders.map((o) => o.name),
+		total,
+		paid,
+		{ doctype: "Sales Order", kodeGrup: orders[0].nextend_kode_grup || "" }
+	);
+	const names = orders.map((o) => o.name).join(" + ");
+	showSuccess(__("Approval selesai. Sales Order {0} terbit.", [names]));
+}
+
 async function handleApprovalCompleted(invoiceName) {
 	cartStore.clearCart();
 	previousCartHash = "";
@@ -2104,6 +2144,11 @@ async function handleApprovalCompleted(invoiceName) {
 	if (cek?.status === "menunggu_cek") {
 		bukaCek(cek);
 		loadMenunggu();
+		return;
+	}
+
+	if (doctype === "Sales Order") {
+		await showApprovedOrder(invoiceName);
 		return;
 	}
 
@@ -2140,7 +2185,6 @@ import {
 	cartStockQty,
 	hasWarehouseChoice,
 	pickSessionWarehouse,
-	shouldValidateItemStock,
 } from "@/utils/stockValidator";
 
 // Initialize stores
@@ -3620,27 +3664,8 @@ function handleItemSelected(item, autoAdd = false) {
 		return;
 	}
 
-	// Early out-of-stock guard — prevent opening dialogs for zero-stock items
-	// Full qty validation happens in cartStore.addItem()
-	if (
-		!item.has_variants &&
-		cartStore.enforceStock() &&
-		shouldValidateItemStock(item)
-	) {
-		// Stock only in other warehouses still opens the dialog to pick one
-		const actualQty = (item.actual_qty ?? item.stock_qty ?? 0) + (item.outside_qty || 0);
-		if (actualQty <= 0) {
-			uiStore.showError(
-				__("Insufficient Stock"),
-				__('"{0}" is out of stock in warehouse "{1}".', [
-					item.item_name,
-					item.warehouse || shiftStore.profileWarehouse,
-				]),
-				__("Item: {0}", [item.item_code])
-			);
-			return;
-		}
-	}
+	// No stock guard: an item with no stock still goes to the cart, which then
+	// locks to a Sales Order (cartStore.lockedDoctype)
 
 	// Check for variants
 	if (item.has_variants) {
@@ -4019,8 +4044,6 @@ async function handlePaymentCompleted(paymentData) {
 		cartStore.transfer = paymentData.transfer || null;
 		// nextend Faktur Pajak: the customer asked for a tax invoice (PT notas only)
 		cartStore.faktur = paymentData.faktur || null;
-		// nextend POS Terpadu: the cashier's down payment split of a Sales Order
-		cartStore.dpSplit = paymentData.dp_split || null;
 
 		// Set delivery date for Sales Orders
 		if (paymentData.delivery_date) {
@@ -4070,7 +4093,6 @@ async function handlePaymentCompleted(paymentData) {
 				offlineOrderFields({
 					targetDoctype: cartStore.targetDoctype,
 					deliveryDate: paymentData.delivery_date,
-					dpSplit: paymentData.dp_split,
 					expectedAllocation: cartStore.getExpectedAllocation(),
 				})
 			);
@@ -4340,23 +4362,6 @@ async function handleOptionSelected(option) {
 	try {
 		if (option.type === "variant") {
 			const variant = option.data;
-
-			// Early out-of-stock guard for variants
-			// Full qty validation happens in cartStore.addItem()
-			if (cartStore.enforceStock() && shouldValidateItemStock(variant)) {
-				const actualQty = variant.actual_qty ?? 0;
-				if (actualQty <= 0) {
-					uiStore.showError(
-						__("Insufficient Stock"),
-						__('"{0}" is out of stock in warehouse "{1}".', [
-							variant.item_name,
-							variant.warehouse || shiftStore.profileWarehouse,
-						]),
-						__("Item: {0}", [variant.item_code])
-					);
-					return;
-				}
-			}
 
 			if (variant.item_uoms && variant.item_uoms.length > 0) {
 				cartStore.setPendingItem(variant, cartStore.pendingItemQty, "uom");

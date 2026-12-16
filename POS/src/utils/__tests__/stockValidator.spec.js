@@ -61,3 +61,112 @@ describe("hasWarehouseChoice", () => {
 		expect(hasWarehouseChoice({ stock_by_warehouse: { A: 0 }, outside_qty: 8 })).toBe(true);
 	});
 });
+
+import { orderOnlyItems, orderOnlyReason, territoryQty } from "../stockValidator";
+
+describe("territoryQty", () => {
+	it("adds the other warehouses of the territory to the branch stock", () => {
+		expect(territoryQty({ actual_qty: 3, outside_qty: 5 })).toBe(8);
+	});
+
+	it("reads stock_qty when actual_qty is missing, and 0 for nothing", () => {
+		expect(territoryQty({ stock_qty: 4 })).toBe(4);
+		expect(territoryQty({})).toBe(0);
+		expect(territoryQty(null)).toBe(0);
+	});
+});
+
+describe("orderOnlyItems", () => {
+	const row = (over) => ({
+		item_code: "CAT",
+		item_name: "Cat Avian 5 kg",
+		stock_uom: "Nos",
+		uom: "Nos",
+		conversion_factor: 1,
+		quantity: 1,
+		is_stock_item: 1,
+		actual_qty: 10,
+		outside_qty: 0,
+		...over,
+	});
+
+	it("stock 10, asking 2: not short", () => {
+		expect(orderOnlyItems([row({ quantity: 2 })])).toEqual([]);
+	});
+
+	it("branch 0 but 5 in other territory warehouses, asking 3: not short", () => {
+		expect(orderOnlyItems([row({ actual_qty: 0, outside_qty: 5, quantity: 3 })])).toEqual([]);
+	});
+
+	it("nothing anywhere: short", () => {
+		const short = orderOnlyItems([row({ actual_qty: 0, outside_qty: 0, quantity: 1 })]);
+		expect(short).toHaveLength(1);
+		expect(short[0]).toMatchObject({ item_code: "CAT", requested: 1, available: 0 });
+	});
+
+	it("3 in total, asking 10: short; lowered to 3: not short", () => {
+		expect(orderOnlyItems([row({ actual_qty: 3, quantity: 10 })])[0]).toMatchObject({
+			requested: 10,
+			available: 3,
+		});
+		expect(orderOnlyItems([row({ actual_qty: 3, quantity: 3 })])).toEqual([]);
+	});
+
+	it("sums two lines of one item in different UOMs: 1 dus of 12 + 5 pcs vs 15 pcs", () => {
+		const rows = [
+			row({ uom: "Dus", conversion_factor: 12, quantity: 1, actual_qty: 15 }),
+			row({ uom: "Nos", conversion_factor: 1, quantity: 5, actual_qty: 15 }),
+		];
+		expect(orderOnlyItems(rows)[0]).toMatchObject({ requested: 17, available: 15 });
+	});
+
+	it("mixed basket: only the short item is reported", () => {
+		const rows = [
+			row({ item_code: "A", item_name: "A", quantity: 1 }),
+			row({ item_code: "B", item_name: "B", actual_qty: 0, quantity: 1 }),
+		];
+		expect(orderOnlyItems(rows).map((r) => r.item_code)).toEqual(["B"]);
+	});
+
+	it("non-stock, bundle, free item, batch and SPG rows never lock", () => {
+		const base = { actual_qty: 0, quantity: 5 };
+		expect(orderOnlyItems([row({ ...base, is_stock_item: 0 })])).toEqual([]);
+		expect(orderOnlyItems([row({ ...base, is_bundle: true })])).toEqual([]);
+		expect(orderOnlyItems([row({ ...base, is_free_item: 1 })])).toEqual([]);
+		expect(orderOnlyItems([row({ ...base, has_batch_no: 1 })])).toEqual([]);
+		expect(orderOnlyItems([row({ ...base, pos_order_row: 1 })])).toEqual([]);
+		expect(orderOnlyItems([row({ ...base, allow_negative_stock: 1 })])).toEqual([]);
+	});
+
+	it("live stock wins over the row's snapshot (stock ran out after adding)", () => {
+		const rows = [row({ actual_qty: 10, quantity: 2 })];
+		expect(orderOnlyItems(rows, () => 1)).toHaveLength(1);
+		expect(orderOnlyItems(rows, () => null)).toEqual([]);
+	});
+
+	it("an empty cart is never short", () => {
+		expect(orderOnlyItems([])).toEqual([]);
+		expect(orderOnlyItems(undefined)).toEqual([]);
+	});
+});
+
+describe("orderOnlyReason", () => {
+	it("reads out the numbers for the customer", () => {
+		const text = orderOnlyReason([
+			{ item_name: "Cat Avian 5 kg", available: 3, requested: 10, uom: "Nos" },
+		]);
+		expect(text).toContain("Cat Avian 5 kg");
+		expect(text).toContain("3 Nos");
+		expect(text).toContain("10 Nos");
+		expect(text).toContain("hanya bisa jadi Pesanan");
+	});
+
+	it("mentions how many more items are short", () => {
+		const one = { item_name: "A", available: 0, requested: 1, uom: "" };
+		expect(orderOnlyReason([one, one, one])).toContain("2 barang lain");
+	});
+
+	it("is empty when nothing is short", () => {
+		expect(orderOnlyReason([])).toBe("");
+	});
+});

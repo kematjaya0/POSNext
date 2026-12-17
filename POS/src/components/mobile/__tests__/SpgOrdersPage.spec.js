@@ -9,10 +9,16 @@ vi.mock("@/utils/apiWrapper", () => ({ call: (...a) => call(...a) }))
 vi.mock("@/composables/useToast", () => ({
 	useToast: () => ({ showError, showSuccess }),
 }))
+vi.mock("frappe-ui", () => ({
+	Button: { template: "<button><slot /></button>" },
+	Dialog: { template: "<div><slot name='body-content' /></div>" },
+	FeatherIcon: { template: "<i />" },
+}))
 globalThis.__ = (s, args = []) =>
 	String(s).replace(/\{(\d+)\}/g, (_, i) => args[i])
 
 import SpgOrdersPage from "@/components/mobile/SpgOrdersPage.vue"
+import SpgOrdersDialog from "@/components/sale/SpgOrdersDialog.vue"
 
 const order = (name, extra = {}) => ({
 	name,
@@ -66,7 +72,67 @@ describe("SpgOrdersPage", () => {
 	it("shows the empty message", async () => {
 		orders = []
 		const w = await mountPage()
-		expect(w.text()).toContain("Tidak ada pesanan yang menunggu pembayaran")
+		expect(w.text()).toContain("Belum ada pesanan aktif")
+	})
+
+	it("shows the selected customer's name and omits the customer line on a walk-in order", async () => {
+		orders = [order("SPO-000001-1", { customer_name: "Toko Sinar" }), orders[1]]
+		const w = await mountPage()
+		expect(w.find("[data-order='SPO-000001-1'] [data-test='order-customer']").text()).toBe("Toko Sinar")
+		expect(w.find("[data-order='SPO-000002-1'] [data-test='order-customer']").exists()).toBe(false)
+	})
+
+	it("shows the PT and CV transfer instructions while the order is pending approval", async () => {
+		orders = [order("SPO-1", { approval_status: "Pending" })]
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_my_orders")) return orders
+			if (method.endsWith("get_order")) return { parts: [
+				{ name: "PT-1", company: "PT Contoh", grand_total: 30000 },
+				{ name: "CV-1", company: "CV Contoh", grand_total: 20000 },
+			] }
+			return { modes: ["BCA"], rekening_mode: { BCA: {
+				"PT Contoh": { bank: "BCA", nomor: "111" },
+				"CV Contoh": { bank: "BCA", nomor: "222" },
+			} } }
+		})
+		const w = await mountPage()
+		await w.find("[data-action='transfer-info']").trigger("click")
+		await flushPromises()
+		expect(w.find("[data-action='qr']").exists()).toBe(false)
+		expect(w.findAll("[data-test='transfer-account-number']").map((row) => row.text())).toEqual(["111", "222"])
+		expect(w.text()).toContain("Pastikan nominal akhir di kasir")
+	})
+
+	it("shows pending and rejected orders without QR and enables the QR after approval", async () => {
+		orders = [
+			order("SPO-000001-1", { approval_status: "Pending" }),
+			order("SPO-000002-1", { approval_status: "Rejected", rejection_reason: "Periksa harga" }),
+		]
+		const w = await mountPage()
+		const statuses = () => w.findAll("header [data-test='order-approval']")
+		expect(statuses().map((badge) => badge.text())).toEqual(["Menunggu", "Ditolak"])
+		expect(statuses()[0].attributes("title")).toBe("Menunggu persetujuan")
+		expect(w.find("[data-test='order-rejection']").text()).toBe("Periksa harga")
+		expect(w.findAll("[data-action='qr']")).toHaveLength(0)
+		orders = [order("SPO-000001-1", { approval_status: "Approved" }), orders[1]]
+		await w.vm.loadOrders()
+		expect(statuses().map((badge) => badge.text())).toEqual(["Siap dibayar", "Ditolak"])
+		await w.find("[data-action='qr']").trigger("click")
+		await flushPromises()
+		expect(w.find("[data-order='SPO-000001-1'] #q").exists()).toBe(true)
+	})
+
+	it("places the same status in the desktop card header with the rejection reason below it", async () => {
+		orders = [order("SPO-000001-1", { approval_status: "Rejected", rejection_reason: "Periksa harga" })]
+		const w = mount(SpgOrdersDialog, {
+			props: { modelValue: false },
+			global: { mocks: { __: globalThis.__ } },
+		})
+		await w.setProps({ modelValue: true })
+		await flushPromises()
+		expect(w.find("header [data-test='order-approval']").text()).toBe("Ditolak")
+		expect(w.find("header [data-test='order-rejection']").exists()).toBe(false)
+		expect(w.find("[data-test='order-rejection']").text()).toBe("Periksa harga")
 	})
 
 	const clickBatal = (w, name) =>

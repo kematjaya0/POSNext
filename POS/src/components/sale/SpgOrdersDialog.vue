@@ -8,38 +8,39 @@
 
 				<div v-else-if="orders.length === 0" class="text-center py-6">
 					<p class="text-sm font-medium text-gray-900">
-						{{ __("Tidak ada pesanan yang menunggu pembayaran") }}
+						{{ __("Belum ada pesanan aktif") }}
 					</p>
 				</div>
 
 				<div v-else class="flex flex-col gap-2 max-h-96 overflow-y-auto">
-					<div
+					<article
 						v-for="order in orders"
 						:key="order.name"
 						class="bg-white border border-gray-200 rounded-lg p-3"
+						:data-order="order.name"
 					>
-						<div class="flex items-start justify-between gap-2">
-							<div class="flex-1 min-w-0">
-								<div class="flex items-center gap-2 flex-wrap">
-									<span class="text-sm font-semibold text-gray-900">
-										{{ order.name }}
-									</span>
-									<span
-										v-if="order.dikirim"
-										class="text-[10px] font-medium bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded"
-									>
-										{{ __("Dikirim") }}
-									</span>
-								</div>
-								<div class="text-xs text-gray-500 mt-0.5">
+						<header class="flex items-start justify-between gap-2">
+							<div class="min-w-0">
+								<p class="break-words text-sm font-semibold leading-6 text-gray-900">{{ order.name }}</p>
+								<p v-if="order.customer_name" class="break-words text-sm text-gray-700">
+									{{ order.customer_name }}
+								</p>
+								<SpgFakturStatus :faktur="order.faktur" />
+							</div>
+							<SpgOrderApprovalBadge :status="order.approval_status" />
+						</header>
+						<div class="mt-1 flex flex-wrap items-end justify-between gap-2">
+							<div class="min-w-0">
+								<div class="text-xs text-gray-600">
 									{{ order.total_qty }} {{ __("item") }} ·
 									{{ formatCurrency(order.grand_total, currency) }}
+									<span v-if="order.dikirim"> · {{ __("Dikirim") }}</span>
 								</div>
-								<div class="text-xs text-gray-400 mt-0.5">
+								<div class="mt-0.5 text-xs text-gray-500">
 									{{ String(order.creation || "").slice(0, 16) }}
 								</div>
 							</div>
-							<div class="flex items-center gap-1 shrink-0">
+							<div class="ms-auto flex shrink-0 items-center gap-1">
 								<Button
 									size="sm"
 									:disabled="Boolean(busy)"
@@ -48,6 +49,7 @@
 									{{ __("Ubah") }}
 								</Button>
 								<Button
+									v-if="!['Pending', 'Rejected'].includes(order.approval_status)"
 									size="sm"
 									:loading="busy === order.name + ':print'"
 									@click="reprint(order.name)"
@@ -64,7 +66,15 @@
 								</Button>
 							</div>
 						</div>
-					</div>
+						<p
+							v-if="order.approval_status === 'Rejected' && order.rejection_reason"
+							class="mt-2 break-words rounded-md border-s-2 border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900"
+							data-test="order-rejection"
+						>
+							{{ order.rejection_reason }}
+						</p>
+						<SpgTransferInfo :order-name="order.name" :currency="currency" :pos-profile="posProfile" />
+					</article>
 				</div>
 			</div>
 		</template>
@@ -72,6 +82,9 @@
 </template>
 
 <script setup>
+import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
+import SpgTransferInfo from "@/components/sale/SpgTransferInfo.vue";
+import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue";
 import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";
@@ -82,6 +95,7 @@ import { computed, ref, watch } from "vue";
 
 const props = defineProps({
 	modelValue: Boolean,
+	posProfile: String,
 	currency: {
 		type: String,
 		default: DEFAULT_CURRENCY,

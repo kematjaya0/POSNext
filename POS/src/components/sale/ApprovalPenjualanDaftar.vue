@@ -186,10 +186,10 @@ async function bukaRincian(doc) {
 async function aksi(doc, action, message) {
 	acting.value = doc.name;
 	try {
-		await action();
+		const result = await action();
 		tolak.name = "";
 		delete rincian[doc.name];
-		emit("done", { message });
+		emit("done", { message: message(result) });
 	} catch (err) {
 		emit("error", pesanDari(err));
 	} finally {
@@ -198,10 +198,10 @@ async function aksi(doc, action, message) {
 }
 
 function setujui(doc) {
-	return aksi(doc, () => approvalSetujui(doc.name), approvalSetujuiPesan(doc));
+	return aksi(doc, () => approvalSetujui(doc.name), (result) => approvalSetujuiPesan(doc, result));
 }
 
 function konfirmasiTolak(doc) {
-	return aksi(doc, () => approvalTolak(doc.name, tolak.alasan.trim()), approvalTolakPesan(doc));
+	return aksi(doc, () => approvalTolak(doc.name, tolak.alasan.trim()), () => approvalTolakPesan(doc));
 }
 </script>

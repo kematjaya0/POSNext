@@ -17,8 +17,8 @@ export async function decide(card, kind, { alasan = "", perlakuan = "" } = {}) {
 			return A.tuangBatalPesan(row)
 		case "approval_penjualan":
 			if (kind === "approve") {
-				await A.approvalSetujui(row.name)
-				return A.approvalSetujuiPesan(row)
+				const result = await A.approvalSetujui(row.name)
+				return A.approvalSetujuiPesan(row, result)
 			}
 			await A.approvalTolak(row.name, teks)
 			return A.approvalTolakPesan(row)

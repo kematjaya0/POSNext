@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	allocateQty,
 	expectedAllocation,
+	mixedTransferCashPriority,
 	needsOrderAllocation,
 	previewSaleSplit,
 	previewWarehousePick,
@@ -395,6 +396,34 @@ describe("transferByCompany", () => {
 			{ company: "BISC CV", mode: "B", amount: 180000 },
 		]);
 		expect(rows.filter((r) => r.company === "MJP PT").map((r) => r.amount)).toEqual([480000, 320000]);
+	});
+
+	it("shares cash and transfer proportionally across both invoices", () => {
+		const rows = transferByCompany(
+			[{ company: "PT", amount: 30000 }, { company: "CV", amount: 20000 }],
+			{ Tunai: 25000, "Transfer BCA": 25000 },
+			50000
+		);
+		expect(rows.filter(({ mode }) => mode === "Transfer BCA")).toEqual([
+			{ company: "PT", mode: "Transfer BCA", amount: 15000 },
+			{ company: "CV", mode: "Transfer BCA", amount: 10000 },
+		]);
+	});
+
+	it.each([
+		[25000, 25000, 0, { PT: 25000 }],
+		[15000, 35000, 0, { PT: 30000, CV: 5000 }],
+		[30000, 35000, 15000, { PT: 30000, CV: 5000 }],
+	])("uses net cash for CV first for cash %s, transfer %s, change %s", (cash, transfer, change, expected) => {
+		const groupTotals = [{ company: "PT", amount: 30000 }, { company: "CV", amount: 20000 }];
+		const amounts = { "Tunai Kasir": cash, BCA: transfer };
+		const policy = { cash_modes: ["Tunai Kasir"], transfer_modes: ["BCA"], first_companies: ["CV"] };
+		for (const groups of [groupTotals, [...groupTotals].reverse()]) {
+			const cashPriority = mixedTransferCashPriority(groups, amounts, policy);
+			const transfers = transferByCompany(groups, amounts, 50000, { cashPriority, change })
+				.filter(({ mode }) => mode === "BCA");
+			expect(Object.fromEntries(transfers.map(({ company, amount }) => [company, amount]))).toEqual(expected);
+		}
 	});
 
 	it("applies the invoice discount and keeps a single company on one account", () => {

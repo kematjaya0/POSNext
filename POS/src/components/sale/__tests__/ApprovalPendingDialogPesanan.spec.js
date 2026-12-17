@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { submits } = vi.hoisted(() => ({ submits: {} }));
 vi.mock("frappe-ui", () => ({
 	Dialog: { template: "<div><slot name='body' /></div>" },
-	Button: { props: ["loading"], template: "<button @click=\"$emit('click')\"><slot /></button>" },
+	Button: { props: ["loading"], template: "<button><slot /></button>" },
 	FeatherIcon: { template: "<i />" },
 	createResource: ({ url }) => ({
 		submit: vi.fn(async (args) => {
@@ -31,14 +31,15 @@ beforeEach(() => {
 });
 
 describe("ApprovalPendingDialog for a Pesanan", () => {
-	it("asks the server about the Sales Order, and tells the cart when it was approved", async () => {
-		submits.reply_get_pos_approval_status = { found: true, status: "Approved", invoice_submitted: true };
+	it("asks the server about the Sales Order and reports the status to the cart", async () => {
+		const status = { found: true, status: "Approved", invoice_submitted: true };
+		submits.reply_get_pos_approval_status = status;
 		const w = mountDialog({ name: "SO-1", doctype: "Sales Order", lines: [] });
 		await flushPromises();
 		await cekStatus(w).trigger("click");
 		await flushPromises();
 		expect(submits.get_pos_approval_status).toEqual({ invoice_name: "SO-1", doctype: "Sales Order" });
-		expect(w.emitted("approved")[0]).toEqual(["SO-1"]);
+		expect(w.emitted("status-checked")).toEqual([[status]]);
 	});
 
 	it("a sale of Sales Invoice keeps asking as an invoice", async () => {
@@ -48,17 +49,17 @@ describe("ApprovalPendingDialog for a Pesanan", () => {
 		await cekStatus(w).trigger("click");
 		await flushPromises();
 		expect(submits.get_pos_approval_status.doctype).toBe("Sales Invoice");
-		expect(w.emitted("approved")).toBeUndefined();
+		expect(w.emitted("status-checked")[0][0].status).toBe("Pending");
 	});
 
 	it("a rejection shows the reason", async () => {
-		submits.reply_get_pos_approval_status = { found: true, status: "Rejected", rejection_reason: "Margin tipis" };
+		const status = { found: true, status: "Rejected", rejection_reason: "Margin tipis" };
+		submits.reply_get_pos_approval_status = status;
 		const info = { name: "SO-1", doctype: "Sales Order", lines: [] };
 		const w = mountDialog(info);
 		await flushPromises();
 		await cekStatus(w).trigger("click");
 		await flushPromises();
-		expect(info.approval_rejected).toBe(true);
-		expect(info.rejection_reason).toBe("Margin tipis");
+		expect(w.emitted("status-checked")).toEqual([[status]]);
 	});
 });

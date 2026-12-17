@@ -24,7 +24,8 @@ export const tuangBatalPesan = (doc) =>
 export const approvalRincian = (name) => call(`${APPROVAL}.get_request_detail`, { name })
 export const approvalSetujui = (name) => call(`${APPROVAL}.approve`, { name })
 export const approvalTolak = (name, reason) => call(`${APPROVAL}.reject`, { name, reason })
-export const approvalSetujuiPesan = (doc) => __("Penjualan {0} disetujui.", [doc.sales_docname])
+export const approvalSetujuiPesan = (doc, result) =>
+	result?.release_message || __("Penjualan {0} disetujui.", [doc.sales_docname])
 export const approvalTolakPesan = (doc) =>
 	__("Penjualan {0} ditolak, kasir sudah diberi tahu.", [doc.sales_docname])
 

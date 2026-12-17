@@ -39,6 +39,7 @@ export function useInvoice() {
 	const couponCode = ref(null);
 	/** nextend POS Order (SPG order) this cart pays for - its rows are read-only */
 	const posOrder = ref(null);
+	const posOrderApprovalState = ref(null);
 	// Sales Person of the loaded SPG order - the invoice is credited to them
 	const posOrderSalesPerson = ref(null);
 	// Display name of that SPG (cart strip)
@@ -50,6 +51,7 @@ export function useInvoice() {
 	const directSalesPerson = ref(null);
 	/** nextend Pengiriman: Dikirim as the loaded order's SPG chose it ({ alamat, catatan }), null = taken along */
 	const posOrderDelivery = ref(null);
+	const spgFaktur = ref(null);
 	/** nextend Pengiriman: the sale's delivery as Sales Invoice fields, null = taken along */
 	const delivery = ref(null);
 	/** nextend Treasury: the transfer's sender/date/reference/proof as document fields, null = no transfer */
@@ -359,6 +361,7 @@ export function useInvoice() {
 	 *                            If null, removes the first item matching item_code.
 	 */
 	function removeItem(itemCode, uom = null) {
+		if (posOrderApprovalState.value) return;
 		let itemToRemove;
 		if (uom) {
 			itemToRemove = invoiceItems.value.find(
@@ -1701,6 +1704,7 @@ export function useInvoice() {
 				item.pos_order_chunks = row.chunks;
 				item.is_resolved_barcode = true;
 				item.pos_order_row = true;
+				item.pos_order_terms_locked = Boolean(order.approval_status);
 			}
 			if (row.addon_key && addonsByKey[row.addon_key]) {
 				item.addon_key = row.addon_key;
@@ -1724,9 +1728,11 @@ export function useInvoice() {
 		additionalDiscount.value = Number.parseFloat(order.discount_amount) || 0;
 		couponCode.value = editable ? null : order.coupon_code || null;
 		posOrder.value = editable ? null : order.name;
+		posOrderApprovalState.value = editable ? null : order.approval_status || null;
 		posOrderSalesPerson.value = editable ? null : order.sales_person || null;
 		posOrderSpgName.value = editable ? null : order.spg_name || order.sales_person || null;
 		posOrderCode.value = editable ? null : order.kode || order.name;
+		spgFaktur.value = order.faktur || null;
 		// The SPG's delivery choice follows the order both ways: into the
 		// cashier's payment dialog, and back to the SPG who reopens the order
 		posOrderDelivery.value = order.dikirim
@@ -1741,11 +1747,13 @@ export function useInvoice() {
 		additionalDiscount.value = 0;
 		couponCode.value = null;
 		posOrder.value = null;
+		posOrderApprovalState.value = null;
 		posOrderSalesPerson.value = null;
 		posOrderSpgName.value = null;
 		posOrderCode.value = null;
 		directSalesPerson.value = null;
 		posOrderDelivery.value = null;
+		spgFaktur.value = null;
 		delivery.value = null;
 		transfer.value = null;
 		faktur.value = null;
@@ -1777,11 +1785,13 @@ export function useInvoice() {
 		additionalDiscount.value = 0;
 		couponCode.value = null;
 		posOrder.value = null;
+		posOrderApprovalState.value = null;
 		posOrderSalesPerson.value = null;
 		posOrderSpgName.value = null;
 		posOrderCode.value = null;
 		directSalesPerson.value = null;
 		posOrderDelivery.value = null;
+		spgFaktur.value = null;
 		delivery.value = null;
 		transfer.value = null;
 		faktur.value = null;
@@ -1846,11 +1856,13 @@ export function useInvoice() {
 		additionalDiscount,
 		couponCode,
 		posOrder,
+		posOrderApprovalState,
 		posOrderSalesPerson,
 		posOrderSpgName,
 		posOrderCode,
 		directSalesPerson,
 		posOrderDelivery,
+		spgFaktur,
 		delivery,
 		transfer,
 		faktur,

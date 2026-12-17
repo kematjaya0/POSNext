@@ -615,6 +615,9 @@
 								:items="cartStore.invoiceItems"
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
+								:spg-faktur="currentSpgFaktur"
+								:spg-faktur-available="spgFakturAvailable"
+								@edit-spg-faktur="showSpgFaktur = true"
 								:subtotal="cartStore.subtotal"
 								:tax-amount="cartStore.totalTax"
 								:discount-amount="cartStore.totalDiscount"
@@ -666,6 +669,7 @@
 					<SpgOrdersPage
 						v-if="mobileTab === 'pesanan'"
 						ref="spgOrdersPageRef"
+						:pos-profile="shiftStore.profileName"
 						:currency="shiftStore.profileCurrency"
 						:highlight="lastSavedSpgOrder"
 						:editing="editingSpgOrder"
@@ -905,6 +909,9 @@
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
 								:spg-orders-count="spgOrdersCount"
+								:spg-faktur="currentSpgFaktur"
+								:spg-faktur-available="spgFakturAvailable"
+								@edit-spg-faktur="showSpgFaktur = true"
 								:spg-choices="directSpgChoices"
 								:subtotal="cartStore.subtotal"
 								:tax-amount="cartStore.totalTax"
@@ -1074,11 +1081,22 @@
 				:locked-sales-person="cartStore.posOrderSalesPerson"
 				:direct-sales-person="cartStore.directSalesPerson"
 				:order-delivery="cartStore.posOrderDelivery"
+				:order-faktur="currentSpgFaktur"
 				@payment-completed="handlePaymentCompleted"
 				@update:target-doctype="cartStore.setTargetDoctype"
 				@update-additional-discount="handleAdditionalDiscountUpdate"
 				@show-offers="uiStore.showOffersDialog = true"
 				@show-coupon="uiStore.showCouponDialog = true"
+			/>
+
+			<SpgFakturSheet
+				v-if="spgFakturAvailable"
+				v-model="showSpgFaktur"
+				:customer="selectedCustomerId"
+				:customer-label="cartStore.customer?.customer_name || selectedCustomerId"
+				:shift="shiftStore.currentShift?.name"
+				:request="currentSpgFaktur"
+				@save="cartStore.spgFaktur = $event"
 			/>
 
 			<!-- Customer Selection Dialog -->
@@ -1104,6 +1122,7 @@
 				@save="handleSaveSpgOrder"
 			/>
 			<SpgOrdersDialog
+				:pos-profile="shiftStore.profileName"
 				ref="spgOrdersDialogRef"
 				v-model="showSpgOrdersDialog"
 				:currency="shiftStore.profileCurrency"
@@ -1223,7 +1242,7 @@
 			<ApprovalPendingDialog
 				v-model="showApprovalDialog"
 				:info="approvalInfo"
-				@approved="handleApprovalCompleted"
+				@status-checked="handleApprovalStatus"
 				@cancelled="handleApprovalCancelled"
 			/>
 
@@ -1359,6 +1378,7 @@
 			<!-- Create/Edit Customer Dialog -->
 			<CreateCustomerDialog
 				v-model="uiStore.showCreateCustomerDialog"
+				:hide-faktur="shiftStore.isSpgMode"
 				:pos-profile="shiftStore.profileName"
 				:initial-name="uiStore.initialCustomerName"
 				:customer="editCustomer"
@@ -1782,6 +1802,7 @@ import SpgQueueDialog from "@/components/sale/SpgQueueDialog.vue";
 import { useBranchSpgs } from "@/composables/useBranchSpgs";
 import { useQueuePolling } from "@/composables/useQueuePolling";
 import SpgSaveOrderDialog from "@/components/sale/SpgSaveOrderDialog.vue";
+import SpgFakturSheet from "@/components/sale/SpgFakturSheet.vue";
 import SpgShiftDialog from "@/components/sale/SpgShiftDialog.vue";
 import { openSpgOrderSlipWindow, printSpgOrderSlip } from "@/utils/printSpgOrder";
 import { orderFromQrPayload } from "@/utils/posOrderCode";
@@ -1864,29 +1885,30 @@ const approvalInfo = ref({});
  */
 const APPROVAL_EVENT = "nextend_sales_approval_update";
 
-function handleApprovalRealtime(payload) {
-	// Only react to the sale this till is actually holding — the event is
-	// addressed to the user, and one cashier can have several tills open.
-	// A Sales Order grup (PT + CV) is held as one sale: the request may sit on any of them.
-	const held = [
-		approvalInfo.value?.name,
-		...(approvalInfo.value?.orders || []).map((order) => order.name),
-	];
-	if (!payload?.invoice || !held.includes(payload.invoice)) return;
-
-	if (payload.status === "Approved") {
-		showApprovalDialog.value = false;
-		handleApprovalCompleted(approvalInfo.value.name);
+async function handleApprovalRealtime(payload) {
+	if (payload?.pos_order && shiftStore.isSpgMode) {
+		refreshSpgOrders();
+		if (payload.status === "Approved") {
+			showSuccess(__("Pesanan {0} sudah disetujui dan siap dibayar di kasir", [payload.pos_order]));
+		} else {
+			showWarning(__("Pesanan {0} ditolak. Lihat alasannya di Pesanan Saya", [payload.pos_order]));
+		}
 		return;
 	}
-
-	if (payload.status === "Rejected") {
-		approvalInfo.value = {
-			...approvalInfo.value,
-			approval_rejected: true,
-			rejection_reason: payload.rejection_reason,
-		};
-		showWarning(__("Approval untuk {0} ditolak.", [payload.invoice]));
+	const info = approvalInfo.value;
+	const doctype = info.doctype || "Sales Invoice";
+	const names = [info.name, ...(info.orders || info.invoices || []).map((row) => row.name)];
+	if (!payload?.invoice || !names.includes(payload.invoice) || (payload.doctype && payload.doctype !== doctype)) return;
+	try {
+		const status = await call("nextend.sales_approval.pos_next_bridge.get_pos_approval_status", {
+			invoice_name: info.name,
+			doctype,
+		});
+		if (approvalInfo.value.name === info.name && (approvalInfo.value.doctype || "Sales Invoice") === doctype) {
+			await handleApprovalStatus(status);
+		}
+	} catch (error) {
+		log.warn("Failed to refresh approval status", error);
 	}
 }
 
@@ -2094,73 +2116,65 @@ function handleApprovalCancelled(invoiceName) {
 	showWarning(__("Transaksi {0} dibatalkan.", [invoiceName]));
 }
 
-/**
- * Fired when the cashier polls "Cek Status" and the document has since been
- * approved and auto-submitted. At that point the sale really is complete, so
- * the cart can be cleared and the receipt printed.
- */
-/**
- * An approved Sales Order grup gets the same "Sales Order berhasil dibuat" dialog
- * (names, kode grup, uang muka) as an order that was never held. Its sibling may
- * still wait for approval: then the pending dialog comes back instead.
- */
-async function showApprovedOrder(orderName) {
-	let status = null;
-	try {
-		status = await call("nextend.sales_approval.pos_next_bridge.get_pos_approval_status", {
-			invoice_name: orderName,
-			doctype: "Sales Order",
-		});
-	} catch (error) {
-		log.error("Approved order status error:", error);
-	}
-	const orders = status?.orders || [];
-	if (!status?.invoice_submitted || !orders.length) {
-		approvalInfo.value = { ...approvalInfo.value, pending_role: status?.pending_role };
-		showApprovalDialog.value = true;
+async function handleApprovalStatus(status) {
+	const info = approvalInfo.value;
+	if (!info.name || !status?.found) return;
+	const transaction = status.transaction;
+	const doctype = info.doctype || transaction?.doctype || "Sales Invoice";
+	const isOrder = doctype === "Sales Order";
+	const awaitingTransfer = status.status === "Approved" && transaction?.status === "menunggu_cek";
+	if (!awaitingTransfer && (!status.invoice_submitted || (isOrder && !status.orders?.length))) {
+		if (isOrder && status.status === "Pending") showApprovalDialog.value = true;
+		approvalInfo.value = {
+			...info,
+			approval_status: status.status,
+			approval_rejected: status.status === "Rejected",
+			release_message: status.release_message,
+			pending_role: status.pending_role,
+			rejection_reason: status.rejection_reason,
+		};
+		if (status.status === "Rejected" && !showApprovalDialog.value) {
+			showWarning(__("Approval untuk {0} ditolak.", [info.name]));
+		}
 		return;
 	}
-	const total = orders.reduce((sum, o) => sum + (o.rounded_total || o.grand_total || 0), 0);
-	const paid = orders.reduce((sum, o) => sum + (o.advance_paid || 0), 0);
-	uiStore.showSuccess(
-		orders.map((o) => o.name),
-		total,
-		paid,
-		{ doctype: "Sales Order", kodeGrup: orders[0].nextend_kode_grup || "" }
-	);
-	const names = orders.map((o) => o.name).join(" + ");
-	showSuccess(__("Approval selesai. Sales Order {0} terbit.", [names]));
-}
 
-async function handleApprovalCompleted(invoiceName) {
-	cartStore.clearCart();
-	previousCartHash = "";
-
-	// Price approved, but a transfer still waits for treasury (D3: approval first).
-	const doctype = approvalInfo.value?.doctype || "Sales Invoice";
-	const cek = offlineStore.isOffline ? null : await cekBayar.statusCek(invoiceName, { silent: true, doctype });
-	if (cek?.status === "menunggu_cek") {
-		bukaCek(cek);
+	showApprovalDialog.value = false;
+	approvalInfo.value = {};
+	if (info.cartHash === computeCartHash()) {
+		cartStore.clearCart();
+		previousCartHash = "";
+	}
+	if (awaitingTransfer) {
+		bukaCek(transaction);
 		loadMenunggu();
 		return;
 	}
 
-	if (doctype === "Sales Order") {
-		await showApprovedOrder(invoiceName);
+	handleCekChanged(transaction);
+	if (isOrder) {
+		const orders = status.orders;
+		const names = orders.map((order) => order.name);
+		const total = orders.reduce((sum, o) => sum + (o.rounded_total || o.grand_total || 0), 0);
+		const paid = orders.reduce((sum, o) => sum + (o.advance_paid || 0), 0);
+		uiStore.showSuccess(names, total, paid, { doctype, kodeGrup: orders[0].nextend_kode_grup || "" });
+		showSuccess(__("Approval selesai. Sales Order {0} terbit.", [names.join(" + ")]));
 		return;
 	}
 
-	try {
-		await handlePrintInvoice({ name: invoiceName });
-		showSuccess(__("Approval selesai. Invoice {0} dicetak.", [invoiceName]));
-	} catch (error) {
-		log.error("Approval print error:", error);
-		showWarning(__("Approval selesai untuk {0}, tetapi cetak gagal.", [invoiceName]));
+	const names = transaction?.invoices?.map((row) => row.name) || [info.name];
+	uiStore.showSuccess(names, transaction?.grand_total || 0, transaction?.dibayar, {
+		doctype,
+		kodeGrup: transaction?.kode_grup,
+	});
+	if (shiftStore.autoPrintEnabled || posSettingsStore.silentPrint) {
+		try {
+			await printInvoices(names, { doctype, throwOnError: true });
+		} catch (error) {
+			log.error("Approval print error:", error);
+			showWarning(__("Dokumen sudah terbit. Gunakan tombol Cetak untuk mencoba lagi."));
+		}
 	}
-
-	loadInvoiceHistoryData().catch((err) =>
-		log.debug("Background invoice cache refresh failed:", err)
-	);
 }
 import { useToast } from "@/composables/useToast";
 import { confirmAction } from "@/composables/useConfirm";
@@ -2545,6 +2559,25 @@ watch(mobileTab, (tab) => {
 });
 // SPG: order saved on this phone, shown first (with its QR) in "Pesanan Saya"
 const lastSavedSpgOrder = ref(null);
+const showSpgFaktur = ref(false);
+const selectedCustomerId = computed(() => cartStore.customer?.name || cartStore.customer || "");
+const currentSpgFaktur = computed(() =>
+	cartStore.spgFaktur?.customer === selectedCustomerId.value ? cartStore.spgFaktur : null
+);
+const spgFakturAvailable = computed(() => {
+	if (!shiftStore.isSpgMode || offlineStore.isOffline || !shiftStore.currentShift?.name ||
+		!selectedCustomerId.value || selectedCustomerId.value === shiftStore.profileCustomer) return false;
+	const { groups, native } = cartStore.saleSplit;
+	const allocations = groups.length ? groups : [stockStore.scope.companyByWarehouse[native]];
+	return allocations.some((allocation) => allocation?.is_pkp == null || Number(allocation.is_pkp));
+});
+watch(selectedCustomerId, () => {
+	showSpgFaktur.value = false;
+	if (shiftStore.isSpgMode && !currentSpgFaktur.value) cartStore.spgFaktur = null;
+});
+watch(spgFakturAvailable, (available) => {
+	if (!available) showSpgFaktur.value = false;
+});
 const spgOrdersPageRef = ref(null);
 const tintaInitialTab = ref("tuang");
 const installSheetRef = ref(null);
@@ -3748,6 +3781,22 @@ async function handleProceedToPayment() {
 		showSpgSaveDialog.value = true;
 		return;
 	}
+	if (cartStore.posOrderApprovalState) {
+		if (offlineStore.isOffline) {
+			showWarning(__("Sambungkan POS ke internet untuk memeriksa pesanan sebelum pembayaran"));
+			return;
+		}
+		try {
+			const order = await call("nextend.pos_order.get_order", { name: cartStore.posOrderCode });
+			if (order?.status !== "Pending") {
+				showError(__("Pesanan {0} sudah tidak tersedia di kasir", [cartStore.posOrderCode]));
+				return;
+			}
+		} catch (error) {
+			showError(error?.messages?.[0] || error?.message || __("Gagal memeriksa pesanan"));
+			return;
+		}
+	}
 
 	const customerValue = cartStore.customer?.name || cartStore.customer;
 	if (!customerValue && !shiftStore.profileCustomer) {
@@ -3766,7 +3815,7 @@ async function handleProceedToPayment() {
 		console.error("Failed to revalidate offers before payment:", error);
 	}
 
-	cartStore.dropOutOfStockFreeItems();
+	if (!cartStore.posOrderApprovalState) cartStore.dropOutOfStockFreeItems();
 	if (cartStore.isEmpty) {
 		showWarning(__("Please add items to cart before proceeding to payment"));
 		return;
@@ -3798,10 +3847,8 @@ async function handlePosOrderScanned(code) {
 		try {
 			order = await call("nextend.pos_order.get_order", { name: code.name });
 		} catch (error) {
-			if (!code.payload) {
-				showError(error?.messages?.[0] || error?.message || __("Pesanan tidak ditemukan"));
-				return;
-			}
+			showError(error?.messages?.[0] || error?.message || __("Pesanan tidak ditemukan"));
+			return;
 		}
 		if (order && order.status !== "Pending") {
 			showError(__("Pesanan {0} sudah {1}", [order.kode || order.name, __(order.status)]));
@@ -3809,6 +3856,10 @@ async function handlePosOrderScanned(code) {
 		}
 	}
 	if (!order) {
+		if (code.payload?.a) {
+			showWarning(__("Sambungkan POS ke internet untuk memeriksa pesanan ini"));
+			return;
+		}
 		if (!code.payload) {
 			showWarning(__("Sedang offline - scan QR pesanan (bukan nomornya)"));
 			return;
@@ -3924,6 +3975,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 	}
 
 	const customer = cartStore.customer?.name || cartStore.customer;
+	const faktur = spgFakturAvailable.value ? currentSpgFaktur.value : null;
 	const items = cartStore.formatItemsForSubmission(cartStore.invoiceItems).map((row) => ({
 		...row,
 		addon_item: row.custom_addon_item,
@@ -3948,6 +4000,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 				coupon_code:
 					cartStore.appliedCoupon?.code || cartStore.appliedCoupon?.name || null,
 				...delivery,
+				...(faktur ? { minta_faktur: 1, data_faktur: faktur.changes } : {}),
 				items,
 				expected_allocation: cartStore.getExpectedAllocation(),
 			}),
@@ -3957,7 +4010,11 @@ async function handleSaveSpgOrder(delivery = {}) {
 		cartStore.clearCart();
 		previousCartHash = "";
 		await cartStore.setDefaultCustomer();
-		showSuccess(__("Pesanan {0} tersimpan", [order.kode || order.name]));
+		if (order.approval_status === "Pending") {
+			showSuccess(__("Pesanan {0} diajukan untuk persetujuan", [order.kode || order.name]));
+		} else {
+			showSuccess(__("Pesanan {0} tersimpan", [order.kode || order.name]));
+		}
 		haptic(20);
 		refreshSpgOrders();
 
@@ -3965,6 +4022,11 @@ async function handleSaveSpgOrder(delivery = {}) {
 			lastSavedSpgOrder.value = order;
 			uiStore.setMobileTab("items");
 			mobileTab.value = "pesanan";
+			return;
+		}
+		if (!order.qr_svg) {
+			printWindow?.close();
+			showSpgOrdersDialog.value = true;
 			return;
 		}
 		try {
@@ -4009,6 +4071,14 @@ async function handleErrorRetry() {
 
 async function handlePaymentCompleted(paymentData) {
 	try {
+		if (offlineStore.isOffline && paymentData.payments?.some((payment) => payment.is_customer_credit)) {
+			showWarning(__("Sambungkan POS ke internet untuk memakai saldo kredit pelanggan"));
+			return;
+		}
+		if (cartStore.posOrderApprovalState && offlineStore.isOffline) {
+			showWarning(__("Sambungkan POS ke internet untuk menyelesaikan pembayaran pesanan ini"));
+			return;
+		}
 		const customerValue = cartStore.customer?.name || cartStore.customer;
 		if (!customerValue && !shiftStore.profileCustomer) {
 			showWarning(__("Please select a customer before proceeding"));
@@ -4198,7 +4268,7 @@ async function handlePaymentCompleted(paymentData) {
 			// The invoice exists only as a DRAFT: no stock moved, no payment is
 			// final, so this must not fall through to the success/print path.
 			if (result?.requires_approval) {
-				approvalInfo.value = { ...result };
+				approvalInfo.value = { ...result, cartHash: computeCartHash() };
 				showApprovalDialog.value = true;
 				uiStore.showPaymentDialog = false;
 				// The cart is deliberately left intact: if the approver rejects,

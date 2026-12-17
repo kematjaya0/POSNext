@@ -2118,8 +2118,11 @@ async function handleApprovalStatus(status) {
 	const info = approvalInfo.value;
 	if (!info.name || !status?.found) return;
 	const transaction = status.transaction;
+	const doctype = info.doctype || transaction?.doctype || "Sales Invoice";
+	const isOrder = doctype === "Sales Order";
 	const awaitingTransfer = status.status === "Approved" && transaction?.status === "menunggu_cek";
-	if (!status.invoice_submitted && !awaitingTransfer) {
+	if (!awaitingTransfer && (!status.invoice_submitted || (isOrder && !status.orders?.length))) {
+		if (isOrder && status.status === "Pending") showApprovalDialog.value = true;
 		approvalInfo.value = {
 			...info,
 			approval_status: status.status,
@@ -2146,9 +2149,18 @@ async function handleApprovalStatus(status) {
 		return;
 	}
 
-	const doctype = transaction?.doctype || info.doctype || "Sales Invoice";
-	const names = transaction?.invoices?.map((row) => row.name) || [info.name];
 	handleCekChanged(transaction);
+	if (isOrder) {
+		const orders = status.orders;
+		const names = orders.map((order) => order.name);
+		const total = orders.reduce((sum, o) => sum + (o.rounded_total || o.grand_total || 0), 0);
+		const paid = orders.reduce((sum, o) => sum + (o.advance_paid || 0), 0);
+		uiStore.showSuccess(names, total, paid, { doctype, kodeGrup: orders[0].nextend_kode_grup || "" });
+		showSuccess(__("Approval selesai. Sales Order {0} terbit.", [names.join(" + ")]));
+		return;
+	}
+
+	const names = transaction?.invoices?.map((row) => row.name) || [info.name];
 	uiStore.showSuccess(names, transaction?.grand_total || 0, transaction?.dibayar, {
 		doctype,
 		kodeGrup: transaction?.kode_grup,

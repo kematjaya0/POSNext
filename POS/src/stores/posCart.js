@@ -4,7 +4,10 @@ import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSShiftStore } from "@/stores/posShift";
 import { parseError } from "@/utils/errorHandler";
 import { unwrapCouponValidation } from "@/utils/invoice";
-import { shouldValidateItemStock, checkStockAvailability } from "@/utils/stockValidator";
+import {
+	orderOnlyItems,
+	orderOnlyReason as buildOrderOnlyReason,
+} from "@/utils/stockValidator";
 import {
 	expectedAllocation,
 	needsAllocation,
@@ -135,7 +138,6 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		delivery,
 		transfer,
 		faktur,
-		dpSplit,
 		loadPosOrder,
 	} = useInvoice();
 
@@ -153,6 +155,8 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	const selectionMode = ref("uom"); // 'uom' or 'variant'
 	const currentDraftId = ref(null);
 	const targetDoctype = ref("Sales Invoice");
+	// True while the stock lock (not the cashier) is what put the cart on "Sales Order"
+	let lockSetOrder = false;
 
 	// Offer processing state management
 	const offerProcessingState = ref({
@@ -319,63 +323,68 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			).size > 1
 	);
 
-	// The cart keeps a sale within the branch stock. A Sales Order may exceed it:
-	// nextend books the shortfall on the item's order company (plan 2026-11-27 K5).
+	// Free items still follow the old rule (dropped from a sale when out of
+	// stock); a Sales Order never drops them.
 	function enforceStock() {
 		return settingsStore.shouldEnforceStockValidation() && targetDoctype.value !== "Sales Order";
 	}
 
-	// Actions
-	function addItem(item, qty = 1, _autoAdd = false, currentProfile = null) {
-		if (
-			currentProfile &&
-			enforceStock() &&
-			shouldValidateItemStock(item)
-		) {
-			// Account for quantity already in the cart for this item
-			const itemUom = item.uom || item.stock_uom;
-			const existing = invoiceItems.value.find(
-				(i) => i.item_code === item.item_code && i.uom === itemUom
-			);
-			const totalQty = (existing ? existing.quantity : 0) + qty;
-			const warehouse = item.warehouse || currentProfile.warehouse;
+	// Items whose cart quantity exceeds the stock of the whole territory
+	// (branch + the companies' other warehouses). Recomputed from the live stock
+	// store (realtime) whenever the cart or the stock changes - never a flag that
+	// sticks. Offline it reads the last copy of the stock.
+	const orderOnlyShort = computed(() => {
+		// A profile without Sales Orders has nowhere to send a short basket
+		if (!settingsStore.shouldEnforceStockValidation() || !settingsStore.allowSalesOrder) return [];
+		return orderOnlyItems(invoiceItems.value, (itemCode) => {
+			const entry = stockStore.server?.get?.(itemCode);
+			return entry ? (Number(entry.qty) || 0) + (Number(entry.outside) || 0) : null;
+		});
+	});
+	const orderOnlyReason = computed(() => buildOrderOnlyReason(orderOnlyShort.value));
+	// "Sales Order" while the stock forces it, else null (the cashier chooses)
+	const lockedDoctype = computed(() => (orderOnlyShort.value.length ? "Sales Order" : null));
+	// Offline: the lock rests on the last stock copy. offlineState is a plain
+	// object, so its flag is mirrored into a ref for the computed to react.
+	const isOffline = ref(offlineState.isOffline);
+	offlineState.subscribe((state) => {
+		isOffline.value = state.isOffline;
+	});
+	const stockLockOfflineNote = computed(() =>
+		isOffline.value && invoiceItems.value.length
+			? __("Sedang offline, stok yang tampil adalah data terakhir dan mungkin sudah berubah.")
+			: ""
+	);
 
-			const check = checkStockAvailability(item, totalQty, warehouse);
-			if (!check.available) {
-				throw new Error(check.error);
+	watch(
+		lockedDoctype,
+		(locked) => {
+			if (locked) {
+				if (targetDoctype.value !== locked) {
+					targetDoctype.value = locked;
+					lockSetOrder = true;
+				}
+			} else if (lockSetOrder) {
+				// The lock moved the cashier to Pesanan: give Nota back, but never
+				// override a choice the cashier made
+				lockSetOrder = false;
+				if (targetDoctype.value === "Sales Order") targetDoctype.value = "Sales Invoice";
 			}
-		}
+		},
+		{ immediate: true, flush: "sync" }
+	);
 
+	// Actions
+	function addItem(item, qty = 1, _autoAdd = false, _currentProfile = null) {
+		// No stock check: a basket above the stock is locked to a Sales Order
 		addItemToInvoice(item, qty);
 	}
 
 	/**
-	 * Update item quantity with stock validation.
-	 * Wraps useInvoice.updateItemQuantity to enforce stock limits
-	 * when the user clicks +/- or types a new quantity.
+	 * Update item quantity. Going above the stock is allowed: the cart then
+	 * locks to a Sales Order (orderOnlyShort).
 	 */
 	function updateItemQuantity(itemCode, quantity, uom = null) {
-		const item = uom
-			? invoiceItems.value.find((i) => i.item_code === itemCode && i.uom === uom)
-			: invoiceItems.value.find((i) => i.item_code === itemCode);
-
-		if (!item) return baseUpdateItemQuantity(itemCode, quantity, uom);
-
-		const newQty = Number.parseFloat(quantity) || 1;
-
-		// Only validate when quantity is increasing
-		if (
-			newQty > item.quantity &&
-			enforceStock() &&
-			shouldValidateItemStock(item)
-		) {
-			const check = checkStockAvailability(item, newQty);
-			if (!check.available) {
-				showWarning(check.error);
-				return;
-			}
-		}
-
 		baseUpdateItemQuantity(itemCode, quantity, uom);
 	}
 
@@ -390,6 +399,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		appliedOffers.value = [];
 		appliedCoupon.value = null;
 		currentDraftId.value = null;
+		lockSetOrder = false;
 		targetDoctype.value = "Sales Invoice";
 		lastSkippedFreeKey = "";
 
@@ -403,6 +413,9 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	}
 
 	function setTargetDoctype(doctype) {
+		// A short basket stays a Sales Order; otherwise this is the cashier's choice
+		if (lockedDoctype.value) return;
+		lockSetOrder = false;
 		targetDoctype.value = doctype;
 	}
 
@@ -2419,19 +2432,6 @@ export const usePOSCartStore = defineStore("posCart", () => {
 				}
 			}
 
-			// Validate stock if quantity is being increased
-			if (
-				updates.quantity !== undefined &&
-				updates.quantity > cartItem.quantity &&
-				enforceStock() &&
-				shouldValidateItemStock(cartItem)
-			) {
-				const check = checkStockAvailability(cartItem, updates.quantity);
-				if (!check.available) {
-					throw new Error(check.error);
-				}
-			}
-
 			if (updates.pricing_context !== undefined) cartItem.pricing_context = updates.pricing_context;
 			if (updates.pricing_territory !== undefined) cartItem.pricing_territory = updates.pricing_territory;
 			// Apply other updates
@@ -3048,12 +3048,15 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		delivery,
 		transfer,
 		faktur,
-		dpSplit,
 		loadPosOrder,
 		getExpectedAllocation,
 
 		// Sales Order feature
 		enforceStock,
+		orderOnlyShort,
+		orderOnlyReason,
+		lockedDoctype,
+		stockLockOfflineNote,
 		targetDoctype,
 		setTargetDoctype,
 		createSalesOrder,

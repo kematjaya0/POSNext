@@ -180,7 +180,10 @@ async function cancelTransaction() {
 
 	cancelling.value = true;
 	try {
-		await cancelResource.submit({ invoice_name: props.info.name });
+		await cancelResource.submit({
+			invoice_name: props.info.name,
+			doctype: props.info.doctype || "Sales Invoice",
+		});
 		emit("cancelled", props.info.name);
 		close();
 	} finally {

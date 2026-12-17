@@ -52,7 +52,7 @@ async function open({ phone, width, props = {} }) {
 			items: [{ item_code: "A", qty: 1 }],
 			...props,
 		},
-		global: { mocks: { __: globalThis.__ }, stubs: { DpSplitInput: true, DeliveryAddressFields: true } },
+		global: { mocks: { __: globalThis.__ }, stubs: { DeliveryAddressFields: true } },
 	});
 	await flushPromises();
 	await w.setProps({ modelValue: true });

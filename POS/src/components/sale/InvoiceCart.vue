@@ -243,13 +243,16 @@
 								<button
 									type="button"
 									@click="selectDocType('Sales Invoice')"
+									:disabled="Boolean(cartStore.lockedDoctype)"
 									class="px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-all duration-200 flex items-center gap-1"
 									:class="
 										cartStore.targetDoctype === 'Sales Invoice'
 											? 'bg-white text-blue-600 shadow-sm'
-											: 'text-gray-500 hover:text-gray-700'
+											: cartStore.lockedDoctype
+												? 'text-gray-300 cursor-not-allowed'
+												: 'text-gray-500 hover:text-gray-700'
 									"
-									:title="__('Sales Invoice')"
+									:title="cartStore.orderOnlyReason || __('Sales Invoice')"
 								>
 									<svg
 										class="w-3.5 h-3.5"
@@ -373,13 +376,16 @@
 							<button
 								type="button"
 								@click="selectDocType('Sales Invoice')"
+								:disabled="Boolean(cartStore.lockedDoctype)"
 								class="h-full px-2.5 text-xs font-semibold rounded-lg transition-all duration-200 flex items-center gap-1.5"
 								:class="
 									cartStore.targetDoctype === 'Sales Invoice'
 										? 'bg-white text-blue-600 shadow-sm'
-										: 'text-gray-500 hover:text-gray-700'
+										: cartStore.lockedDoctype
+											? 'text-gray-300 cursor-not-allowed'
+											: 'text-gray-500 hover:text-gray-700'
 								"
-								:title="__('Sales Invoice')"
+								:title="cartStore.orderOnlyReason || __('Sales Invoice')"
 							>
 								<svg
 									class="w-4 h-4"
@@ -535,6 +541,18 @@
 					</button>
 				</div>
 			</div>
+		</div>
+
+		<!-- Stock lock: a basket above the territory stock can only be a Pesanan -->
+		<div
+			v-if="cartStore.orderOnlyReason || cartStore.stockLockOfflineNote"
+			class="px-2 py-1.5 border-b border-orange-200 bg-orange-50 text-[11px] leading-snug text-orange-800 space-y-0.5"
+			data-test="order-only-banner"
+		>
+			<p v-if="cartStore.orderOnlyReason" class="font-semibold">
+				{{ cartStore.orderOnlyReason }}
+			</p>
+			<p v-if="cartStore.stockLockOfflineNote">{{ cartStore.stockLockOfflineNote }}</p>
 		</div>
 
 		<!-- Action Buttons Section -->

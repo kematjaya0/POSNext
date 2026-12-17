@@ -435,18 +435,7 @@
 							{{ blockReason }}
 						</p>
 
-						<p v-if="!ruangDp && !grup.dibekukan" class="text-xs text-gray-500">
-							{{ __("Tidak ada sisa pesanan yang belum dikirim untuk diberi DP.") }}
-						</p>
 						<div class="flex flex-wrap gap-2">
-							<Button
-								variant="subtle"
-								size="lg"
-								:disabled="saving || !ruangDp || grup.dibekukan"
-								@click="showTambahDp = true"
-							>
-								{{ __("Tambah DP") }}
-							</Button>
 							<Button
 								v-if="!grup.dibekukan && !formTutup"
 								variant="subtle"
@@ -508,14 +497,6 @@
 		@payment-completed="bayar"
 	/>
 
-	<TambahDpDialog
-		v-model="showTambahDp"
-		:grup="grup"
-		:pos-profile="posProfile"
-		:currency="currency"
-		@saved="cari"
-		@menunggu="(result) => emit('menunggu', result)"
-	/>
 </template>
 
 <script setup>
@@ -526,7 +507,6 @@ import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
-import TambahDpDialog from "@/components/sale/TambahDpDialog.vue";
 import PilihanDana from "@/components/sale/PilihanDana.vue";
 
 const METHOD = "nextend.penjualan_grup.api";
@@ -552,7 +532,6 @@ const error = ref("");
 const loading = ref(false);
 const saving = ref(false);
 const showPayment = ref(false);
-const showTambahDp = ref(false);
 const menandai = ref(false);
 // Close the order and refund the unused down payment (nextend tutup)
 const formTutup = ref(false);
@@ -599,10 +578,6 @@ const totalSisa = computed(
 		orders.value.reduce((sum, order) => sum + Number(order.sisa || 0), 0)
 );
 const allItems = computed(() => orders.value.flatMap((order) => order.items));
-// Undelivered goods not yet covered by a down payment (nextend ruang_dp)
-const ruangDp = computed(() =>
-	orders.value.reduce((sum, order) => sum + Number(order.ruang_dp || 0), 0)
-);
 const pilihan = computed(() =>
 	Object.fromEntries(
 		allItems.value

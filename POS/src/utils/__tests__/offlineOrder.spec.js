@@ -12,22 +12,19 @@ describe("offlineOrderFields", () => {
 			offlineOrderFields({
 				targetDoctype: "Sales Order",
 				deliveryDate: "2026-12-01",
-				dpSplit: { PT: 600000, CV: 400000 },
 				expectedAllocation: [["PAIL", "UTAMA - MJP", 15]],
 			})
 		).toEqual({
 			doctype: "Sales Order",
 			delivery_date: "2026-12-01",
-			nextend_dp_split: JSON.stringify({ PT: 600000, CV: 400000 }),
 			expected_allocation: [["PAIL", "UTAMA - MJP", 15]],
 		});
 	});
 
-	it("sends no split or allocation it does not have", () => {
+	it("sends no allocation it does not have", () => {
 		expect(offlineOrderFields({ targetDoctype: "Sales Order" })).toEqual({
 			doctype: "Sales Order",
 			delivery_date: null,
-			nextend_dp_split: null,
 			expected_allocation: null,
 		});
 	});

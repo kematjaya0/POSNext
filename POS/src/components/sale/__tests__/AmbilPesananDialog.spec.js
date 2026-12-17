@@ -21,13 +21,6 @@ vi.mock("frappe-ui", () => ({
 		emits: ["click"],
 	},
 }));
-vi.mock("@/components/sale/TambahDpDialog.vue", () => ({
-	default: {
-		props: ["modelValue", "grup"],
-		emits: ["update:modelValue", "saved"],
-		template: `<div v-if="modelValue" class="stub-dp">DP {{ grup?.kode_grup }}<button @click="$emit('saved')">DP tersimpan</button></div>`,
-	},
-}));
 vi.mock("@/components/sale/PaymentDialog.vue", () => ({
 	default: {
 		props: [
@@ -485,28 +478,11 @@ describe("AmbilPesananDialog", () => {
 		expect(showError).toHaveBeenCalledWith(expect.stringContaining("Minimal bayar"));
 	});
 
-	it("membuka Tambah DP dan memuat ulang pesanan setelah DP tersimpan", async () => {
+	it("tidak ada lagi tombol Tambah DP: pesanan baru lunas saat dibuat", async () => {
 		const wrapper = await open();
 		await cari(wrapper);
-		const sebelum = call.mock.calls.filter(([m]) => m.endsWith("get_pesanan_grup")).length;
-		await tombol(wrapper, "Tambah DP").trigger("click");
-		await flushPromises();
-		expect(wrapper.find(".stub-dp").text()).toContain("DP SOG5");
-		await tombol(wrapper, "DP tersimpan").trigger("click");
-		await flushPromises();
-		expect(call.mock.calls.filter(([m]) => m.endsWith("get_pesanan_grup")).length).toBe(sebelum + 1);
-	});
-
-	it("Tambah DP nonaktif dengan alasan bila semua barang sudah ditagih", async () => {
-		const habis = { ...GRUP, orders: GRUP.orders.map((o) => ({ ...o, ruang_dp: 0 })) };
-		call.mockImplementation(async (method) => {
-			if (method.endsWith("get_pesanan_grup")) return habis;
-			if (method.endsWith("pratinjau_pengiriman")) return preview;
-		});
-		const wrapper = await open();
-		await cari(wrapper);
-		expect(tombol(wrapper, "Tambah DP").attributes("disabled")).toBeDefined();
-		expect(wrapper.text()).toContain("Tidak ada sisa pesanan yang belum dikirim untuk diberi DP");
+		expect(tombol(wrapper, "Tambah DP")).toBeUndefined();
+		expect(wrapper.text()).not.toContain("Tambah DP");
 	});
 
 	// --- SO offline: Perlu Dicek (plan 2026-11-29 Fase 6) ------------------------
@@ -591,7 +567,7 @@ describe("AmbilPesananDialog", () => {
 		expect(wrapper.find('[data-test="tutup-beku"]').text()).toContain("Barang habis");
 	});
 
-	it("grup yang dibekukan tidak bisa dikirim atau ditambah DP, dengan alasannya", async () => {
+	it("grup yang dibekukan tidak bisa dikirim, dengan alasannya", async () => {
 		call.mockImplementation(async (method) => {
 			if (method.endsWith("get_pesanan_grup")) return beku();
 			if (method.endsWith("pratinjau_pengiriman")) return preview;
@@ -600,7 +576,6 @@ describe("AmbilPesananDialog", () => {
 		await cari(wrapper);
 		expect(call.mock.calls.some(([m]) => m.endsWith("pratinjau_pengiriman"))).toBe(false);
 		expect(tombol(wrapper, "Bayar").attributes("disabled")).toBeDefined();
-		expect(tombol(wrapper, "Tambah DP").attributes("disabled")).toBeDefined();
 		expect(tombol(wrapper, "Tutup Pesanan")).toBeUndefined();
 		expect(wrapper.find('[data-test="kirim-blok"]').text()).toContain("sedang ditutup");
 		expect(wrapper.text()).toContain("Menunggu keputusan Kepala Toko");

@@ -1337,7 +1337,6 @@ import {
 	runWhenIdle,
 } from "@/utils/lowEndOptimizations";
 import { performanceConfig } from "@/utils/performanceConfig";
-import { shouldValidateItemStock } from "@/utils/stockValidator";
 
 const props = defineProps({
 	posProfile: String,
@@ -1394,7 +1393,7 @@ function stockBreakdown(item) {
 }
 const settingsStore = usePOSSettingsStore();
 const cartStore = usePOSCartStore(); // PPN badge
-const { showError, showWarning } = useToast();
+const { showWarning } = useToast();
 const { isAnyDialogOpen } = useDialogState();
 
 // Use Pinia store
@@ -1784,32 +1783,13 @@ function clearLongPress() {
 }
 
 /**
- * Validates stock and emits item-selected if valid
+ * Emits item-selected (stock never blocks: a short basket becomes a Sales Order)
  * @param {Object} item - Item to select
  * @param {boolean} autoAdd - Auto-add flag for barcode scanning
  * @returns {boolean} - True if item was emitted, false if blocked
  */
 function selectItem(item, autoAdd = false) {
 	if (!item) return false;
-
-	// Early out-of-stock guard — full qty validation happens in cartStore.addItem()
-	if (
-		!item.has_variants &&
-		settingsStore.shouldEnforceStockValidation() &&
-		shouldValidateItemStock(item)
-	) {
-		// Stock only in other session warehouses still opens the item dialog
-		const qty = (item.actual_qty ?? item.stock_qty ?? 0) + (item.outside_qty || 0);
-		if (qty <= 0) {
-			showError(
-				__('"{0}" is out of stock in warehouse "{1}".', [
-					item.item_name,
-					item.warehouse || "",
-				])
-			);
-			return false;
-		}
-	}
 
 	emit("item-selected", item, autoAdd);
 	return true;

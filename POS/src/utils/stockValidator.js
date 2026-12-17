@@ -72,6 +72,73 @@ export function cartStockQty(cartItems, itemCode) {
 }
 
 /**
+ * Stock of an item across the whole territory (plan 2026-12-16 K1): the
+ * branch's warehouses (`actual_qty`) plus the same companies' warehouses
+ * elsewhere in the territory (`outside_qty`), in stock UOM.
+ *
+ * @param {Object} item - Item payload or cart row
+ * @returns {number}
+ */
+export function territoryQty(item) {
+	return (Number(item?.actual_qty ?? item?.stock_qty ?? 0) || 0) + (Number(item?.outside_qty) || 0);
+}
+
+/**
+ * Cart items whose total quantity exceeds the territory stock. Such a basket
+ * can only become a Sales Order. Rows are summed per item_code across UOMs and
+ * lines (stock UOM). Free items, bundles and anything `shouldValidateItemStock`
+ * skips (non-stock, batch/serial, SPG order rows) never count.
+ *
+ * @param {Array} cartItems - posCart invoiceItems
+ * @param {(itemCode: string) => number|null} [stockOf] - live territory stock
+ *   (stock store); null/undefined falls back to the row's own snapshot
+ * @returns {Array<{item_code: string, item_name: string, requested: number, available: number, uom: string}>}
+ */
+export function orderOnlyItems(cartItems, stockOf) {
+	const byItem = new Map();
+	for (const row of cartItems || []) {
+		if (!row?.item_code || row.is_free_item || row.is_bundle) continue;
+		if (!shouldValidateItemStock(row)) continue;
+		const qty = (Number(row.quantity) || 0) * (Number(row.conversion_factor) || 1);
+		if (qty <= 0) continue;
+		const entry = byItem.get(row.item_code);
+		if (entry) entry.requested += qty;
+		else byItem.set(row.item_code, { row, requested: qty });
+	}
+	const short = [];
+	for (const [item_code, { row, requested }] of byItem) {
+		const live = stockOf ? stockOf(item_code) : null;
+		const available = live ?? territoryQty(row);
+		if (requested > available) {
+			short.push({
+				item_code,
+				item_name: row.item_name || item_code,
+				requested,
+				available: Math.max(0, available),
+				uom: row.stock_uom || "",
+			});
+		}
+	}
+	return short;
+}
+
+/**
+ * Plain-Indonesian reason a basket is locked to a Sales Order, readable to the
+ * customer. Names the first short item (and how many more).
+ *
+ * @param {ReturnType<typeof orderOnlyItems>} shortItems
+ * @returns {string} "" when nothing is short
+ */
+export function orderOnlyReason(shortItems) {
+	if (!shortItems?.length) return "";
+	const [first, ...rest] = shortItems;
+	const fmt = (n) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+	const unit = first.uom ? ` ${first.uom}` : "";
+	const more = rest.length ? ` Ada ${rest.length} barang lain yang juga kurang.` : "";
+	return `${first.item_name}: stok di semua gudang teritori ${fmt(first.available)}${unit}, diminta ${fmt(first.requested)}${unit}. Transaksi ini hanya bisa jadi Pesanan.${more}`;
+}
+
+/**
  * Default warehouse for a cart row by the session's stock tiers: the first
  * branch warehouse (native first) that covers `neededQty` on its own, else the
  * branch warehouse holding the most. "outside" rows are never picked - the

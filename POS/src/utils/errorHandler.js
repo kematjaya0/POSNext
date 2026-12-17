@@ -136,6 +136,7 @@ export function parseError(error) {
 	) {
 		context.type = "warning";
 		context.title = __("Insufficient Stock");
+		const ORDER_HINT = __("Jika stok memang kurang, ubah transaksi ini menjadi Pesanan.");
 
 		// Parse the message to extract item and quantity information
 		// Example: "1.0 units of Item IPhone 17-WHI needed in Warehouse Goods In Transit - BrD"
@@ -147,11 +148,12 @@ export function parseError(error) {
 			const [, quantity, itemName, warehouse] = match;
 			const qty = Number.parseFloat(quantity);
 			const unit = qty === 1 ? "unit" : "units";
-			context.message = `Not enough stock for "${itemName}".\n\nYou need ${qty} ${unit} but the warehouse "${warehouse}" doesn't have enough available.\n\nPlease reduce the quantity or check another warehouse.`;
+			context.message = `Not enough stock for "${itemName}".\n\nYou need ${qty} ${unit} but the warehouse "${warehouse}" doesn't have enough available.\n\nPlease reduce the quantity or check another warehouse.\n\n${ORDER_HINT}`;
 		} else if (!context.message || context.message === "An unexpected error occurred") {
 			context.message = __(
 				"Not enough stock available in the warehouse.\n\nPlease reduce the quantity or check stock availability."
 			);
+			context.message += `\n\n${ORDER_HINT}`;
 		}
 
 		context.retryable = true;

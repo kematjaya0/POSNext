@@ -10,11 +10,12 @@
 			<!-- Two Column Layout - auto-sized on mobile, constrained on desktop -->
 			<div
 				:class="[
-					'grid grid-cols-1 lg:grid-cols-5 items-stretch',
+					'grid grid-cols-1 items-stretch',
+					phoneUi ? 'pay-phone' : 'lg:grid-cols-5',
 					dynamicGap,
-					isMobileView ? '' : 'overflow-hidden',
+					isMobileView || phoneUi ? '' : 'overflow-hidden',
 				]"
-				:style="isMobileView ? {} : { height: dialogContentMaxHeight }"
+				:style="isMobileView || phoneUi ? {} : { height: dialogContentMaxHeight }"
 			>
 				<!-- Phone layout (Kepala Toko / SPG): big total, method pills, amount received on an
 				     in-app keypad, sticky Bayar. Same state and functions as the rest of the dialog. -->
@@ -28,7 +29,6 @@
 					:remaining="remainingAmount"
 					:change="changeAmount"
 					:overpay-allowed="allowsOverpayment"
-					:is-order="isSalesOrder"
 					:is-cash="isLastMethodCash"
 					:exact-only="phoneExactOnly"
 					:entries="paymentEntries"
@@ -48,12 +48,12 @@
 				<!-- Left Column (2/5): Sales Person + Invoice Summary -->
 				<div
 					:class="[
-						'lg:col-span-2 flex flex-col min-h-0',
-						phoneUi ? 'order-4' : '',
+						'flex flex-col min-h-0',
+						phoneUi ? 'order-4' : 'lg:col-span-2',
 						isSmallMobile ? 'gap-1' : 'gap-1.5',
-						isMobileView ? 'overflow-visible' : 'overflow-hidden',
+						isMobileView || phoneUi ? 'overflow-visible' : 'overflow-hidden',
 					]"
-					:style="{ maxHeight: isMobileView ? 'none' : dynamicLeftColumnHeight }"
+					:style="{ maxHeight: isMobileView || phoneUi ? 'none' : dynamicLeftColumnHeight }"
 				>
 					<!-- Nota or order: chosen again here so the cashier confirms it
 					     before paying (the cart's toggle is small and easy to miss) -->
@@ -72,7 +72,7 @@
 							:disabled="isSubmitting || Boolean(lockedDoctype && lockedDoctype !== option.value)"
 							:title="
 								lockedDoctype && lockedDoctype !== option.value
-									? __('Nota ini berasal dari Sales Order')
+									? lockedReason || __('Nota ini berasal dari Sales Order')
 									: ''
 							"
 							:class="[
@@ -90,6 +90,14 @@
 							<span class="text-[11px] text-gray-500">{{ option.hint }}</span>
 						</button>
 					</div>
+
+					<p
+						v-if="allowDoctypeSwitch && lockedReason && lockedDoctype"
+						class="rounded-lg border border-orange-200 bg-orange-50 px-2 py-1.5 text-xs font-medium text-orange-800"
+						data-test="locked-reason"
+					>
+						{{ lockedReason }}
+					</p>
 
 					<!-- Delivery Date for Sales Orders -->
 					<div
@@ -1130,49 +1138,26 @@
 									}}
 								</div>
 							</div>
-							<!-- nextend Fase 5: minimum down payment of the whole order (PT + CV, tax included) -->
+							<!-- Pesanan wajib lunas: the whole order (PT + CV, tax included), plan 2026-12-16 -->
 							<div
-								v-if="isSalesOrder && dpMin.minimal > 0"
+								v-if="isSalesOrder && lunas.minimal > 0"
 								data-test="dp-minimal"
 								:class="[
 									'mt-2 rounded-lg border px-2.5 py-1.5 text-xs text-start',
-									dpMin.kurang > 0
+									lunas.kurang > 0
 										? 'border-red-200 bg-red-50 text-red-800'
 										: 'border-green-200 bg-green-50 text-green-800',
 								]"
 							>
 								{{
-									__("DP minimal {0}% dari total pesanan (PT dan CV digabung): {1}.", [
-										dpMinPercent,
-										formatCurrency(dpMin.minimal),
+									__("Pesanan wajib dibayar lunas: total {0} (PT dan CV digabung).", [
+										formatCurrency(lunas.minimal),
 									])
 								}}
-								<span v-if="dpMin.kurang > 0" class="font-semibold">
-									{{ __("Kurang {0}.", [formatCurrency(dpMin.kurang)]) }}
+								<span v-if="lunas.kurang > 0" class="font-semibold">
+									{{ __("Kurang {0}.", [formatCurrency(lunas.kurang)]) }}
 								</span>
-								<span v-else class="font-semibold">{{ __("Sudah cukup.") }}</span>
-							</div>
-							<!-- Sales Order down payment per company (nextend POS Terpadu PT/CV) -->
-							<div v-if="isSalesOrder && dpTotal > 0" class="mt-2">
-								<DpSplitInput
-									v-if="dpGroups.length > 1"
-									v-model="dpSplit"
-									:groups="dpGroups"
-									:total="dpTotal"
-									:format="formatCurrency"
-									:disabled="isSubmitting"
-								/>
-								<div
-									v-else-if="dpGroups.length === 1"
-									data-test="dp-single"
-									class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700 text-start"
-								>
-									{{
-										__("DP seluruhnya masuk ke Sales Order {0}.", [
-											dpGroups[0].abbr || dpGroups[0].company,
-										])
-									}}
-								</div>
+								<span v-else class="font-semibold">{{ __("Sudah lunas.") }}</span>
 							</div>
 						</div>
 
@@ -1391,8 +1376,10 @@
 				<!-- Right Column (3/5): Payment Methods + Quick Amounts + Numpad -->
 				<div
 					:class="[
-						'lg:col-span-3 lg:min-h-0 lg:overflow-y-auto lg:[&>*]:shrink-0 bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
-						phoneUi ? 'order-2' : '',
+						'bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
+						phoneUi
+							? 'order-2'
+							: 'lg:col-span-3 lg:min-h-0 lg:overflow-y-auto lg:[&>*]:shrink-0',
 						isSmallMobile ? 'p-1.5' : 'p-2 lg:p-3',
 					]"
 				>
@@ -2394,8 +2381,6 @@ import { getPaymentIcon } from "@/utils/payment";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
-import DpSplitInput from "@/components/sale/DpSplitInput.vue";
-import { dpSplitProblems } from "@/utils/dpSplit";
 import { Dialog, createResource, call } from "frappe-ui";
 import { computed, ref, watch, nextTick } from "vue";
 import { useToast } from "@/composables/useToast";
@@ -2410,7 +2395,7 @@ import { isMobileUiActive } from "@/composables/useMotion";
 import { usePOSUIStore } from "@/stores/posUI";
 import { rupiah } from "@/components/mobile/paymentKeypad";
 import { transferByCompany } from "@/utils/saleSplit";
-import { dpMinimal, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
+import { bayarLunas, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
 import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
 import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
 
@@ -2522,6 +2507,11 @@ const props = defineProps({
 	},
 	/** Show the switch but keep it on this doctype (a nota made from a Sales Order). */
 	lockedDoctype: {
+		type: String,
+		default: "",
+	},
+	/** Why the doctype is locked, in words a cashier can read to the customer. */
+	lockedReason: {
 		type: String,
 		default: "",
 	},
@@ -3130,30 +3120,11 @@ const changeAmount = computed(() => {
 });
 
 // ===========================================
-// Sales Order down payment (nextend POS Terpadu PT/CV, plan 2026-11-29)
+// Sales Order is paid in full (nextend POS Terpadu PT/CV, plan 2026-12-16)
 // ===========================================
-// The cashier's split of the down payment over the PT and CV orders
-const dpSplit = ref({});
-// What the customer pays now, change excluded
+// What the customer pays now, change excluded. The server splits it over the PT
+// and CV orders by each order's own total, so the cashier enters no split.
 const dpTotal = computed(() => roundCurrency(totalPaid.value - changeAmount.value));
-// The orders the cart becomes, each with what it bills: the preview's amounts
-// scaled to the grand total (basket discount), as transferByCompany does
-const dpGroups = computed(() => {
-	if (!isSalesOrder.value) return [];
-	const { groups, company } = cartStore.saleSplit;
-	const list = groups.length
-		? groups
-		: [{ company: company || props.company, abbr: "", amount: roundCurrency(props.grandTotal) }];
-	const net = list.reduce((sum, group) => sum + group.amount, 0);
-	const scale = net > 0 && props.grandTotal > 0 ? props.grandTotal / net : 1;
-	let left = roundCurrency(props.grandTotal);
-	return list.map((group, index) => {
-		const sisa = index === list.length - 1 ? left : roundCurrency(group.amount * scale);
-		left = roundCurrency(left - sisa);
-		return { company: group.company, abbr: group.abbr, is_pkp: group.is_pkp, sisa };
-	});
-});
-const isDpSplit = computed(() => dpGroups.value.length > 1 && dpTotal.value > 0);
 // One mode of payment per payment: a Sales Order and its deliveries (plan 2026-11-29 D6)
 const oneModeOnly = computed(() => isSalesOrder.value || props.singleModeOfPayment);
 // Why the last payment was not added; cleared once the payments change
@@ -3187,14 +3158,12 @@ const orderBlockReason = computed(() => {
 	);
 	if (modes.size > 1) {
 		return __(
-			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus salah satu; sisanya bisa ditambahkan lewat Tambah DP."
+			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus salah satu."
 		);
 	}
-	// DP minimal (nextend Fase 5); the server refuses it too, with the same numbers.
-	if (isSalesOrder.value && dpMin.value.reason) return dpMin.value.reason;
-	if (!isSalesOrder.value || !isDpSplit.value) return null;
-	const problems = dpSplitProblems(dpTotal.value, dpSplit.value, dpGroups.value, formatCurrency);
-	return problems.total || Object.values(problems.rows)[0] || null;
+	// Pesanan wajib lunas; the server refuses it too, with the same numbers.
+	if (isSalesOrder.value && lunas.value.reason) return lunas.value.reason;
+	return null;
 });
 
 // ===========================================
@@ -3403,11 +3372,10 @@ function deliveryPayload() {
 // the cashier only changes the sender when the account is someone else's.
 const TRANSFER_SETUP_KEY = "nextend_transfer_setup";
 const transferSetup = ref(readTransferSetup());
-// Minimum down payment of a Sales Order, percent of the order total (get_kasir_setup).
-const dpMinPercent = computed(() => Number(transferSetup.value?.min_dp_percent) || 0);
-const dpMin = computed(() =>
+// A Sales Order must be paid in full: what is still owed, with a reason to read to the customer.
+const lunas = computed(() =>
 	isSalesOrder.value
-		? dpMinimal(props.grandTotal, dpTotal.value, dpMinPercent.value, formatCurrency)
+		? bayarLunas(props.grandTotal, dpTotal.value, formatCurrency)
 		: { minimal: 0, kurang: 0, reason: null }
 );
 const transferPengirim = ref("");
@@ -3439,18 +3407,11 @@ const transferRekening = computed(() => {
 		}
 	}
 	const { groups, company } = cartStore.saleSplit;
-	// A Sales Order is paid with one mode; each company gets the cashier's split
-	const rows = isDpSplit.value
-		? Object.keys(modeAmounts).flatMap((mode) =>
-				dpGroups.value
-					.filter((group) => (dpSplit.value[group.company] || 0) > 0)
-					.map((group) => ({ company: group.company, mode, amount: dpSplit.value[group.company] }))
-			)
-		: transferByCompany(
-				groups.length ? groups : [{ company, amount: 0 }],
-				modeAmounts,
-				props.grandTotal
-			);
+	const rows = transferByCompany(
+		groups.length ? groups : [{ company, amount: 0 }],
+		modeAmounts,
+		props.grandTotal
+	);
 	// Several transfers (companies or banks): show what goes where.
 	const seen = new Map();
 	for (const row of rows) {
@@ -3715,12 +3676,11 @@ function canCompletePayment(onAccount = false) {
 		return totalPaid.value === 0;
 	}
 
-	// A Sales Order takes any down payment, or none (client 2026-11-28); the
-	// rest is paid when the order is collected (nextend Sales Order Aktif).
-	// This does not depend on the POS Settings "Allow Partial Payment", which
-	// is about leaving invoices unpaid.
+	// A Sales Order must be paid in full (plan 2026-12-16): orderBlockReason already
+	// refused anything short. This does not depend on the POS Settings "Allow
+	// Partial Payment", which is about leaving invoices unpaid.
 	if (isSalesOrder.value) {
-		return !orderBlockReason.value;
+		return !orderBlockReason.value && paymentEntries.value.length > 0;
 	}
 
 	// "Pay on Receivable Account": the chosen account holds the unpaid balance
@@ -3750,11 +3710,8 @@ const paymentButtonText = computed(() => {
 	if (props.prepaidAmount > 0 && roundCurrency(props.grandTotal) <= 0) {
 		return __("Buat Invoice");
 	}
-	if (isSalesOrder.value && totalPaid.value <= 0) {
-		return __("Simpan Sales Order (tanpa DP)");
-	}
 	if (isSalesOrder.value && remainingAmount.value > 0) {
-		return __("Simpan Sales Order (DP)");
+		return __("Pesanan harus lunas");
 	}
 	// Show "Complete Payment" if fully paid or write-off covers remaining
 	if (remainingAmount.value === 0 || (applyWriteOff.value && canWriteOff.value)) {
@@ -3987,7 +3944,7 @@ function _upsertPaymentEntry(method, amt) {
 		: null;
 	if (other) {
 		paymentRefusal.value = __(
-			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus pembayaran {0} dulu; sisanya bisa ditambahkan lewat Tambah DP.",
+			"Satu pembayaran Sales Order hanya satu metode bayar. Hapus pembayaran {0} dulu.",
 			[other.mode_of_payment]
 		);
 		showWarning(paymentRefusal.value);
@@ -4436,8 +4393,6 @@ async function completePayment(onAccount = false) {
 		delivery: deliveryPayload(),
 		transfer: transferPayload(),
 		faktur: fakturPayload(),
-		// {company: amount} - nextend validates it again (penjualan_grup.pesanan)
-		dp_split: isDpSplit.value ? { ...dpSplit.value } : null,
 	};
 
 	log.debug("[PaymentDialog] Emitting payment-completed:", paymentData);

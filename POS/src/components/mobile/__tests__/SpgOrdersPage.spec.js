@@ -82,6 +82,27 @@ describe("SpgOrdersPage", () => {
 		expect(w.find("[data-order='SPO-000002-1'] [data-test='order-customer']").exists()).toBe(false)
 	})
 
+	it("shows the PT and CV transfer instructions while the order is pending approval", async () => {
+		orders = [order("SPO-1", { approval_status: "Pending" })]
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_my_orders")) return orders
+			if (method.endsWith("get_order")) return { parts: [
+				{ name: "PT-1", company: "PT Contoh", grand_total: 30000 },
+				{ name: "CV-1", company: "CV Contoh", grand_total: 20000 },
+			] }
+			return { modes: ["BCA"], rekening_mode: { BCA: {
+				"PT Contoh": { bank: "BCA", nomor: "111" },
+				"CV Contoh": { bank: "BCA", nomor: "222" },
+			} } }
+		})
+		const w = await mountPage()
+		await w.find("[data-action='transfer-info']").trigger("click")
+		await flushPromises()
+		expect(w.find("[data-action='qr']").exists()).toBe(false)
+		expect(w.findAll("[data-test='transfer-account-number']").map((row) => row.text())).toEqual(["111", "222"])
+		expect(w.text()).toContain("Pastikan nominal akhir di kasir")
+	})
+
 	it("shows pending and rejected orders without QR and enables the QR after approval", async () => {
 		orders = [
 			order("SPO-000001-1", { approval_status: "Pending" }),

@@ -358,7 +358,12 @@ def submit_split_sale(invoice, data, plan):
 		drafts.append(update_invoice(json.dumps(payload, default=str)))
 
 	totals = [flt(draft.get("rounded_total")) or flt(draft.get("grand_total")) for draft in drafts]
-	payments = _allocate_payments(invoice.get("payments") or [], totals, order=_payment_order(groups))
+	payments = _split_payments(
+		invoice.get("payments") or [],
+		totals,
+		groups,
+		change=data.get("change_amount") or invoice.get("change_amount"),
+	)
 
 	for draft, draft_payments in zip(drafts, payments, strict=True):
 		# Not through update_invoice again: it would re-derive row discounts from
@@ -495,6 +500,54 @@ def _payment_order(groups):
 		if chosen:
 			order = chosen
 	return order
+
+
+def _split_payments(payments, totals, groups, change=None):
+	"""Apply an installed app's cash priority to mixed cash/transfer payments."""
+	order = _payment_order(groups)
+	modes = {p.get("mode_of_payment") for p in payments if flt(p.get("amount")) > 0}
+	if len(groups) > 1 and len(modes) > 1:
+		for hook in reversed(frappe.get_hooks("pos_next_split_cash_priority")):
+			policy = frappe.get_attr(hook)() or {}
+			cash_modes = modes.intersection(policy.get("cash_modes") or ())
+			if not cash_modes or not (modes - cash_modes).intersection(policy.get("transfer_modes") or ()):
+				continue
+			first = set(policy.get("first_companies") or ())
+			priority = [i for i, group in enumerate(groups) if group["company"] in first]
+			if 0 < len(priority) < len(groups):
+				priority.extend(i for i in range(len(groups)) if groups[i]["company"] not in first)
+				return _allocate_cash_first(payments, totals, cash_modes, priority, order, change)
+	return _allocate_payments(payments, totals, order=order)
+
+
+def _allocate_cash_first(payments, totals, cash_modes, priority, order, change, precision=2):
+	"""Pay preferred invoices with net cash, then allocate the remaining tender.
+
+	The primary invoice retains the cash counted as change, as with the ordinary split.
+	"""
+	cash = [p for p in payments if p.get("mode_of_payment") in cash_modes and flt(p.get("amount")) > 0]
+	other = [p for p in payments if p.get("mode_of_payment") not in cash_modes]
+	cash_left = [flt(p.get("amount"), precision) for p in cash]
+	available = max(0, flt(sum(cash_left) - max(0, flt(change)), precision))
+	remaining = list(totals)
+	cash_paid = [[0.0] * len(cash) for _ in totals]
+	for invoice_index in priority:
+		for pay_index, balance in enumerate(cash_left):
+			used = flt(min(balance, available, remaining[invoice_index]), precision)
+			if used <= 0:
+				continue
+			cash_paid[invoice_index][pay_index] = used
+			cash_left[pay_index] = flt(balance - used, precision)
+			remaining[invoice_index] = flt(remaining[invoice_index] - used, precision)
+			available = flt(available - used, precision)
+
+	for pay_index, balance in enumerate(cash_left):
+		cash_paid[0][pay_index] = flt(cash_paid[0][pay_index] + balance, precision)
+	allocated = _allocate_payments(other, remaining, order=order, precision=precision)
+	return [
+		[_payment_row(p, amount) for p, amount in zip(cash, cash_paid[i], strict=True) if amount > 0] + rows
+		for i, rows in enumerate(allocated)
+	]
 
 
 def _allocate_payments(payments, totals, order=None, precision=2):

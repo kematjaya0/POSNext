@@ -334,6 +334,49 @@ export function splitSubmissionItems(items, split) {
 	);
 }
 
+/** The same configured cash modes and companies used by the checkout server. */
+export function mixedTransferCashPriority(groups, modeAmounts, policy) {
+	const firstCompanies = new Set(policy?.first_companies || []);
+	const cashModes = new Set(policy?.cash_modes || []);
+	const hasPreferred = groups.some(({ company }) => firstCompanies.has(company));
+	const hasOther = groups.some(({ company }) => !firstCompanies.has(company));
+	const positiveModes = Object.keys(modeAmounts).filter((mode) => modeAmounts[mode] > 0);
+	const hasCash = positiveModes.some((mode) => cashModes.has(mode));
+	const hasTransfer = positiveModes.some((mode) => !cashModes.has(mode) && policy?.transfer_modes?.includes(mode));
+	return hasPreferred && hasOther && hasCash && hasTransfer ? { firstCompanies, cashModes } : null;
+}
+
+function allocateCashFirst(groups, modeAmounts, priority, change, round) {
+	const cashBalances = new Map(Object.entries(modeAmounts).filter(([mode]) => priority.cashModes.has(mode)));
+	let available = Math.max(0, round([...cashBalances.values()].reduce((sum, amount) => sum + amount, 0) - change));
+	const preferred = [...groups].sort(
+		(a, b) => Number(priority.firstCompanies.has(b.company)) - Number(priority.firstCompanies.has(a.company))
+	);
+	const cashRows = [];
+	for (const group of preferred) {
+		for (const [mode, balance] of cashBalances) {
+			const amount = round(Math.min(group.amount, balance, available));
+			if (amount <= 0) continue;
+			cashRows.push({ company: group.company, mode, amount });
+			group.amount = round(group.amount - amount);
+			cashBalances.set(mode, round(balance - amount));
+			available = round(available - amount);
+		}
+	}
+	// The primary invoice retains any cash counted as change.
+	for (const [mode, amount] of cashBalances) {
+		if (amount <= 0) continue;
+		const row = cashRows.find((row) => row.company === groups[0].company && row.mode === mode);
+		if (row) row.amount = round(row.amount + amount);
+		else cashRows.push({ company: groups[0].company, mode, amount });
+	}
+	const otherModes = Object.fromEntries(Object.entries(modeAmounts).filter(([mode]) => !cashBalances.has(mode)));
+	const secondary = groups.slice(1).sort(
+		(a, b) => Number(priority.firstCompanies.has(a.company)) - Number(priority.firstCompanies.has(b.company))
+	);
+	return [...cashRows, ...transferByCompany([groups[0], ...secondary], otherModes, 0)];
+}
+
 /**
  * How much of each transfer payment mode lands on each company's account, so
  * the cashier can tell the customer what to send where. Follows the server
@@ -342,21 +385,30 @@ export function splitSubmissionItems(items, split) {
  * company) takes the rest. Group amounts are previews, scaled to the grand
  * total to carry the invoice discount.
  *
- * ponytail: client-side estimate; a rounding difference with the server's
- * invoice totals only means one transfer shows up as "Perlu diperiksa" in
- * treasury H+1. Add a server preview endpoint if that happens often.
+ * Mixed cash and transfer may apply configured cash first, then share other modes
+ * over the unpaid balances. The group totals are a preview and may differ slightly
+ * from server rounding.
  *
  * @param {Array<{company: string, amount: number}>} groups session company first
  * @param {Object<string, number>} modeAmounts tendered amount per payment mode
  * @param {number} grandTotal
+ * @param {{cashPriority?: object, change?: number}} options
  * @returns {Array<{company: string, mode: string, amount: number}>} zero amounts dropped
  */
-export function transferByCompany(groups, modeAmounts, grandTotal) {
+export function transferByCompany(groups, modeAmounts, grandTotal, { cashPriority, change = 0 } = {}) {
 	const round = (n) => Math.round(n * 100) / 100;
 	const tendered = Object.values(modeAmounts).reduce((sum, a) => sum + a, 0);
 	if (!tendered || !groups.length) return [];
 	const net = groups.reduce((sum, g) => sum + g.amount, 0);
 	const scale = net > 0 && grandTotal > 0 ? grandTotal / net : 1;
+
+	if (cashPriority) {
+		const balances = groups.map((group) => ({ ...group, amount: round(group.amount * scale) }));
+		if (net > 0 && grandTotal > 0) {
+			balances[0].amount = round(grandTotal - balances.slice(1).reduce((sum, group) => sum + group.amount, 0));
+		}
+		return allocateCashFirst(balances, modeAmounts, cashPriority, change, round);
+	}
 
 	const left = { ...modeAmounts };
 	let unspent = tendered;
@@ -364,8 +416,11 @@ export function transferByCompany(groups, modeAmounts, grandTotal) {
 	groups.slice(1).forEach((group) => {
 		const due = Math.min(round(group.amount * scale), unspent);
 		unspent = round(unspent - due);
-		for (const [mode, amount] of Object.entries(modeAmounts)) {
-			const share = round((due * amount) / tendered);
+		const entries = Object.entries(modeAmounts);
+		const shares = entries.map(([, amount]) => round((due * amount) / tendered));
+		shares[0] = round(due - shares.slice(1).reduce((sum, share) => sum + share, 0));
+		for (const [index, [mode]] of entries.entries()) {
+			const share = shares[index];
 			left[mode] = round(left[mode] - share);
 			if (share > 0) rows.push({ company: group.company, mode, amount: share });
 		}

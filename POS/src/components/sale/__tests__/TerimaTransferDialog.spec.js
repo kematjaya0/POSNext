@@ -110,9 +110,9 @@ describe("TerimaTransferDialog", () => {
 		const wrapper = await open();
 		expect(wrapper.text()).toContain("setelah memilih tagihan");
 		await wrapper.findAll("input[type=checkbox]")[0].setValue(true);
-		expect(wrapper.text()).toContain("BCA 1234567890");
+		expect(wrapper.find("[data-test='transfer-account-number']").text()).toBe("1234567890");
 		await wrapper.find("select").setValue("Transfer Mandiri");
-		expect(wrapper.text()).toContain("Mandiri 2222");
+		expect(wrapper.find("[data-test='transfer-account-number']").text()).toBe("2222");
 		expect(wrapper.text()).not.toContain("BCA 1234567890");
 	});
 
@@ -122,7 +122,7 @@ describe("TerimaTransferDialog", () => {
 		await boxes[2].setValue(true); // CV
 		expect(boxes[0].attributes("disabled")).toBeDefined();
 		expect(boxes[1].attributes("disabled")).toBeDefined();
-		expect(wrapper.text()).toContain("BCA 9876543210");
+		expect(wrapper.find("[data-test='transfer-account-number']").text()).toBe("9876543210");
 		await wrapper.find("select").setValue("Transfer Mandiri");
 		expect(wrapper.text()).toContain("belum diatur");
 		expect(save(wrapper).attributes("disabled")).toBeDefined();

@@ -35,6 +35,7 @@ vi.mock("@/composables/useToast", () => ({
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
+import { formatCurrency } from "@/utils/currency";
 
 const t = (w, name) => w.find(`[data-test="${name}"]`);
 
@@ -86,6 +87,49 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 		expect(t(w, "pay-total-value").text()).toBe("Rp 87.000");
 		expect(w.find(".pay-pills").exists()).toBe(true);
 		expect(w.findAll(".pay-pills > button")).toHaveLength(2);
+	});
+
+	it("shows the transfer accounts separately and submits the cashier's own time for each company", async () => {
+		call.mockImplementation(async (method) => method.endsWith("get_kasir_setup") ? ({
+			modes: ["Transfer BCA"],
+			rekening_mode: { "Transfer BCA": {
+				"PT Contoh": { name: "PT-BCA", bank: "BCA", nomor: "111" },
+				"CV Contoh": { name: "CV-BCA", bank: "BCA", nomor: "222" },
+			} },
+		}) : {});
+		try {
+			const w = await open({
+				phone: true, width: 390,
+				props: { orderedTransferBills: [{ company: "PT Contoh", amount: 57000 }, { company: "CV Contoh", amount: 30000 }] },
+			});
+			const transferPill = w.findAll(".pay-pills > button")[1];
+			await transferPill.trigger("pointerdown", { pointerId: 1 });
+			await transferPill.trigger("pointerup", { pointerId: 1 });
+			await flushPromises();
+			await t(w, "pay-pas").trigger("click");
+			await flushPromises();
+			const summary = t(w, "payment-invoice-summary");
+			expect(summary.text()).toContain("Grand Total");
+			const rows = t(summary, "transfer-form").findAll("[data-test='transfer-destination']");
+			expect(rows.map((row) => t(row, "transfer-account-number").text())).toEqual(["111", "222"]);
+			expect(rows[0].classes()).toContain("bg-blue-50");
+			expect(rows[1].classes()).toContain("bg-emerald-50");
+			expect(rows.map((row) => t(row, "transfer-amount").text())).toEqual([formatCurrency(57000, "IDR"), formatCurrency(30000, "IDR")]);
+			expect(w.findAll("input[capture='environment']")).toHaveLength(2);
+			const time = w.findAll("input[type='time']");
+			await time[0].setValue("09:05");
+			await time[1].setValue("10:20");
+			await t(w, "pay-submit").trigger("click");
+			await flushPromises();
+			const payment = w.emitted("payment-completed")[0][0];
+			const data = JSON.parse(payment.transfer.nextend_transfer_per_tujuan);
+			expect(data["PT Contoh"]["Transfer BCA"].nextend_transfer_jam).toBe("09:05");
+			expect(data["CV Contoh"]["Transfer BCA"].nextend_transfer_jam).toBe("10:20");
+			w.unmount();
+		} finally {
+			call.mockImplementation(async () => ({}));
+			localStorage.removeItem("nextend_transfer_setup");
+		}
 	});
 
 	it("Tunai is selected, typing 100000 on the keypad gives Rp 13.000 change", async () => {

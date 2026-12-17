@@ -99,6 +99,8 @@
 				</div>
 			</div>
 
+			<SpgTransferInfo :order-name="order.name" :currency="currency" :pos-profile="posProfile" />
+
 			<div class="mt-3 flex flex-wrap gap-2">
 				<button
 					v-if="canShowQr(order)"
@@ -151,6 +153,7 @@ import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
 import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue"
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue"
+import SpgTransferInfo from "@/components/sale/SpgTransferInfo.vue"
 import { useToast } from "@/composables/useToast"
 import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
@@ -159,6 +162,7 @@ import { computed, onMounted, reactive, ref } from "vue"
 
 const props = defineProps({
 	currency: { type: String, default: DEFAULT_CURRENCY },
+	posProfile: String,
 	// Order just saved on this phone (create_order result, with qr_svg): shown first, QR open
 	highlight: { type: Object, default: null },
 	// Name of the order being loaded into the cart ("Ubah" in flight), "" when none

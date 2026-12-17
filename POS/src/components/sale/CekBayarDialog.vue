@@ -43,16 +43,13 @@
 							data-test="cek-row"
 						>
 							<div class="flex flex-wrap items-baseline justify-between gap-2">
-								<span class="font-semibold text-gray-900">
-									{{ __("Transfer {0}", [formatCurrency(c.nominal)]) }}
-								</span>
 								<span :class="['rounded-full px-2 text-xs font-bold', badge(c.keadaan)]">
 									{{ __(label(c.keadaan)) }}
 								</span>
 							</div>
-							<div class="text-gray-600">
-								{{ __("Ke rekening") }}:
-								{{ rekeningText(c.rekening) || __("belum diatur") }}
+							<TransferDestination :company="c.rekening?.company" :account="c.rekening" :amount="Number(c.nominal)" />
+							<div v-if="c.jam_transfer" class="text-gray-600">
+								{{ __("Jam transfer") }}: {{ String(c.jam_transfer).slice(0, 5) }}
 							</div>
 							<div v-if="c.nama_pengirim" class="text-gray-600">
 								{{ __("Pengirim") }}: {{ c.nama_pengirim }}
@@ -231,6 +228,7 @@
  * cashier replaces the payment or cancels. Gagal terbit: treasury accepted but the
  * nota could not be submitted (e.g. stock sold meanwhile); the cashier retries.
  */
+import TransferDestination from "@/components/sale/TransferDestination.vue";
 import { useCekBayar } from "@/composables/useCekBayar";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";
@@ -250,7 +248,6 @@ import {
 	jenisOf,
 	keadaanOf,
 	lamaMenunggu,
-	rekeningText,
 } from "@/utils/cekBayar";
 import { formatRupiah } from "@/utils/angkaId";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";

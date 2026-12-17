@@ -482,6 +482,7 @@
 		:customer="customer"
 		:order-faktur="grup?.faktur"
 		:company="firstCompany"
+		:ordered-transfer-bills="pratinjau?.urutan_tagihan || null"
 		:items="paymentItems"
 		:target-doctype="'Sales Invoice'"
 		allow-doctype-switch

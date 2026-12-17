@@ -11,7 +11,7 @@ export const normalisasiReferensi = (text) => String(text ?? "").replace(/[^0-9A
  * atau null bila aman, referensi kosong, atau kasir sudah mengonfirmasi referensi yang sama.
  * Gagal menghubungi server = lanjut: server tetap menolak tanpa konfirmasi.
  */
-export async function periksaReferensi(call, { mode, referensi, terkonfirmasi, kunci = null }) {
+export async function periksaReferensi(call, { mode, referensi, terkonfirmasi, kunci = null, company }) {
 	const norm = normalisasiReferensi(referensi);
 	if (!norm || !mode || terkonfirmasi?.ref === norm) return null;
 	try {
@@ -19,6 +19,7 @@ export async function periksaReferensi(call, { mode, referensi, terkonfirmasi, k
 			mode_of_payment: mode,
 			referensi: String(referensi).trim(),
 			kunci,
+			...(company ? { company } : {}),
 		});
 		return hasil?.dobel ? hasil : null;
 	} catch {

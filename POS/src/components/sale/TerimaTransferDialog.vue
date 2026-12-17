@@ -156,13 +156,7 @@
 							<p v-if="!billCompany" class="rounded bg-gray-50 border border-gray-200 px-2 py-1.5 text-xs text-gray-600">
 								{{ __("Rekening tujuan tampil setelah memilih tagihan. Tagihan PT dan CV dibayar dengan transfer terpisah.") }}
 							</p>
-							<div v-else-if="rekening" class="rounded bg-gray-50 border border-gray-200 px-2 py-1.5 text-xs text-gray-600">
-								{{ __("Ke rekening") }} · {{ __("sesuai metode bayar") }}
-								<div class="text-sm font-semibold text-gray-900">
-									{{ rekening.bank }} {{ rekening.nomor }}
-									<template v-if="rekening.atas_nama">· {{ rekening.atas_nama }}</template>
-								</div>
-							</div>
+							<TransferDestination v-else-if="rekening" :company="billCompany" :account="rekening" :amount="Number(nominal || 0)" :currency="currency" />
 							<p v-else class="rounded bg-amber-50 border border-amber-200 px-2 py-1.5 text-xs text-amber-800">
 								{{ __("Rekening {0} untuk {1} belum diatur. Hubungi accounting.", [mode, billCompany]) }}
 							</p>
@@ -175,17 +169,16 @@
 									{{ __("Tanggal") }}
 									<input v-model="tanggal" type="date" class="h-10 text-sm border border-gray-300 rounded px-2" />
 								</label>
+								<label class="flex min-w-0 flex-col gap-0.5 text-xs text-gray-600">
+									{{ __("Jam transfer") }}
+									<input v-model="jam" type="time" class="h-10 rounded border border-gray-300 px-2 text-sm" />
+								</label>
 								<label class="flex flex-col gap-0.5 text-xs text-gray-600">
 									{{ __("No. referensi") }}
 									<input v-model="referensi" type="text" class="h-10 text-sm border border-gray-300 rounded px-2" />
 								</label>
 							</div>
-							<label class="flex flex-col gap-0.5 text-xs text-gray-600">
-								{{ __("Foto bukti (opsional)") }}
-								<input type="file" accept="image/*,application/pdf" class="text-xs" :disabled="uploading" @change="uploadBukti" />
-								<span v-if="uploading" class="text-gray-500">{{ __("Mengunggah…") }}</span>
-								<span v-else-if="bukti" class="text-green-700">{{ __("Bukti terlampir") }}</span>
-							</label>
+							<TransferProofInput :file-url="bukti" :uploading="uploading" @pick="uploadBukti" />
 
 							<div class="border-t border-gray-200 pt-2 flex flex-col gap-1 text-sm">
 								<div class="flex justify-between"><span class="text-gray-600">{{ __("Tagihan dipilih") }}</span><span class="font-semibold">{{ formatCurrency(allocated) }}</span></div>
@@ -220,6 +213,9 @@ import { useToast } from "@/composables/useToast";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
+import TransferDestination from "@/components/sale/TransferDestination.vue";
+import TransferProofInput from "@/components/sale/TransferProofInput.vue";
+import { uploadTransferProof } from "@/utils/transfer";
 import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
 
 // nextend Treasury: one transfer for several COD notes and Sales Orders.
@@ -254,6 +250,7 @@ const nominalTouched = ref(false);
 const mode = ref("");
 const pengirim = ref("");
 const tanggal = ref("");
+const jam = ref("");
 const referensi = ref("");
 const dobel = ref(null);
 const dobelOk = ref(null);
@@ -269,6 +266,23 @@ const otherCompany = (b) => !!billCompany.value && b.company !== billCompany.val
 const rekening = computed(
 	() => setup.value.rekening_mode?.[mode.value]?.[billCompany.value] || null
 );
+let uploadAttempt = 0;
+watch(() => rekening.value?.name, (account, previous) => {
+	if (account === previous || !previous) return;
+	clearTransferDetails();
+}, { flush: "sync" });
+
+function clearTransferDetails() {
+	uploadAttempt++;
+	uploading.value = false;
+	tanggal.value = setup.value.today || new Date().toISOString().slice(0, 10);
+	jam.value = "";
+	referensi.value = "";
+	bukti.value = "";
+	dobel.value = null;
+	dobelOk.value = null;
+}
+
 const formatCurrency = (v) => formatCurrencyUtil(Number(v || 0), props.currency);
 const round = (v) => Math.round(Number(v || 0) * 100) / 100;
 
@@ -336,11 +350,7 @@ function reset() {
 	nominalTouched.value = false;
 	mode.value = setup.value.modes[0] || "";
 	pengirim.value = "";
-	tanggal.value = setup.value.today || new Date().toISOString().slice(0, 10);
-	referensi.value = "";
-	bukti.value = "";
-	dobel.value = null;
-	dobelOk.value = null;
+	clearTransferDetails();
 }
 
 let searchTimer;
@@ -394,27 +404,16 @@ watch(allocated, (total) => {
 	if (!nominalTouched.value) nominal.value = total || null;
 });
 
-async function uploadBukti(event) {
-	const file = event.target.files?.[0];
-	if (!file) return;
+async function uploadBukti(file) {
+	const attempt = ++uploadAttempt;
 	uploading.value = true;
 	try {
-		const form = new FormData();
-		form.append("file", file, file.name);
-		form.append("is_private", "1");
-		const res = await fetch("/api/method/upload_file", {
-			method: "POST",
-			headers: { Accept: "application/json", "X-Frappe-CSRF-Token": window.csrf_token },
-			body: form,
-		});
-		const data = await res.json();
-		if (!res.ok || !data.message?.file_url) throw new Error(data.exception || res.statusText);
-		bukti.value = data.message.file_url;
+		const url = await uploadTransferProof(file);
+		if (attempt === uploadAttempt) bukti.value = url;
 	} catch {
-		bukti.value = "";
-		showError(__("Bukti transfer gagal diunggah. Pembayaran tetap bisa disimpan tanpa bukti."));
+		if (attempt === uploadAttempt) showError(__("Bukti transfer gagal diunggah. Coba unggah lagi."));
 	} finally {
-		uploading.value = false;
+		if (attempt === uploadAttempt) uploading.value = false;
 	}
 }
 
@@ -430,6 +429,7 @@ async function save() {
 	try {
 		dobel.value = await periksaReferensi(call, {
 			mode: mode.value,
+			company: billCompany.value,
 			referensi: referensi.value,
 			terkonfirmasi: dobelOk.value,
 		});
@@ -443,6 +443,7 @@ async function save() {
 			allocations: chosen.map((b) => ({ doctype: b.doctype, name: b.name, amount: Number(b.amount) })),
 			pengirim: pengirim.value.trim(),
 			tanggal: tanggal.value,
+			jam: jam.value || null,
 			referensi: referensi.value.trim(),
 			bukti: bukti.value || null,
 			konfirmasi_dobel: dobelOk.value?.ref === normalisasiReferensi(referensi.value) ? 1 : 0,

@@ -669,6 +669,7 @@
 					<SpgOrdersPage
 						v-if="mobileTab === 'pesanan'"
 						ref="spgOrdersPageRef"
+						:pos-profile="shiftStore.profileName"
 						:currency="shiftStore.profileCurrency"
 						:highlight="lastSavedSpgOrder"
 						:editing="editingSpgOrder"
@@ -1121,6 +1122,7 @@
 				@save="handleSaveSpgOrder"
 			/>
 			<SpgOrdersDialog
+				:pos-profile="shiftStore.profileName"
 				ref="spgOrdersDialogRef"
 				v-model="showSpgOrdersDialog"
 				:currency="shiftStore.profileCurrency"

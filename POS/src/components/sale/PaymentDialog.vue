@@ -51,7 +51,9 @@
 						'flex flex-col min-h-0',
 						phoneUi ? 'order-4' : 'lg:col-span-2',
 						isSmallMobile ? 'gap-1' : 'gap-1.5',
-						isMobileView || phoneUi ? 'overflow-visible' : 'overflow-hidden',
+						isMobileView || phoneUi
+							? 'overflow-visible'
+							: transferRekening.length ? 'overflow-y-auto' : 'overflow-hidden',
 					]"
 					:style="{ maxHeight: isMobileView || phoneUi ? 'none' : dynamicLeftColumnHeight }"
 				>
@@ -651,64 +653,6 @@
 						</template>
 					</div>
 
-					<!-- Data transfer (nextend Treasury): treasury checks it in the bank app the same day -->
-					<div
-						v-if="transferAmount > 0"
-						class="rounded-lg p-2 bg-gray-50 border border-gray-200 flex flex-col gap-1.5"
-					>
-						<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-							<span class="text-xs font-semibold text-gray-800">{{ __("Data transfer untuk treasury") }}</span>
-							<span v-for="r in transferRekening" :key="r.name" class="text-xs text-gray-500">
-								{{ __("Ke") }} {{ r.bank }} {{ r.nomor }}
-								<template v-if="r.atas_nama">· {{ r.atas_nama }}</template>
-								<template v-if="transferRekening.length > 1">
-									· {{ r.company }}: <b>{{ formatCurrency(r.amount) }}</b>
-								</template>
-							</span>
-						</div>
-						<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-							<label class="flex flex-col gap-0.5 text-xs text-gray-600">
-								{{ __("Nama pengirim") }}
-								<input
-									v-model="transferPengirim"
-									type="text"
-									class="h-9 text-sm border border-gray-300 rounded px-2"
-									:placeholder="customerLabel"
-								/>
-							</label>
-							<label class="flex flex-col gap-0.5 text-xs text-gray-600">
-								{{ __("Tanggal transfer") }}
-								<input v-model="transferTanggal" type="date" class="h-9 text-sm border border-gray-300 rounded px-2" />
-							</label>
-							<label class="flex flex-col gap-0.5 text-xs text-gray-600">
-								{{ __("No. referensi (opsional)") }}
-								<input v-model="transferRef" type="text" class="h-9 text-sm border border-gray-300 rounded px-2" />
-							</label>
-							<label class="flex flex-col gap-0.5 text-xs text-gray-600">
-								{{ __("Foto bukti (opsional)") }}
-								<input
-									type="file"
-									accept="image/*,application/pdf"
-									class="text-xs"
-									:disabled="isOffline || uploadingBukti"
-									@change="uploadBukti"
-								/>
-								<span v-if="uploadingBukti" class="text-gray-500">{{ __("Mengunggah…") }}</span>
-								<span v-else-if="transferBukti" class="text-green-700">{{ __("Bukti terlampir") }}</span>
-							</label>
-						</div>
-						<ReferensiDobelPeringatan
-							v-if="dobel"
-							:peringatan="dobel"
-							@lanjut="lanjutDobel"
-							@ganti="dobel = null"
-						/>
-						<p class="text-xs text-gray-500">
-							{{ __("Terisi otomatis. Ubah nama pengirim bila rekening pengirim atas nama orang lain.") }}
-							{{ __("Satu transfer untuk beberapa transaksi: setelah semua dibayar, gabungkan di menu Transfer Shift Ini.") }}
-						</p>
-					</div>
-
 					<div v-if="customerCreditEnabled && totalAvailableCredit > 0" class="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-700">
 						<span class="text-xs font-semibold">{{ __("Credit Balance") }}</span>
 						<span class="font-bold">{{ formatCurrency(remainingAvailableCredit) }}</span>
@@ -720,7 +664,9 @@
 
 					<!-- Invoice Summary -->
 					<div
-						class="bg-white rounded-lg border border-gray-200 overflow-hidden flex flex-col flex-1 min-h-0"
+						class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-gray-200 bg-white"
+						:class="transferRekening.length ? 'shrink-0' : 'flex-1'"
+						data-test="payment-invoice-summary"
 					>
 						<!-- Header -->
 						<div
@@ -815,6 +761,7 @@
 						<div
 							v-if="items.length > 0"
 							class="flex-1 overflow-y-auto divide-y divide-gray-100 min-h-0"
+							:class="{ 'max-h-36': transferRekening.length }"
 						>
 							<div
 								v-for="(item, index) in items"
@@ -1160,6 +1107,54 @@
 								<span v-else class="font-semibold">{{ __("Sudah lunas.") }}</span>
 							</div>
 						</div>
+
+						<section
+							v-if="transferRekening.length"
+							data-test="transfer-form"
+							class="space-y-2 border-t border-gray-200 bg-gray-50 p-2"
+						>
+							<h3 class="text-sm font-semibold text-gray-900">{{ __("Transfer per rekening tujuan") }}</h3>
+							<p v-if="transferAllocation.cashFirst" class="text-xs text-gray-700">
+								{{ __("Tunai dialokasikan ke CV lebih dulu. Transfer membayar bagian tagihan yang masih tersisa.") }}
+							</p>
+							<div class="grid gap-2">
+								<div v-for="row in transferRekening" :key="row.key" class="space-y-2 rounded-lg border border-gray-200 bg-white p-2">
+									<TransferDestination :company="row.company" :account="row.account" :amount="row.amount" :currency="currency" />
+									<template v-if="transferForms.has(row.key)">
+										<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+											<label class="flex flex-col gap-0.5 text-xs text-gray-700 sm:col-span-2">
+												{{ __("Nama pengirim") }}
+												<input v-model="transferForms.get(row.key).pengirim" type="text" class="h-10 rounded border border-gray-300 px-2 text-sm" :placeholder="customerLabel" />
+											</label>
+											<label class="flex min-w-0 flex-col gap-0.5 text-xs text-gray-700">
+												{{ __("Tanggal transfer") }}
+												<input v-model="transferForms.get(row.key).tanggal" type="date" class="h-10 rounded border border-gray-300 px-2 text-sm" />
+											</label>
+											<label class="flex min-w-0 flex-col gap-0.5 text-xs text-gray-700">
+												{{ __("Jam transfer") }}
+												<input v-model="transferForms.get(row.key).jam" type="time" class="h-10 rounded border border-gray-300 px-2 text-sm" />
+											</label>
+											<label class="flex flex-col gap-0.5 text-xs text-gray-700 sm:col-span-2">
+												{{ __("No. referensi (opsional)") }}
+												<input v-model="transferForms.get(row.key).referensi" type="text" class="h-10 rounded border border-gray-300 px-2 text-sm" />
+											</label>
+										</div>
+										<TransferProofInput
+											:file-url="transferForms.get(row.key).bukti"
+											:uploading="transferForms.get(row.key).uploading"
+											:disabled="isOffline"
+											@pick="uploadBukti(row.key, $event)"
+										/>
+										<ReferensiDobelPeringatan
+											v-if="dobel?.key === row.key"
+											:peringatan="dobel.peringatan"
+											@lanjut="lanjutDobel"
+											@ganti="dobel = null"
+										/>
+									</template>
+								</div>
+							</div>
+						</section>
 
 						<!-- Payment Status - Two Equal Halves -->
 						<div class="border-t border-gray-200">
@@ -2382,7 +2377,7 @@ import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
 import { Dialog, createResource, call } from "frappe-ui";
-import { computed, ref, watch, nextTick } from "vue";
+import { reactive, computed, ref, watch, nextTick } from "vue";
 import { useToast } from "@/composables/useToast";
 import { useLongPress } from "@/composables/useLongPress";
 import { usePaymentNumpad } from "@/composables/usePaymentNumpad";
@@ -2394,7 +2389,10 @@ import { haptic } from "@/composables/useHaptics";
 import { isMobileUiActive } from "@/composables/useMotion";
 import { usePOSUIStore } from "@/stores/posUI";
 import { rupiah } from "@/components/mobile/paymentKeypad";
-import { transferByCompany } from "@/utils/saleSplit";
+import { mixedTransferCashPriority, transferByCompany } from "@/utils/saleSplit";
+import { allocateDeliveryTransfer, transferDestinations, uploadTransferProof } from "@/utils/transfer";
+import TransferDestination from "@/components/sale/TransferDestination.vue";
+import TransferProofInput from "@/components/sale/TransferProofInput.vue";
 import { bayarLunas, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
 import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
 import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
@@ -2431,6 +2429,7 @@ const props = defineProps({
 		default: 0,
 	},
 	posProfile: String,
+	orderedTransferBills: { type: Array, default: null },
 	currency: {
 		type: String,
 		default: DEFAULT_CURRENCY,
@@ -3378,49 +3377,61 @@ const lunas = computed(() =>
 		? bayarLunas(props.grandTotal, dpTotal.value, formatCurrency)
 		: { minimal: 0, kurang: 0, reason: null }
 );
-const transferPengirim = ref("");
-const transferTanggal = ref("");
-const transferRef = ref("");
-const transferBukti = ref("");
-const uploadingBukti = ref(false);
+const transferForms = reactive(new Map());
 const customerLabel = computed(
 	() => props.customer?.customer_name || props.customer?.name || props.customer || ""
 );
-const transferAmount = computed(() => {
-	const modes = new Set(transferSetup.value?.modes || []);
-	return paymentEntries.value
-		.filter((entry) => modes.has(entry.mode_of_payment))
-		.reduce((sum, entry) => sum + (entry.amount || 0), 0);
-});
+const dobel = ref(null);
+const checkingReferensi = ref(false);
 
-// One account per transfer Mode of Payment and company (nextend resolves it
-// through the COA): PT and CV have their own accounts, so a sale billed to both
-// is paid with two transfers. Amounts follow the server's split of the payment.
-const transferRekening = computed(() => {
-	const perMode = transferSetup.value?.rekening_mode || {};
+const transferAllocation = computed(() => {
 	const modes = new Set(transferSetup.value?.modes || []);
-	const modeAmounts = {};
-	for (const entry of paymentEntries.value) {
-		if (modes.has(entry.mode_of_payment) && (entry.amount || 0) > 0) {
-			modeAmounts[entry.mode_of_payment] =
-				(modeAmounts[entry.mode_of_payment] || 0) + entry.amount;
+	const entries = paymentEntries.value.filter((entry) => Number(entry.amount) > 0);
+	if (!entries.some((entry) => modes.has(entry.mode_of_payment))) return { destinations: [], cashFirst: false };
+	const amounts = Object.create(null);
+	for (const { mode_of_payment, amount } of entries) {
+		amounts[mode_of_payment] = (amounts[mode_of_payment] || 0) + Number(amount);
+	}
+
+	let rows;
+	let cashPriority;
+	if (props.orderedTransferBills) {
+		// Delivery checkout permits one mode and pays old invoices before new ones.
+		const mode = entries[0].mode_of_payment;
+		rows = allocateDeliveryTransfer(props.orderedTransferBills, mode, amounts[mode]);
+	} else {
+		const { groups, company } = cartStore.saleSplit;
+		const groupTotals = groups.length ? groups : [{ company: props.company || company, amount: 0 }];
+		cashPriority = mixedTransferCashPriority(groupTotals, amounts, transferSetup.value?.cash_priority);
+		rows = transferByCompany(groupTotals, amounts, props.grandTotal, { cashPriority, change: changeAmount.value });
+	}
+	return {
+		destinations: transferDestinations(rows.filter((row) => modes.has(row.mode)), transferSetup.value?.rekening_mode),
+		cashFirst: Boolean(cashPriority),
+	};
+});
+const transferRekening = computed(() => transferAllocation.value.destinations);
+
+watch(transferRekening, (rows) => {
+	for (const { key } of rows) {
+		if (!transferForms.has(key)) {
+			transferForms.set(key, {
+				pengirim: customerLabel.value,
+				tanggal: transferSetup.value?.today || today,
+				jam: "",
+				referensi: "",
+				bukti: "",
+				uploading: false,
+				dobelOk: null,
+			});
 		}
 	}
-	const { groups, company } = cartStore.saleSplit;
-	const rows = transferByCompany(
-		groups.length ? groups : [{ company, amount: 0 }],
-		modeAmounts,
-		props.grandTotal
-	);
-	// Several transfers (companies or banks): show what goes where.
-	const seen = new Map();
-	for (const row of rows) {
-		const r = perMode[row.mode]?.[row.company];
-		if (!r) continue;
-		const known = seen.get(r.name);
-		seen.set(r.name, { ...r, amount: (known?.amount || 0) + row.amount, company: row.company });
-	}
-	return [...seen.values()];
+	if (dobel.value && !rows.some(({ key }) => key === dobel.value.key)) dobel.value = null;
+}, { flush: "sync" });
+
+const uploadingBukti = computed(() => transferRekening.value.some(({ key }) => transferForms.get(key)?.uploading));
+watch(() => dobel.value && transferForms.get(dobel.value.key)?.referensi, (referensi) => {
+	if (dobel.value && normalisasiReferensi(referensi) !== dobel.value.ref) dobel.value = null;
 });
 
 function readTransferSetup() {
@@ -3450,74 +3461,77 @@ async function loadTransferSetup() {
 }
 
 function resetTransfer() {
-	transferPengirim.value = customerLabel.value;
-	transferTanggal.value = today;
-	transferRef.value = "";
-	transferBukti.value = "";
+	transferForms.clear();
 	dobel.value = null;
-	dobelOk.value = null;
 }
 
-async function uploadBukti(event) {
-	const file = event.target.files?.[0];
-	event.target.blur();
-	if (!file) return;
-	uploadingBukti.value = true;
+async function uploadBukti(key, file) {
+	const form = transferForms.get(key);
+	if (!form || props.isOffline || form.uploading) return;
+	form.uploading = true;
 	try {
-		const form = new FormData();
-		form.append("file", file, file.name);
-		form.append("is_private", "1");
-		const res = await fetch("/api/method/upload_file", {
-			method: "POST",
-			headers: { Accept: "application/json", "X-Frappe-CSRF-Token": window.csrf_token },
-			body: form,
-		});
-		const data = await res.json();
-		if (!res.ok || !data.message?.file_url) throw new Error(data.exception || res.statusText);
-		transferBukti.value = data.message.file_url;
+		form.bukti = await uploadTransferProof(file);
 	} catch (error) {
-		transferBukti.value = "";
-		showWarning(__("Bukti transfer gagal diunggah. Transaksi tetap bisa disimpan tanpa bukti."));
+		showWarning(__("Bukti transfer gagal diunggah. Coba unggah lagi."));
 		log.error("[PaymentDialog] Upload bukti failed:", error);
 	} finally {
-		uploadingBukti.value = false;
+		form.uploading = false;
 	}
 }
 
-/** Sales Invoice / Sales Order fields of the transfer, null without a transfer payment. */
 function transferPayload() {
-	if (!(transferAmount.value > 0)) return null;
-	return {
-		nextend_transfer_pengirim: transferPengirim.value.trim() || customerLabel.value,
-		nextend_transfer_tanggal: transferTanggal.value || today,
-		nextend_transfer_referensi: transferRef.value.trim(),
-		nextend_transfer_bukti: transferBukti.value || null,
-		...payloadDobel(dobelOk.value, transferRef.value),
-	};
+	if (!transferRekening.value.length) return null;
+	const perTujuan = Object.create(null);
+	for (const { key, company, modes } of transferRekening.value) {
+		const form = transferForms.get(key);
+		const details = {
+			nextend_transfer_pengirim: form.pengirim.trim() || customerLabel.value,
+			nextend_transfer_tanggal: form.tanggal || today,
+			nextend_transfer_jam: form.jam || null,
+			nextend_transfer_referensi: form.referensi.trim(),
+			nextend_transfer_bukti: form.bukti || null,
+			...payloadDobel(form.dobelOk, form.referensi),
+		};
+		perTujuan[company] ||= Object.create(null);
+		for (const mode of modes) perTujuan[company][mode] = details;
+	}
+	return { nextend_transfer_per_tujuan: JSON.stringify(perTujuan) };
 }
 
-// No. referensi yang sudah pernah dipakai: peringatan + konfirmasi kasir sebelum disimpan
-// (nextend.referensi_dobel). `dobelOk` = referensi yang sudah dikonfirmasi kasir.
-const dobel = ref(null);
-const dobelOk = ref(null);
-watch(transferRef, () => (dobel.value = null));
-
-async function referensiAman() {
-	if (props.isOffline || !(transferAmount.value > 0)) return true;
-	const modes = new Set(transferSetup.value?.modes || []);
-	const mode = paymentEntries.value.find((entry) => modes.has(entry.mode_of_payment))?.mode_of_payment;
-	dobel.value = await periksaReferensi(call, {
-		mode,
-		referensi: transferRef.value,
-		terkonfirmasi: dobelOk.value,
-	});
-	return !dobel.value;
+async function referensiAman(onAccount) {
+	if (props.isOffline) return true;
+	checkingReferensi.value = true;
+	try {
+		const destinations = transferRekening.value;
+		for (const { key, company, modes } of destinations) {
+			const form = transferForms.get(key);
+			const referensi = form.referensi;
+			const peringatan = await periksaReferensi(call, {
+				company,
+				mode: modes[0],
+				referensi,
+				terkonfirmasi: form.dobelOk,
+			});
+			if (
+				!show.value || destinations !== transferRekening.value ||
+				normalisasiReferensi(referensi) !== normalisasiReferensi(form.referensi)
+			) return false;
+			if (peringatan) {
+				dobel.value = { key, peringatan, ref: normalisasiReferensi(referensi), onAccount };
+				return false;
+			}
+		}
+		return true;
+	} finally {
+		checkingReferensi.value = false;
+	}
 }
 
 function lanjutDobel(catatan) {
-	dobelOk.value = { ref: normalisasiReferensi(transferRef.value), catatan };
+	const { key, ref, onAccount } = dobel.value;
+	transferForms.get(key).dobelOk = { ref, catatan };
 	dobel.value = null;
-	completePayment();
+	completePayment(onAccount);
 }
 
 // -- nextend Faktur Pajak ------------------------------------------------------
@@ -3636,6 +3650,7 @@ watch(() => props.customer?.name || props.customer, resetDelivery);
 watch(() => props.orderDelivery, resetDelivery, { immediate: true });
 
 function canCompletePayment(onAccount = false) {
+	if (uploadingBukti.value || checkingReferensi.value) return false;
 	// Check sales person validation first (mandatory when enabled)
 	if (!isSalesPersonValid.value) {
 		return false;
@@ -4362,7 +4377,7 @@ async function completePayment(onAccount = false) {
 		log.warn("[PaymentDialog] Cannot complete - validation failed");
 		return;
 	}
-	if (!(await referensiAman())) return;
+	if (!(await referensiAman(onAccount)) || uploadingBukti.value) return;
 
 	// "Pay on Receivable Account": the chosen account holds the unpaid balance (the invoice's
 	// debit_to). Tendered payments are real money; whatever is left (grand_total − tendered)

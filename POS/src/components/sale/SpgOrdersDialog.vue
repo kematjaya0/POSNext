@@ -73,6 +73,7 @@
 						>
 							{{ order.rejection_reason }}
 						</p>
+						<SpgTransferInfo :order-name="order.name" :currency="currency" :pos-profile="posProfile" />
 					</article>
 				</div>
 			</div>
@@ -82,6 +83,7 @@
 
 <script setup>
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
+import SpgTransferInfo from "@/components/sale/SpgTransferInfo.vue";
 import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue";
 import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
@@ -93,6 +95,7 @@ import { computed, ref, watch } from "vue";
 
 const props = defineProps({
 	modelValue: Boolean,
+	posProfile: String,
 	currency: {
 		type: String,
 		default: DEFAULT_CURRENCY,

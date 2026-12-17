@@ -90,7 +90,9 @@ describe("CekBayarDialog", () => {
 		expect(text).toContain("Menunggu cek treasury");
 		expect(text).toContain("SINV-0001");
 		expect(text).toContain("Toko Sinar");
-		expect(text).toContain("BCA · 0011223344 · a.n. PT Bumi Jaya");
+		expect(wrapper.find("[data-test='transfer-account-number']").text()).toBe("0011223344");
+		expect(text).toContain("BCA");
+		expect(text).toContain("PT Bumi Jaya");
 		expect(text).toContain("Pengirim: Budi Santoso");
 		expect(text).toContain("Sudah menunggu: 12 menit");
 		expect(text).toContain("struk belum bisa dicetak");

@@ -100,6 +100,61 @@ class TestAllocatePayments(unittest.TestCase):
 		self.assertEqual(rows[0], [{"mode_of_payment": "Cash", "amount": 170, "type": "Cash"}])
 
 
+class TestSplitPaymentsCashPriority(unittest.TestCase):
+	def setUp(self):
+		policy = {
+			"first_companies": ["CV"],
+			"cash_modes": ["Tunai Kasir"],
+			"transfer_modes": ["Transfer BCA"],
+		}
+		self.enterContext(patch.object(split_invoice, "_payment_order", return_value=[0, 1]))
+		self.enterContext(patch.object(split_invoice.frappe, "get_hooks", return_value=["cash.priority"]))
+		self.enterContext(patch.object(split_invoice.frappe, "get_attr", return_value=lambda: policy))
+
+	def allocate(self, cash, transfer, change=0, companies=("PT", "CV"), bank_mode="Transfer BCA"):
+		bills = {"PT": 30000, "CV": 20000}
+		payments = [
+			{"mode_of_payment": "Tunai Kasir", "amount": cash, "type": "Cash"},
+			{"mode_of_payment": bank_mode, "amount": transfer, "type": "Bank"},
+		]
+		rows = split_invoice._split_payments(
+			payments,
+			[bills[company] for company in companies],
+			[{"company": company} for company in companies],
+			change=change,
+		)
+		return {
+			company: {row["mode_of_payment"]: row["amount"] for row in paid}
+			for company, paid in zip(companies, rows, strict=True)
+		}
+
+	def test_25000_cash_covers_cv_then_pt_regardless_of_primary_company(self):
+		for companies in [("PT", "CV"), ("CV", "PT")]:
+			with self.subTest(companies=companies):
+				self.assertEqual(
+					self.allocate(25000, 25000, companies=companies),
+					{"CV": {"Tunai Kasir": 20000}, "PT": {"Tunai Kasir": 5000, "Transfer BCA": 25000}},
+				)
+
+	def test_cash_short_of_cv_leaves_a_transfer_to_each_company(self):
+		self.assertEqual(
+			self.allocate(15000, 35000),
+			{"CV": {"Tunai Kasir": 15000, "Transfer BCA": 5000}, "PT": {"Transfer BCA": 30000}},
+		)
+
+	def test_cash_change_stays_on_primary_invoice(self):
+		self.assertEqual(
+			self.allocate(30000, 35000, change=15000),
+			{"CV": {"Tunai Kasir": 15000, "Transfer BCA": 5000}, "PT": {"Tunai Kasir": 15000, "Transfer BCA": 30000}},
+		)
+
+	def test_cash_and_card_keep_the_existing_split(self):
+		self.assertEqual(
+			self.allocate(25000, 25000, bank_mode="Kartu"),
+			{"CV": {"Tunai Kasir": 10000, "Kartu": 10000}, "PT": {"Tunai Kasir": 15000, "Kartu": 15000}},
+		)
+
+
 class TestPaymentOrderHook(unittest.TestCase):
 	def test_last_hook_receives_company_flags(self):
 		groups = [{"company": "CV Utama"}, {"company": "PT Cabang"}]

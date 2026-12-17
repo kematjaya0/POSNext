@@ -10,11 +10,12 @@
 			<!-- Two Column Layout - auto-sized on mobile, constrained on desktop -->
 			<div
 				:class="[
-					'grid grid-cols-1 lg:grid-cols-5 items-stretch',
+					'grid grid-cols-1 items-stretch',
+					phoneUi ? 'pay-phone' : 'lg:grid-cols-5',
 					dynamicGap,
-					isMobileView ? '' : 'overflow-hidden',
+					isMobileView || phoneUi ? '' : 'overflow-hidden',
 				]"
-				:style="isMobileView ? {} : { height: dialogContentMaxHeight }"
+				:style="isMobileView || phoneUi ? {} : { height: dialogContentMaxHeight }"
 			>
 				<!-- Phone layout (Kepala Toko / SPG): big total, method pills, amount received on an
 				     in-app keypad, sticky Bayar. Same state and functions as the rest of the dialog. -->
@@ -47,12 +48,12 @@
 				<!-- Left Column (2/5): Sales Person + Invoice Summary -->
 				<div
 					:class="[
-						'lg:col-span-2 flex flex-col min-h-0',
-						phoneUi ? 'order-4' : '',
+						'flex flex-col min-h-0',
+						phoneUi ? 'order-4' : 'lg:col-span-2',
 						isSmallMobile ? 'gap-1' : 'gap-1.5',
-						isMobileView ? 'overflow-visible' : 'overflow-hidden',
+						isMobileView || phoneUi ? 'overflow-visible' : 'overflow-hidden',
 					]"
-					:style="{ maxHeight: isMobileView ? 'none' : dynamicLeftColumnHeight }"
+					:style="{ maxHeight: isMobileView || phoneUi ? 'none' : dynamicLeftColumnHeight }"
 				>
 					<!-- Nota or order: chosen again here so the cashier confirms it
 					     before paying (the cart's toggle is small and easy to miss) -->
@@ -1396,8 +1397,10 @@
 				<!-- Right Column (3/5): Payment Methods + Quick Amounts + Numpad -->
 				<div
 					:class="[
-						'lg:col-span-3 lg:min-h-0 lg:overflow-y-auto lg:[&>*]:shrink-0 bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
-						phoneUi ? 'order-2' : '',
+						'bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
+						phoneUi
+							? 'order-2'
+							: 'lg:col-span-3 lg:min-h-0 lg:overflow-y-auto lg:[&>*]:shrink-0',
 						isSmallMobile ? 'p-1.5' : 'p-2 lg:p-3',
 					]"
 				>

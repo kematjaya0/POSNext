@@ -66,8 +66,20 @@ export const usePOSUIStore = defineStore("posUI", () => {
 
 	// Computed
 	const isDesktop = computed(() => windowWidth.value >= 1024);
-	// Phone layout for SPG / Kepala Toko (tablets from 768 px keep the desktop layout)
-	const isMobileUi = computed(() => windowWidth.value < 768);
+	// Phone layout for SPG / Kepala Toko: a narrow window, or a touch device whose primary pointer
+	// is coarse (phone and tablet, any orientation). A laptop or PC with a mouse keeps the desktop
+	// layout even with a touchscreen, because its primary pointer is fine.
+	const isCoarsePointer = ref(false);
+	if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+		const coarse = window.matchMedia("(pointer: coarse)");
+		isCoarsePointer.value = coarse.matches;
+		const onChange = (e) => {
+			isCoarsePointer.value = e.matches;
+		};
+		if (coarse.addEventListener) coarse.addEventListener("change", onChange);
+		else if (coarse.addListener) coarse.addListener(onChange);
+	}
+	const isMobileUi = computed(() => windowWidth.value < 768 || isCoarsePointer.value);
 
 	// Actions
 	function setLoading(loading) {

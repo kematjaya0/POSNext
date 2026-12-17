@@ -68,14 +68,12 @@ body.pos-mobile-ui .mobile-shell [data-tab]:active {
 		opacity: 0;
 	}
 }
-@media (max-width: 767px) {
-	body.pos-mobile-ui .dialog-content[data-state="open"] {
-		animation: pos-sheet-up 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
-	}
-	/* closing is quicker than opening (reka waits for this animation to end) */
-	body.pos-mobile-ui .dialog-content[data-state="closed"] {
-		animation: pos-sheet-down 160ms ease-in forwards;
-	}
+body.pos-mobile-ui .dialog-content[data-state="open"] {
+	animation: pos-sheet-up 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* closing is quicker than opening (reka waits for this animation to end) */
+body.pos-mobile-ui .dialog-content[data-state="closed"] {
+	animation: pos-sheet-down 160ms ease-in forwards;
 }
 
 /* --- T6.4 skeletons ---------------------------------------------------------- */

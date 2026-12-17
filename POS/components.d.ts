@@ -33,6 +33,7 @@ declare module 'vue' {
     CustomerDialog: typeof import('./src/components/sale/CustomerDialog.vue')['default']
     DanaBatalDaftar: typeof import('./src/components/sale/DanaBatalDaftar.vue')['default']
     DeliveryAddressFields: typeof import('./src/components/sale/DeliveryAddressFields.vue')['default']
+    DeliveryRouteSelect: typeof import('./src/components/sale/DeliveryRouteSelect.vue')['default']
     DraftInvoicesDialog: typeof import('./src/components/sale/DraftInvoicesDialog.vue')['default']
     EditItemDialog: typeof import('./src/components/sale/EditItemDialog.vue')['default']
     FotoDaftar: typeof import('./src/components/sale/FotoDaftar.vue')['default']

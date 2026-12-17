@@ -378,6 +378,7 @@
 								</Button>
 							</div>
 							<template v-if="dikirim">
+								<DeliveryRouteSelect v-model="jalurKirim" />
 								<textarea
 									v-model="alamat"
 									data-test="kirim-alamat"
@@ -396,7 +397,7 @@
 								/>
 								<label class="flex items-center gap-2 text-sm">
 									<input v-model="bayarDiTempat" data-test="kirim-cod" type="checkbox" />
-									{{ __("Bayar di Tempat (sopir menagih)") }}
+									{{ __("Bayar di Tempat (COD)") }}
 								</label>
 							</template>
 						</section>
@@ -501,6 +502,7 @@
 </template>
 
 <script setup>
+import DeliveryRouteSelect from "./DeliveryRouteSelect.vue";
 import { call } from "@/utils/apiWrapper";
 import { formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
@@ -551,6 +553,7 @@ const memutuskan = ref(false);
 const kirimQty = ref({});
 const dikirim = ref(false);
 const alamat = ref("");
+const jalurKirim = ref("Pusat");
 const catatan = ref("");
 const bayarDiTempat = ref(false);
 const pratinjau = ref(null);
@@ -592,6 +595,7 @@ const pengirimanPayload = computed(() =>
 				dikirim: 1,
 				bayar_di_tempat: bayarDiTempat.value ? 1 : 0,
 				alamat: alamat.value.trim(),
+				jalur_kirim: jalurKirim.value,
 				catatan: catatan.value.trim(),
 			}
 		: null
@@ -695,6 +699,7 @@ function resetKirim() {
 	kirimQty.value = Object.fromEntries(allItems.value.map((item) => [item.so_detail, item.sisa_qty]));
 	dikirim.value = false;
 	alamat.value = "";
+	jalurKirim.value = "Pusat";
 	catatan.value = "";
 	bayarDiTempat.value = false;
 	pratinjau.value = null;

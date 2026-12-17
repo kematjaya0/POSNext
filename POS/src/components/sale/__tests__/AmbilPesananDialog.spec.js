@@ -450,6 +450,9 @@ describe("AmbilPesananDialog", () => {
 		await tombol(wrapper, "Dikirim").trigger("click");
 		await flushPromises();
 		expect(wrapper.text()).toContain("Isi alamat kirim");
+		const jalur = wrapper.get('[data-test="jalur-pengiriman"]');
+		expect(jalur.element.value).toBe("Pusat");
+		await jalur.setValue("Cabang");
 		await wrapper.find('[data-test="kirim-alamat"]').setValue("Jl. Mawar 1");
 		await wrapper.find('[data-test="kirim-cod"]').setValue(true);
 		await new Promise((r) => setTimeout(r, 350));
@@ -461,6 +464,7 @@ describe("AmbilPesananDialog", () => {
 			dikirim: 1,
 			bayar_di_tempat: 1,
 			alamat: "Jl. Mawar 1",
+			jalur_kirim: "Cabang",
 			catatan: "",
 		});
 	});

@@ -346,6 +346,8 @@ def create_payment_entry(
 	reference_no: Optional[str] = None,
 	remarks: Optional[str] = None,
 	posting_date: Optional[str] = None,
+	*,
+	entry_factory=None,
 ) -> str:
 	"""
 	Create a proper Payment Entry that updates Payment Ledger.
@@ -421,29 +423,32 @@ def create_payment_entry(
 
 	# Save and submit with proper error handling
 	try:
-		from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
-		from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
-
-		if payment_account:
-			if not frappe.db.exists("Account", payment_account):
-				frappe.throw(_("Payment account {0} does not exist").format(payment_account))
+		if entry_factory:
+			pe = entry_factory(invoice, amount, mode_of_payment, payment_account, posting_date)
 		else:
-			account_info = get_bank_cash_account(mode_of_payment, invoice.company)
-			if not account_info or not account_info.get("account"):
-				frappe.throw(
-					_(
-						"Could not determine payment account for {0}. Please specify payment_account parameter."
-					).format(mode_of_payment)
-				)
-			payment_account = account_info.get("account")
+			from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+			from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
 
-		pe = get_payment_entry(
-			"Sales Invoice",
-			invoice_name,
-			party_amount=amount,
-			bank_account=payment_account,
-			reference_date=posting_date,
-		)
+			if payment_account:
+				if not frappe.db.exists("Account", payment_account):
+					frappe.throw(_("Payment account {0} does not exist").format(payment_account))
+			else:
+				account_info = get_bank_cash_account(mode_of_payment, invoice.company)
+				if not account_info or not account_info.get("account"):
+					frappe.throw(
+						_(
+							"Could not determine payment account for {0}. Please specify payment_account parameter."
+						).format(mode_of_payment)
+					)
+				payment_account = account_info.get("account")
+
+			pe = get_payment_entry(
+				"Sales Invoice",
+				invoice_name,
+				party_amount=amount,
+				bank_account=payment_account,
+				reference_date=posting_date,
+			)
 		pe.posting_date = posting_date
 		pe.reference_date = posting_date
 		pe.mode_of_payment = mode_of_payment
@@ -458,9 +463,9 @@ def create_payment_entry(
 		else:
 			pe.remarks = f"Payment for {invoice_name} via POS - {mode_of_payment}"
 
-		# Allow system to create payment entry even if user doesn't have direct permission
-		# This is safe because we've already validated invoice access
-		pe.flags.ignore_permissions = True
+		if not entry_factory:
+			# Retain the existing permission behavior for standard partial payments.
+			pe.flags.ignore_permissions = True
 		pe.insert()
 		pe.submit()
 
@@ -700,7 +705,13 @@ def get_partial_payment_details(invoice_name: str) -> Dict:
 
 
 @frappe.whitelist()
-def add_payment_to_partial_invoice(invoice_name: str, payments) -> Dict:
+def add_payment_to_partial_invoice(invoice_name: str, payments, expected_outstanding=None) -> Dict:
+	return _add_payment_to_partial_invoice(invoice_name, payments, expected_outstanding)
+
+
+def _add_payment_to_partial_invoice(
+	invoice_name: str, payments, expected_outstanding=None, *, cash_entry_factory=None
+) -> Dict:
 	"""
 	Add payments to a partially paid invoice via Payment Entry.
 
@@ -756,11 +767,27 @@ def add_payment_to_partial_invoice(invoice_name: str, payments) -> Dict:
 	if not frappe.has_permission("Sales Invoice", "write", invoice_name):
 		frappe.throw(_("You don't have permission to add payments to this invoice"))
 
-	# Validate total payment amount doesn't exceed outstanding
+	# For COD cash, serialize submissions before validating the balance the cashier saw.
+	cash_modes = set()
+	if cash_entry_factory:
+		for payment in payments:
+			if flt(payment.get("amount")) <= 0:
+				continue
+			mode = payment.get("mode_of_payment") or DEFAULT_PAYMENT_MODE
+			if frappe.db.get_value("Mode of Payment", mode, "type") == "Cash":
+				cash_modes.add(mode)
+
 	try:
-		invoice = frappe.get_doc("Sales Invoice", invoice_name)
+		invoice = frappe.get_doc("Sales Invoice", invoice_name, for_update=bool(cash_modes))
 	except frappe.DoesNotExistError:
 		frappe.throw(_("Invoice {0} does not exist").format(invoice_name))
+
+	if cash_modes:
+		precision = invoice.precision("outstanding_amount")
+		if expected_outstanding is None or flt(expected_outstanding, precision) != flt(
+			invoice.outstanding_amount, precision
+		):
+			frappe.throw(_("The outstanding amount has changed. Refresh the invoice before adding a payment."))
 
 	total_payment_amount = sum(flt(p.get("amount", 0)) for p in payments)
 	if total_payment_amount > flt(invoice.outstanding_amount) + AMOUNT_TOLERANCE:
@@ -784,7 +811,10 @@ def add_payment_to_partial_invoice(invoice_name: str, payments) -> Dict:
 		},
 		"name",
 		order_by="period_start_date desc",
+		for_update=bool(cash_modes),
 	)
+	if cash_modes and not shift:
+		frappe.throw(_("Open a POS shift before receiving a cash COD payment."))
 
 	# Create Payment Entries inside one savepoint-backed batch.
 	payment_entries_created = []
@@ -805,7 +835,8 @@ def add_payment_to_partial_invoice(invoice_name: str, payments) -> Dict:
 
 			mode_of_payment = payment.get("mode_of_payment") or DEFAULT_PAYMENT_MODE
 			payment_account = payment.get("account")
-			reference_no = payment.get("reference_no") or shift
+			is_cash_cod = mode_of_payment in cash_modes
+			reference_no = shift if is_cash_cod else payment.get("reference_no") or shift
 
 			pe_name = create_payment_entry(
 				invoice_name=invoice_name,
@@ -814,6 +845,7 @@ def add_payment_to_partial_invoice(invoice_name: str, payments) -> Dict:
 				payment_account=payment_account,
 				reference_no=reference_no,
 				remarks=f"POS Payment - {mode_of_payment}",
+				entry_factory=cash_entry_factory if is_cash_cod else None,
 			)
 
 			payment_entries_created.append(pe_name)

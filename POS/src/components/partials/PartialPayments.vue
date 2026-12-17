@@ -455,6 +455,7 @@ async function handlePaymentCompleted(paymentData) {
 		const result = await call("pos_next.api.partial_payments.add_payment_to_partial_invoice", {
 			invoice_name: selectedInvoice.value.name,
 			payments: paymentData.payments,
+			expected_outstanding: selectedInvoice.value.outstanding_amount,
 		});
 
 		console.log("[PartialPayments] API response:", result);

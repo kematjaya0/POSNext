@@ -19,58 +19,69 @@
 					:account="accountOf(row)"
 					:amount="row.amount"
 					:currency="currency"
-				/>
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-[11rem_1fr] sm:items-end">
+				>
+					<template #actions>
+						<span class="flex shrink-0 items-center gap-1.5">
+							<button
+								v-if="accountOf(row)?.nomor"
+								type="button"
+								class="inline-flex h-10 items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-800"
+								data-test="transfer-copy"
+								@click="copy(accountOf(row).nomor)"
+							>
+								<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<rect x="9" y="9" width="13" height="13" rx="2" />
+									<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+								</svg>
+								{{ copied === row.id ? __("Tersalin") : __("Salin") }}
+							</button>
+							<button
+								type="button"
+								class="inline-flex h-10 items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 text-sm font-medium text-red-700"
+								data-test="transfer-remove"
+								@click="$emit('remove', row.id)"
+							>
+								<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+								</svg>
+								{{ __("Hapus") }}
+							</button>
+						</span>
+					</template>
+				</TransferDestination>
+				<div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(10rem,13rem)_1fr]">
 					<label class="flex flex-col gap-0.5 text-xs text-gray-700">
 						{{ __("Jumlah transfer") }}
-						<input
-							:value="row.amount"
-							type="number"
-							min="0"
-							inputmode="numeric"
-							class="h-11 rounded border border-gray-300 px-2 text-base tabular-nums"
-							data-test="transfer-row-amount"
-							@change="$emit('amount', row.id, Number($event.target.value))"
-						/>
+						<span class="relative block">
+							<span class="pointer-events-none absolute inset-y-0 start-2 flex items-center text-sm text-gray-500">Rp</span>
+							<input
+								:value="row.amount"
+								type="number"
+								min="0"
+								inputmode="numeric"
+								class="h-11 w-full rounded border border-gray-300 ps-8 pe-2 text-end text-base tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+								data-test="transfer-row-amount"
+								@change="$emit('amount', row.id, Number($event.target.value))"
+							/>
+						</span>
 					</label>
-					<div class="flex flex-wrap items-center gap-2 sm:justify-end">
-						<button
-							v-if="accountOf(row)?.nomor"
-							type="button"
-							class="h-11 rounded border border-gray-300 bg-white px-3 text-sm font-medium"
-							data-test="transfer-copy"
-							@click="copy(accountOf(row).nomor)"
-						>
-							{{ copied === row.id ? __("Tersalin") : __("Salin no. rekening") }}
-						</button>
-						<button
-							type="button"
-							class="h-11 rounded border border-red-300 bg-white px-3 text-sm font-medium text-red-700"
-							data-test="transfer-remove"
-							@click="$emit('remove', row.id)"
-						>
-							{{ __("Hapus") }}
-						</button>
-					</div>
-				</div>
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
 					<label class="flex flex-col gap-0.5 text-xs text-gray-700">
 						{{ __("Nama pengirim") }}
 						<input
 							:value="row.pengirim"
 							type="text"
-							class="h-10 rounded border border-gray-300 px-2 text-sm"
+							class="h-11 rounded border border-gray-300 px-2 text-sm"
 							:placeholder="senderLabel"
 							@input="$emit('field', row.id, 'pengirim', $event.target.value)"
 						/>
 					</label>
-					<TransferProofInput
-						:file-url="row.bukti"
-						:uploading="row.uploading"
-						:disabled="isOffline"
-						@pick="$emit('proof', row.id, $event)"
-					/>
 				</div>
+				<TransferProofInput
+					:file-url="row.bukti"
+					:uploading="row.uploading"
+					:disabled="isOffline"
+					@pick="$emit('proof', row.id, $event)"
+				/>
 				<label
 					v-if="excess > 0"
 					class="flex min-h-11 items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
@@ -83,7 +94,7 @@
 						@change="$emit('field', row.id, 'kembalian', $event.target.checked)"
 					/>
 					<span>
-						{{ __("Saya memberi kembalian tunai {0} ke customer", [formatCurrency(excess, currency)]) }}
+						{{ __("Saya memberi kembalian tunai {0} ke customer", [formatCurrencyId(excess, currency)]) }}
 						<small class="block text-xs text-amber-900">
 							{{
 								walkIn
@@ -117,7 +128,7 @@
 import { ref } from "vue";
 import TransferDestination from "@/components/sale/TransferDestination.vue";
 import TransferProofInput from "@/components/sale/TransferProofInput.vue";
-import { formatCurrency } from "@/utils/currency";
+import { formatCurrencyId } from "@/utils/currency";
 
 const props = defineProps({
 	rows: { type: Array, required: true },

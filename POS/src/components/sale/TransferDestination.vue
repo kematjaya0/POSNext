@@ -2,14 +2,17 @@
 	<div :class="['space-y-1 rounded-lg border px-3 py-2 text-sm', tone]" data-test="transfer-destination">
 		<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
 			<span class="font-bold">{{ company }}</span>
-			<strong class="text-base tabular-nums" data-test="transfer-amount">{{ formatCurrency(amount, currency) }}</strong>
+			<strong class="text-base tabular-nums" data-test="transfer-amount">{{ formatCurrencyId(amount, currency) }}</strong>
 		</div>
-		<p v-if="account?.nomor" class="break-words">
-			<span v-if="account.bank">{{ account.bank }} · </span>
-			<strong class="text-base tracking-wide tabular-nums" data-test="transfer-account-number">{{ account.nomor }}</strong>
-			<span v-if="account.atas_nama">  · {{ __("a.n.") }} {{ account.atas_nama }}</span>
-		</p>
-		<p v-else class="font-semibold" data-test="transfer-account-missing">
+		<div class="flex items-center justify-between gap-x-3 gap-y-1">
+			<p v-if="account?.nomor" class="min-w-0 flex-1 break-words">
+				<span v-if="account.bank">{{ account.bank }} · </span>
+				<strong class="text-base tracking-wide tabular-nums" data-test="transfer-account-number">{{ account.nomor }}</strong>
+				<span v-if="account.atas_nama"> · {{ __("a.n.") }} {{ account.atas_nama }}</span>
+			</p>
+			<slot name="actions" />
+		</div>
+		<p v-if="!account?.nomor" class="font-semibold" data-test="transfer-account-missing">
 			{{ __("Nomor rekening tujuan belum diatur.") }}
 		</p>
 	</div>
@@ -17,7 +20,7 @@
 
 <script setup>
 import { computed } from "vue";
-import { formatCurrency } from "@/utils/currency";
+import { formatCurrencyId } from "@/utils/currency";
 
 const props = defineProps({
 	company: { type: String, default: "" },

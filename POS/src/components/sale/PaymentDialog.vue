@@ -58,7 +58,11 @@
 				<div
 					:class="[
 						'flex flex-col min-h-0',
-						phoneUi ? 'order-4' : stepIs('bayar') ? 'lg:col-span-2' : 'lg:col-span-5',
+						phoneUi
+							? 'order-4'
+							: stepIs('bayar')
+								? transferRows.length ? 'lg:col-span-3' : 'lg:col-span-2'
+								: 'lg:col-span-5',
 						isSmallMobile ? 'gap-1' : 'gap-1.5',
 						isMobileView || phoneUi
 							? 'overflow-visible'
@@ -1389,7 +1393,10 @@
 						'bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
 						phoneUi
 							? 'order-2'
-							: 'lg:col-span-3 lg:min-h-0 lg:overflow-y-auto lg:[&>*]:shrink-0',
+							: [
+									transferRows.length ? 'lg:col-span-2' : 'lg:col-span-3',
+									'lg:min-h-0 lg:overflow-y-auto lg:[&>*]:shrink-0',
+								],
 						isSmallMobile ? 'p-1.5' : 'p-2 lg:p-3',
 					]"
 				>
@@ -1483,11 +1490,10 @@
 										: 'border-gray-200 bg-white hover:border-blue-400 hover:bg-blue-50 text-gray-700',
 								]"
 							>
-								<span :class="isSmallMobile ? 'text-xs' : 'text-sm lg:text-lg'">{{
-									isWalletPaymentMethod(method.mode_of_payment)
-										? "🎁"
-										: getPaymentIcon(method.type)
-								}}</span>
+								<PaymentMethodIcon
+									:type="isWalletPaymentMethod(method.mode_of_payment) ? 'gift' : method.type"
+									:class="isSmallMobile ? '!h-3.5 !w-3.5' : '!h-4 !w-4 lg:!h-5 lg:!w-5'"
+								/>
 								<span class="truncate max-w-[80px] lg:max-w-none">{{
 									__(method.mode_of_payment)
 								}}</span>
@@ -1567,9 +1573,10 @@
 										: 'border-emerald-300 bg-emerald-50 hover:border-emerald-500 hover:bg-emerald-100 text-emerald-700',
 								]"
 							>
-								<span :class="isSmallMobile ? 'text-xs' : 'text-sm lg:text-lg'"
-									>💳</span
-								>
+								<PaymentMethodIcon
+									type="Wallet"
+									:class="isSmallMobile ? '!h-3.5 !w-3.5' : '!h-4 !w-4 lg:!h-5 lg:!w-5'"
+								/>
 								<span class="truncate">{{ __("Credit Balance") }}</span>
 								<span
 									v-if="getMethodTotal('Customer Credit') > 0"
@@ -1604,9 +1611,10 @@
 											: 'border-gray-200 bg-white hover:border-blue-400 hover:bg-blue-50 text-gray-700',
 									]"
 								>
-									<span :class="isSmallMobile ? 'text-xs' : 'text-sm lg:text-lg'"
-										>🧾</span
-									>
+									<PaymentMethodIcon
+										type="receipt"
+										:class="isSmallMobile ? '!h-3.5 !w-3.5' : '!h-4 !w-4 lg:!h-5 lg:!w-5'"
+									/>
 									<span class="truncate max-w-[80px] lg:max-w-none">{{
 										__(acc.account_name || acc.name)
 									}}</span>
@@ -2083,7 +2091,7 @@
 							>
 								<span>{{ currencySymbol }}</span>
 								<span class="font-mono tracking-wider">{{
-									numpadDisplay || "0.00"
+									formatTypedAmountId(numpadDisplay) || "0"
 								}}</span>
 							</div>
 						</div>
@@ -2163,7 +2171,8 @@
 								:disabled="!numpadValue || numpadValue <= 0 || !lastSelectedMethod"
 								:class="[
 									dynamicNumpadSize.addBtn,
-									'row-span-2 text-xl font-bold rounded-xl transition-all active:scale-95',
+									'row-span-2 font-bold rounded-xl transition-all active:scale-95',
+									transferRows.length ? 'text-base' : 'text-xl',
 									!numpadValue || numpadValue <= 0 || !lastSelectedMethod
 										? 'bg-gray-100 border-2 border-gray-200 text-gray-400 cursor-not-allowed'
 										: 'bg-blue-600 border-2 border-blue-600 hover:bg-blue-700 text-white',
@@ -2408,11 +2417,12 @@ import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSCartStore } from "@/stores/posCart";
 import {
 	DEFAULT_CURRENCY,
-	formatCurrency as formatCurrencyUtil,
+	formatCurrencyId,
+	formatTypedAmountId,
 	getCurrencySymbol,
 	roundCurrency,
 } from "@/utils/currency";
-import { getPaymentIcon } from "@/utils/payment";
+import PaymentMethodIcon from "@/components/sale/PaymentMethodIcon.vue";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
@@ -4522,7 +4532,7 @@ async function completePayment(onAccount = false) {
 }
 
 function formatCurrency(amount) {
-	return formatCurrencyUtil(Number.parseFloat(amount || 0), props.currency);
+	return formatCurrencyId(Number.parseFloat(amount || 0), props.currency);
 }
 
 // Get total amount for a specific payment method

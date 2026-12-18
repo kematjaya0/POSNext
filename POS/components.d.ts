@@ -21,6 +21,7 @@ declare module 'vue' {
     BatalNotaDialog: typeof import('./src/components/sale/BatalNotaDialog.vue')['default']
     BatchSerialDialog: typeof import('./src/components/sale/BatchSerialDialog.vue')['default']
     BottomSheet: typeof import('./src/components/mobile/BottomSheet.vue')['default']
+    BranchDeliveryStatus: typeof import('./src/components/mobile/BranchDeliveryStatus.vue')['default']
     CekBayarDialog: typeof import('./src/components/sale/CekBayarDialog.vue')['default']
     CheckboxField: typeof import('./src/components/settings/CheckboxField.vue')['default']
     ClearCacheOverlay: typeof import('./src/components/common/ClearCacheOverlay.vue')['default']

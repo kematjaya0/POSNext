@@ -524,12 +524,12 @@
 			>
 				<template #header>
 					<button
-						v-if="mobileTab === 'tinta'"
+						v-if="mobileTab === 'tinta' || mobileTab === 'status-kiriman'"
 						type="button"
 						class="-ms-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#36414C]"
 						:aria-label="__('Kembali')"
-						data-test="mobile-back-tinta"
-						@click="tintaBack"
+						:data-test="mobileTab === 'tinta' ? 'mobile-back-tinta' : 'mobile-back-kiriman'"
+						@click="mobileTab === 'tinta' ? tintaBack() : goMobileTab('lainnya')"
 					>
 						<FeatherIcon name="chevron-left" class="h-6 w-6" />
 					</button>
@@ -706,6 +706,10 @@
 					:warehouses="tintaUsage.warehouses"
 					:default-warehouse="shiftStore.currentProfile?.warehouse || ''"
 					@title="(value) => (tintaTitle = value)"
+				/>
+				<BranchDeliveryStatus
+					v-else-if="mobileTab === 'status-kiriman'"
+					:pos-profile="shiftStore.profileName"
 				/>
 				<MobileMenuList
 					v-else-if="mobileTab === 'lainnya'"
@@ -1781,6 +1785,7 @@ let mobileUiOwners = 0;
 import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import KtHomePage from "@/components/mobile/KtHomePage.vue";
+import BranchDeliveryStatus from "@/components/mobile/BranchDeliveryStatus.vue";
 import MobileMenuList from "@/components/mobile/MobileMenuList.vue";
 import MobileInstallSheet from "@/components/mobile/MobileInstallSheet.vue";
 import MobileShell from "@/components/mobile/MobileShell.vue";
@@ -2609,7 +2614,7 @@ onUnmounted(() => setMobileUiOwner(false));
 
 // Kepala Toko selling ("Bantu jual") lives under Lainnya in the nav
 const mobileActiveTab = computed(() =>
-	(mobileRole.value === "kt" && mobileTab.value === "jual") || mobileTab.value === "tinta"
+	(mobileRole.value === "kt" && mobileTab.value === "jual") || ["tinta", "status-kiriman"].includes(mobileTab.value)
 		? "lainnya"
 		: mobileTab.value
 );
@@ -2622,6 +2627,7 @@ const MOBILE_TITLES = {
 	pesanan: "Pesanan Saya",
 	omset: "Omset",
 	lainnya: "Lainnya",
+	"status-kiriman": "Status Kiriman",
 	beranda: "Beranda",
 	kaskecil: "Kas Kecil",
 	setujui: "Perlu Persetujuan",
@@ -2681,6 +2687,7 @@ const mobileMenuGroups = computed(() => {
 					{ key: "ganti-kasir", label: __("Ganti kasir tujuan"), icon: "repeat" },
 					{ key: "pelanggan", label: __("Pelanggan baru"), icon: "user-plus" },
 					{ key: "stok", label: __("Cek stok cabang lain"), icon: "search" },
+					{ key: "status-kiriman", label: __("Status Kiriman"), icon: "truck" },
 					{ key: "operasional", label: __("Operasional · Permintaan / Cek barang"), icon: "clipboard", show: Boolean(operationsContext.value) },
 				],
 			},
@@ -2715,6 +2722,7 @@ const mobileMenuGroups = computed(() => {
 			title: __("Pantau"),
 			items: [
 				{ key: "status-tinta", label: __("Status tinta cabang"), icon: "droplet", show: tinta },
+				{ key: "status-kiriman", label: __("Status Kiriman"), icon: "truck" },
 				{ key: "kasus-audit", label: __("Ringkasan kasus audit"), icon: "shield" },
 				{ key: "dana-batal", label: __("Dana batal & transfer"), icon: "wallet" },
 			],
@@ -2751,6 +2759,9 @@ function goMobileTab(key) {
 
 function handleMobileMenu(key) {
 	switch (key) {
+		case "status-kiriman":
+			goMobileTab(key);
+			break;
 		case "tinta":
 		case "status-tinta":
 			goMobileTab("tinta");

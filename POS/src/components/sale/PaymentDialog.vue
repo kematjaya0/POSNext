@@ -54,8 +54,33 @@
 					@pay="phonePay"
 					@credit="addCreditAccountPayment"
 				/>
+				<!-- Bayar step (desktop): cards per nota, one row per payment, totals on the right -->
+				<PaymentBayar
+					v-if="wizardBayar"
+					:notas="payRows.notasView.value"
+					:rows="payRows.rowsView.value"
+					:buttons="payRows.buttons.value"
+					:other-methods="payRows.otherMethods.value"
+					:show-credit="payRows.showCredit.value"
+					:credit-left="payRows.creditLeft.value"
+					:can-tempo="Boolean(allowCreditSale)"
+					:panel="payPanel"
+					:prev="stepNav.prev"
+					:currency="currency"
+					@add="onPayAdd"
+					@amount="payRows.setAmount"
+					@remove="payRows.remove"
+					@kembali="payRows.setKembali"
+					@proof="uploadPayProof"
+					@quick="payRows.quickCash"
+					@pay="completePayment()"
+					@tempo="addCreditAccountPayment"
+					@writeoff="applyWriteOff = $event"
+					@go="goStep"
+				/>
 				<!-- Left Column (2/5): Sales Person + Invoice Summary -->
 				<div
+					v-show="!wizardBayar"
 					:class="[
 						'flex flex-col min-h-0',
 						phoneUi
@@ -1388,7 +1413,7 @@
 
 				<!-- Right Column (3/5): Payment Methods + Quick Amounts + Numpad -->
 				<div
-					v-show="stepIs('bayar')"
+					v-show="!wizardOn && stepIs('bayar')"
 					:class="[
 						'bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
 						phoneUi
@@ -2445,6 +2470,8 @@ import { allocateDeliveryTransfer, transferDestinations, uploadTransferProof } f
 import TransferRows from "@/components/sale/TransferRows.vue";
 import PaymentStepBar from "@/components/sale/PaymentStepBar.vue";
 import PaymentStepNav from "@/components/sale/PaymentStepNav.vue";
+import PaymentBayar from "@/components/sale/PaymentBayar.vue";
+import { usePayRows } from "@/composables/usePayRows";
 import {
 	entriesPayload,
 	excessProblem,
@@ -4504,7 +4531,7 @@ async function completePayment(onAccount = false) {
 	const outstanding = isPartial ? roundCurrency(props.grandTotal - effectivePaid) : 0;
 
 	const paymentData = {
-		payments: paymentEntries.value,
+		payments: paymentEntries.value.filter((entry) => (entry.amount || 0) > 0),
 		change_amount: changeAmount.value,
 		is_partial_payment: isPartial,
 		paid_amount: totalPaid.value,
@@ -4653,11 +4680,50 @@ const walkInDiscountProblem = computed(
 		(Number(props.discountAmount) > 0 || Number(props.additionalDiscount) > 0 || Number(props.appliedOfferCount) > 0)
 );
 const wizardOn = computed(() => !phoneUi.value && !isMobileView.value);
+const wizardBayar = computed(() => wizardOn.value && activeStep.value === "bayar");
 const showSalesStep = computed(
 	() => settingsStore.enableSalesPersons && !(settingsStore.isSingleSalesPerson && !props.lockedSalesPerson)
 );
+const payRows = usePayRows({
+	groups: computed(() => cartStore.saleSplit.groups),
+	company: () => props.company || cartStore.saleSplit.company,
+	grandTotal: () => props.grandTotal,
+	bills: () => props.orderedTransferBills,
+	transferSetup,
+	transferRows,
+	transferManual,
+	paymentEntries,
+	paymentMethods,
+	customerCredit,
+	creditEnabled: customerCreditEnabled,
+	walkIn,
+	oneModeOnly,
+	hiddenModes: hiddenPerluCek,
+	perluCek: perluCekModes,
+	pkpCompanies: computed(() => (fakturInfo.value ? fakturInfo.value.pkp_companies || [] : null)),
+	customerLabel,
+	isCash: isCashPaymentMethod,
+	rowDefaults,
+	applyRowsToPayments,
+	upsertEntry: _upsertPaymentEntry,
+	refuse: (text) => {
+		paymentRefusal.value = text;
+		showWarning(text);
+	},
+	money: (n) => formatCurrency(n).replace("Rp ", "Rp"),
+});
+const money = (n) => formatCurrency(n).replace("Rp ", "Rp");
+
+// Where the payment stands, for the Bayar step of the step bar.
+const bayarState = computed(() => {
+	const a = payRows.alloc.value;
+	if (a.totalKurang > 0) return { ok: false, summary: __("Kurang {0}", [money(a.totalKurang)]) };
+	if (walkIn.value && a.saldo > 0) return { ok: false, summary: __("Kelebihan transfer") };
+	return { ok: true, summary: payRows.rowsView.value.length ? __("Lunas") : "" };
+});
 const steps = computed(() =>
 	buildSteps({
+		bayar: bayarState.value,
 		isSalesOrder: isSalesOrder.value,
 		poNo: poNo.value.trim(),
 		showSales: Boolean(showSalesStep.value),
@@ -4689,4 +4755,113 @@ watch(steps, (list) => {
 watch(show, (open) => {
 	if (open) activeStep.value = firstOpenStep(steps.value);
 });
+
+// -- Bayar step: right-hand panel and the buttons ----------------------------------------
+const stepName = (step) => (step.raw ? step.label : __(step.label));
+
+function onPayAdd(key, method) {
+	payRows.add(key, method);
+}
+
+async function uploadPayProof(rowId, file) {
+	const row = payRows.rowsView.value.find((r) => r.id === rowId);
+	const id = Number(String(rowId).replace("t:", ""));
+	if (row?.kind === "transfer") await uploadBukti(id, file);
+}
+
+const payPanel = computed(() => {
+	const a = payRows.alloc.value;
+	const notas = payRows.notas.value;
+	const kurang = a.totalKurang;
+	const transfers = payRows.rowsView.value.filter((r) => r.kind === "transfer" && r.amount > 0);
+	const cek = payRows.rowsView.value
+		.map((view, index) => ({ view, line: a.lines[index] }))
+		.filter(({ view }) => view.treasury && view.amount > 0)
+		.map(({ view, line }, i) => {
+			const untuk = notas
+				.map((n) => {
+					const amount = n.id === view.to ? line.own : line.other;
+					return amount > 0 ? `nota ${n.name} ${money(amount)}` : "";
+				})
+				.filter(Boolean)
+				.join(" + ");
+			return {
+				n: i + 1,
+				title: `${view.account ? `${view.account.bank} ${view.account.nomor}` : view.toName} · ${money(view.amount)}`,
+				text: `Untuk ${untuk || "—"}${line.left > 0 ? ` · lebih ${money(line.left)}` : ""}`,
+			};
+		});
+	const messages = [];
+	if (payRows.note.value) messages.push({ tone: "info", text: payRows.note.value });
+	for (const step of blockers.value) {
+		messages.push({
+			tone: "bad",
+			text: __("{0} belum lengkap: {1}", [stepName(step), __(step.problem)]),
+			step: step.id,
+			stepLabel: stepName(step),
+		});
+	}
+	if (paymentRefusal.value) messages.push({ tone: "bad", text: paymentRefusal.value });
+	if (orderBlockReason.value) messages.push({ tone: "bad", text: orderBlockReason.value });
+	if (isSalesOrder.value && lunas.value.reason && lunas.value.kurang > 0) {
+		messages.push({ tone: "bad", text: lunas.value.reason });
+	}
+	const walkInOver = walkIn.value && a.saldo > 0;
+	if (walkInOver || transferProblem.value) {
+		messages.push({
+			tone: "bad",
+			text: __("Pelanggan umum tidak punya saldo. Centang kembalian tunai di baris transfer."),
+		});
+	}
+	if (walkInDiscountProblem.value) {
+		messages.push({ tone: "bad", text: __("Pelanggan umum tidak mendapat diskon, kupon, atau promo.") });
+	}
+	if (kurang > 0 && !isCodUnpaid.value && !canComplete.value) {
+		messages.push({ tone: "bad", text: __("Masih kurang {0}. Tambah cara bayar atau naikkan nominalnya.", [money(kurang)]) });
+	}
+	if (isCodUnpaid.value) {
+		messages.push({ tone: "info", text: __("Sisa {0} dibayar di tempat (COD).", [money(kurang)]) });
+	} else if (kurang <= 0 && payRows.rowsView.value.length) {
+		messages.push({
+			tone: "ok",
+			text: cek.length
+				? __("Semua nota lunas. Nota menunggu {0} transfer diterima treasury.", [cek.length])
+				: notas.length > 1
+					? __("Semua {0} nota lunas.", [notas.length])
+					: __("Nota lunas."),
+		});
+	}
+	const noProof = transfers.filter((r) => !r.bukti).length;
+	if (kurang <= 0 && noProof) {
+		messages.push({ tone: "info", text: __("Foto bukti belum dilampirkan pada {0} transfer. Sebaiknya dilampirkan.", [noProof]) });
+	}
+	const label = isCodUnpaid.value
+		? __("Selesai, bayar di tempat")
+		: props.prepaidAmount > 0 && roundCurrency(props.grandTotal) <= 0
+			? __("Buat Invoice")
+			: cek.length
+				? __("Simpan dan tunggu treasury")
+				: isSalesOrder.value
+					? __("Bayar dan simpan Sales Order")
+					: kurang > 0 && props.allowPartialPayment && payRows.paid.value > 0
+						? __("Bayar sebagian")
+						: notas.length > 1
+							? __("Bayar dan cetak {0} struk", [notas.length])
+							: __("Bayar dan cetak struk");
+	return {
+		total: roundCurrency(props.grandTotal),
+		paid: payRows.paid.value,
+		kurang,
+		cod: isCodUnpaid.value,
+		kembalian: roundCurrency(a.change + a.kembaliTransfer),
+		saldo: walkIn.value ? 0 : a.saldo,
+		cek,
+		messages,
+		payLabel: label,
+		busy: props.isSubmitting || uploadingBukti.value,
+		canPay: canComplete.value && !props.isSubmitting && !walkInOver && !blockers.value.length,
+		writeOff: { show: Boolean(canWriteOff.value), on: applyWriteOff.value, amount: remainingAmount.value },
+	};
+});
 </script>
+

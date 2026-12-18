@@ -106,13 +106,13 @@ describe("PaymentDialog steps (desktop)", () => {
 		const w = await open({ named: true });
 		await w.find("[data-step='transaksi']").trigger("click");
 		expect(t(w, "po-no").isVisible()).toBe(true);
-		expect(t(w, "payment-invoice-summary").isVisible()).toBe(false);
+		expect(t(w, "pay-bayar").exists()).toBe(false);
 		expect(t(w, "step-prev").exists()).toBe(false);
 		await t(w, "step-next").trigger("click");
 		expect(w.find("[role='tab'][aria-selected='true']").attributes("data-step")).toBe("diskon");
 		await t(w, "step-next").trigger("click");
 		expect(w.find("[role='tab'][aria-selected='true']").attributes("data-step")).toBe("bayar");
-		expect(t(w, "payment-invoice-summary").isVisible()).toBe(true);
+		expect(t(w, "pay-bayar").isVisible()).toBe(true);
 	});
 
 	it("labels the document Sales Invoice / Sales Order", async () => {
@@ -140,19 +140,28 @@ describe("PaymentDialog steps (desktop)", () => {
 	});
 });
 
+const rows = (w) => w.findAll("[data-test='pay-row']");
+const amounts = (w) => w.findAll("[data-test='pay-amount']");
+const setAmount = async (w, index, value) => {
+	await amounts(w)[index].setValue(value);
+	await flushPromises();
+};
+const add = async (w, key) => {
+	await w.find(`[data-add='${key}']`).trigger("click");
+	await flushPromises();
+};
+
 describe("PaymentDialog transfer rows", () => {
 	it("C16: a second transfer to the same account is a second entry", async () => {
 		const w = await open({ named: true });
-		await addPayment(w, "Transfer BCA", 87000);
-		expect(w.findAll("[data-test='transfer-row']")).toHaveLength(1);
-		await t(w, "transfer-add").trigger("click");
-		expect(w.findAll("[data-test='transfer-row']")).toHaveLength(2);
-		const amounts = w.findAll("[data-test='transfer-row-amount']");
-		await amounts[0].setValue("50000");
-		await amounts[0].trigger("change");
-		await w.findAll("[data-test='transfer-row-amount']")[1].setValue("37000");
-		await w.findAll("[data-test='transfer-row-amount']")[1].trigger("change");
-		await flushPromises();
+		await add(w, "transfer");
+		expect(rows(w)).toHaveLength(1);
+		expect(amounts(w)[0].element.value).toBe("87.000");
+		await setAmount(w, 0, "50000");
+		expect(amounts(w)[0].element.value).toBe("50.000");
+		await add(w, "transfer");
+		expect(rows(w)).toHaveLength(2);
+		expect(amounts(w)[1].element.value).toBe("37.000");
 		expect(w.vm.totalPaid).toBe(87000);
 		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
@@ -165,28 +174,26 @@ describe("PaymentDialog transfer rows", () => {
 
 	it("deleting the second transfer gives its amount back to the first of that account", async () => {
 		const w = await open({ named: true });
-		await addPayment(w, "Transfer BCA", 87000);
-		await t(w, "transfer-add").trigger("click");
-		for (const [index, value] of ["50000", "37000"].entries()) {
-			const input = w.findAll("[data-test='transfer-row-amount']")[index];
-			await input.setValue(value);
-			await input.trigger("change");
-		}
-		await w.findAll("[data-test='transfer-remove']")[1].trigger("click");
+		await add(w, "transfer");
+		await setAmount(w, 0, "50000");
+		await add(w, "transfer");
+		await w.findAll("[data-test='pay-remove']")[1].trigger("click");
 		await flushPromises();
-		const rows = w.findAll("[data-test='transfer-row']");
-		expect(rows).toHaveLength(1);
-		expect(w.findAll("[data-test='transfer-row-amount']")[0].element.value).toBe("87000");
+		expect(rows(w)).toHaveLength(1);
+		expect(amounts(w)[0].element.value).toBe("87.000");
 		expect(w.vm.totalPaid).toBe(87000);
 	});
 
 	it("C14: a named customer may leave the excess as credit, the tick sends cash change", async () => {
 		const w = await open({ named: true });
-		await addPayment(w, "Transfer BCA", 100000);
-		expect(t(w, "transfer-kembalian").exists()).toBe(true);
-		expect(t(w, "transfer-problem").exists()).toBe(false);
+		await add(w, "transfer");
+		await setAmount(w, 0, "100000");
+		expect(t(w, "pay-kembali").exists()).toBe(true);
+		expect(t(w, "pay-saldo").text()).toContain("13.000");
 		expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
-		await t(w, "transfer-kembalian").find("input").setValue(true);
+		await t(w, "pay-kembali").find("input").setValue(true);
+		expect(t(w, "pay-saldo").exists()).toBe(false);
+		expect(t(w, "pay-kembalian").text()).toContain("13.000");
 		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
 		const [entry] = JSON.parse(w.emitted("payment-completed")[0][0].transfer.nextend_transfer_per_tujuan);
@@ -195,29 +202,32 @@ describe("PaymentDialog transfer rows", () => {
 
 	it("C14: a walk-in customer cannot pay until the change is ticked", async () => {
 		const w = await open();
-		await addPayment(w, "Transfer BCA", 100000);
-		expect(t(w, "transfer-problem").exists()).toBe(true);
+		await add(w, "transfer");
+		await setAmount(w, 0, "100000");
+		expect(t(w, "pay-messages").text()).toContain("Pelanggan umum tidak punya saldo");
 		expect(t(w, "pay-complete").attributes("disabled")).toBeDefined();
-		await t(w, "transfer-kembalian").find("input").setValue(true);
+		await t(w, "pay-kembali").find("input").setValue(true);
 		await flushPromises();
-		expect(t(w, "transfer-problem").exists()).toBe(false);
+		expect(t(w, "pay-messages").text()).not.toContain("Pelanggan umum tidak punya saldo");
 		expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
 	});
 
-	it("deleting the only transfer moves its amount to cash", async () => {
+	it("deleting the transfer moves its amount to the cash row", async () => {
 		const w = await open({ named: true });
-		await addPayment(w, "Transfer BCA", 87000);
-		await t(w, "transfer-remove").trigger("click");
+		await add(w, "tunai");
+		await setAmount(w, 0, "10000");
+		await add(w, "transfer");
+		expect(amounts(w)[1].element.value).toBe("77.000");
+		await w.findAll("[data-test='pay-remove']")[1].trigger("click");
 		await flushPromises();
-		expect(w.findAll("[data-test='transfer-row']")).toHaveLength(0);
-		const entries = w.vm.paymentEntries.map((e) => [e.mode_of_payment, e.amount]);
-		expect(entries).toEqual([["Tunai", 87000]]);
+		expect(rows(w)).toHaveLength(1);
+		expect(w.vm.paymentEntries.map((e) => [e.mode_of_payment, e.amount])).toEqual([["Tunai", 87000]]);
 	});
 
 	it("an exact transfer shows no tick", async () => {
 		const w = await open({ named: true });
-		await addPayment(w, "Transfer BCA", 87000);
-		expect(t(w, "transfer-kembalian").exists()).toBe(false);
+		await add(w, "transfer");
+		expect(t(w, "pay-kembali").exists()).toBe(false);
 	});
 
 	it("D4: a walk-in with a discount cannot pay", async () => {

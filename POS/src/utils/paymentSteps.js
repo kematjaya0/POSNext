@@ -24,6 +24,7 @@ export const STEP_IDS = ["transaksi", "sales", "pengiriman", "faktur", "diskon",
  * @param {boolean} s.walkIn - walk-in customer: no discount or coupon at all
  * @param {number} s.discount - discount amount in the basket
  * @param {boolean} s.hasCoupon
+ * @param {{ok: boolean, summary: string}} [s.bayar] - where the payment stands (Lunas / Kurang ...)
  * @returns {Array<{id: string, label: string, ok: boolean, summary: string, problem: string|null}>}
  */
 export function buildSteps(s) {
@@ -40,6 +41,7 @@ export function buildSteps(s) {
 		steps.push({
 			id: "sales",
 			label: "Sales",
+			raw: true,
 			ok: s.salesOk,
 			summary: s.salesCount ? `${s.salesCount} sales` : "Tanpa sales",
 			problem: s.salesOk ? null : "Pilih sales person",
@@ -68,11 +70,18 @@ export function buildSteps(s) {
 			id: "diskon",
 			label: "Diskon & kupon",
 			ok: true,
-			summary: s.discount > 0 || s.hasCoupon ? "Dipakai" : "Tidak ada",
+			summary: s.discount > 0 || s.hasCoupon ? "Dipakai" : "Opsional",
 			problem: null,
 		});
 	}
-	steps.push({ id: "bayar", label: "Bayar", ok: true, summary: "", problem: null });
+	const pay = s.bayar || {};
+	steps.push({
+		id: "bayar",
+		label: "Bayar",
+		ok: pay.ok ?? true,
+		summary: pay.summary || "",
+		problem: null,
+	});
 	return steps;
 }
 

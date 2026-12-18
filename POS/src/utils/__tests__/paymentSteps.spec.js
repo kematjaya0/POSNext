@@ -72,3 +72,20 @@ describe("payment steps", () => {
 		expect(step.summary).toBe("Dipakai");
 	});
 });
+
+describe("Bayar step state and Opsional summary", () => {
+	const walk = { isSalesOrder: false, poNo: "", showSales: false, showDelivery: false, showFaktur: false, walkIn: false, discount: 0, hasCoupon: false };
+
+	it("Diskon & kupon reads Opsional until something is used", () => {
+		expect(buildSteps(walk).find((s) => s.id === "diskon").summary).toBe("Opsional");
+		expect(buildSteps({ ...walk, discount: 5 }).find((s) => s.id === "diskon").summary).toBe("Dipakai");
+	});
+
+	it("Bayar carries where the payment stands but never blocks or opens first", () => {
+		const steps = buildSteps({ ...walk, bayar: { ok: false, summary: "Kurang Rp1.000" } });
+		const bayar = steps.find((s) => s.id === "bayar");
+		expect(bayar).toMatchObject({ ok: false, summary: "Kurang Rp1.000" });
+		expect(firstOpenStep(steps)).toBe("bayar");
+		expect(blockingSteps(steps)).toEqual([]);
+	});
+});

@@ -2,7 +2,7 @@
 	<Dialog
 		v-model="show"
 		:options="{
-			title: isSalesOrder ? __('Complete Sales Order') : __('Complete Payment'),
+			title: isSalesOrder ? __('Pembayaran Sales Order') : __('Pembayaran Sales Invoice'),
 			size: dynamicDialogSize,
 		}"
 	>
@@ -12,11 +12,20 @@
 				:class="[
 					'grid grid-cols-1 items-stretch',
 					phoneUi ? 'pay-phone' : 'lg:grid-cols-5',
+					wizardOn ? 'lg:grid-rows-[auto_minmax(0,1fr)]' : '',
 					dynamicGap,
 					isMobileView || phoneUi ? '' : 'overflow-hidden',
 				]"
 				:style="isMobileView || phoneUi ? {} : { height: dialogContentMaxHeight }"
 			>
+				<!-- Langkah pembayaran (desktop): hanya langkah yang berlaku untuk transaksi ini -->
+				<PaymentStepBar
+					v-if="wizardOn"
+					class="lg:col-span-5"
+					:steps="steps"
+					:active="activeStep"
+					@go="goStep"
+				/>
 				<!-- Phone layout (Kepala Toko / SPG): big total, method pills, amount received on an
 				     in-app keypad, sticky Bayar. Same state and functions as the rest of the dialog. -->
 				<MobilePaymentPanel
@@ -49,11 +58,11 @@
 				<div
 					:class="[
 						'flex flex-col min-h-0',
-						phoneUi ? 'order-4' : 'lg:col-span-2',
+						phoneUi ? 'order-4' : stepIs('bayar') ? 'lg:col-span-2' : 'lg:col-span-5',
 						isSmallMobile ? 'gap-1' : 'gap-1.5',
 						isMobileView || phoneUi
 							? 'overflow-visible'
-							: transferRekening.length ? 'overflow-y-auto' : 'overflow-hidden',
+							: transferRows.length ? 'overflow-y-auto' : 'overflow-hidden',
 					]"
 					:style="{ maxHeight: isMobileView || phoneUi ? 'none' : dynamicLeftColumnHeight }"
 				>
@@ -61,6 +70,7 @@
 					     before paying (the cart's toggle is small and easy to miss) -->
 					<div
 						v-if="allowDoctypeSwitch"
+						v-show="stepIs('transaksi')"
 						class="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1"
 						role="radiogroup"
 						:aria-label="__('Jenis transaksi')"
@@ -74,7 +84,7 @@
 							:disabled="isSubmitting || Boolean(lockedDoctype && lockedDoctype !== option.value)"
 							:title="
 								lockedDoctype && lockedDoctype !== option.value
-									? lockedReason || __('Nota ini berasal dari Sales Order')
+									? lockedReason || __('Sales Invoice ini berasal dari Sales Order')
 									: ''
 							"
 							:class="[
@@ -95,6 +105,7 @@
 
 					<p
 						v-if="allowDoctypeSwitch && lockedReason && lockedDoctype"
+						v-show="stepIs('transaksi')"
 						class="rounded-lg border border-orange-200 bg-orange-50 px-2 py-1.5 text-xs font-medium text-orange-800"
 						data-test="locked-reason"
 					>
@@ -104,6 +115,7 @@
 					<!-- Delivery Date for Sales Orders -->
 					<div
 						v-if="isSalesOrder"
+						v-show="stepIs('transaksi')"
 						class="bg-orange-50 border border-orange-200 rounded-lg p-2"
 					>
 						<div class="flex items-center gap-2">
@@ -132,10 +144,28 @@
 						</div>
 					</div>
 
+					<!-- No. PO customer (po_no di Sales Invoice / Sales Order) -->
+					<label
+						v-if="!phoneUi"
+						v-show="stepIs('transaksi')"
+						class="flex flex-col gap-0.5 rounded-lg border border-gray-200 bg-white p-2 text-xs font-medium text-gray-700"
+					>
+						{{ __("No. PO customer (opsional)") }}
+						<input
+							v-model="poNo"
+							type="text"
+							maxlength="140"
+							class="h-11 rounded border border-gray-300 px-2 text-base"
+							data-test="po-no"
+							:placeholder="__('Kosongkan bila customer tidak memberi PO')"
+						/>
+					</label>
+
 					<!-- Sales Person Selection (Compact) -->
 					<!-- Single mode: the cashier picks the SPG in the cart, so only a locked (order) SPG shows here -->
 					<div
 						data-test="dialog-sales-person"
+						v-show="stepIs('sales')"
 						v-if="
 							settingsStore.enableSalesPersons &&
 							!(settingsStore.isSingleSalesPerson && !lockedSalesPerson)
@@ -533,6 +563,7 @@
 					<!-- Pengiriman (nextend): our own vehicle takes the goods to the customer -->
 					<div
 						v-if="allowDelivery && !isSalesOrder"
+						v-show="stepIs('pengiriman')"
 						:class="[
 							'rounded-lg p-2',
 							isDeliveryValid
@@ -583,6 +614,7 @@
 					<!-- Faktur Pajak (nextend): the customer asks for a tax invoice from the PT; the tax consultant issues it -->
 					<div
 						v-if="fakturTersedia"
+						v-show="stepIs('faktur')"
 						:class="[
 							'rounded-lg p-2 flex flex-col gap-1.5',
 							isFakturValid ? 'bg-amber-50 border border-amber-200' : 'bg-red-50 border-2 border-red-300',
@@ -665,8 +697,9 @@
 
 					<!-- Invoice Summary -->
 					<div
+						v-show="stepIs('diskon') || stepIs('bayar')"
 						class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-gray-200 bg-white"
-						:class="transferRekening.length ? 'shrink-0' : 'flex-1'"
+						:class="transferRows.length ? 'shrink-0' : 'flex-1'"
 						data-test="payment-invoice-summary"
 					>
 						<!-- Header -->
@@ -703,7 +736,7 @@
 						</div>
 
 						<!-- Promotional offers & coupons (same entry points as cart — usable while paying) -->
-						<div class="px-3 py-2 border-b border-gray-100 bg-gray-50/80 shrink-0">
+						<div v-show="stepIs('diskon')" class="px-3 py-2 border-b border-gray-100 bg-gray-50/80 shrink-0">
 							<div class="flex gap-2">
 								<button
 									type="button"
@@ -762,7 +795,7 @@
 						<div
 							v-if="items.length > 0"
 							class="flex-1 overflow-y-auto divide-y divide-gray-100 min-h-0"
-							:class="{ 'max-h-36': transferRekening.length }"
+							:class="{ 'max-h-36': transferRows.length }"
 						>
 							<div
 								v-for="(item, index) in items"
@@ -855,6 +888,7 @@
 							<!-- Additional Discount Row -->
 							<div
 								v-if="settingsStore.allowAdditionalDiscount"
+								v-show="stepIs('diskon')"
 								class="pb-1.5 mb-1 border-b border-dashed border-orange-200"
 							>
 								<!-- Label with calculated amount -->
@@ -1055,8 +1089,8 @@
 									{{
 										isSalesOrder
 											? splitGroups.length > 1
-												? __("Pesanan ini dipecah menjadi {0} Sales Order", [splitGroups.length])
-												: __("Pesanan ini menjadi Sales Order {0}", [
+												? __("Sales Order ini dipecah menjadi {0} Sales Order", [splitGroups.length])
+												: __("Sales Order ini menjadi Sales Order {0}", [
 														splitGroups[0].abbr || splitGroups[0].company,
 													])
 											: __("This sale becomes {0} invoices", [splitGroups.length])
@@ -1098,7 +1132,7 @@
 								]"
 							>
 								{{
-									__("Pesanan wajib dibayar lunas: total {0} (PT dan CV digabung).", [
+									__("Sales Order wajib dibayar lunas: total {0} (PT dan CV digabung).", [
 										formatCurrency(lunas.minimal),
 									])
 								}}
@@ -1109,53 +1143,24 @@
 							</div>
 						</div>
 
-						<section
-							v-if="transferRekening.length"
-							data-test="transfer-form"
-							class="space-y-2 border-t border-gray-200 bg-gray-50 p-2"
-						>
-							<h3 class="text-sm font-semibold text-gray-900">{{ __("Transfer per rekening tujuan") }}</h3>
-							<p v-if="transferAllocation.cashFirst" class="text-xs text-gray-700">
-								{{ __("Tunai dialokasikan ke CV lebih dulu. Transfer membayar bagian tagihan yang masih tersisa.") }}
-							</p>
-							<div class="grid gap-2">
-								<div v-for="row in transferRekening" :key="row.key" class="space-y-2 rounded-lg border border-gray-200 bg-white p-2">
-									<TransferDestination :company="row.company" :account="row.account" :amount="row.amount" :currency="currency" />
-									<template v-if="transferForms.has(row.key)">
-										<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-											<label class="flex flex-col gap-0.5 text-xs text-gray-700 sm:col-span-2">
-												{{ __("Nama pengirim") }}
-												<input v-model="transferForms.get(row.key).pengirim" type="text" class="h-10 rounded border border-gray-300 px-2 text-sm" :placeholder="customerLabel" />
-											</label>
-											<label class="flex min-w-0 flex-col gap-0.5 text-xs text-gray-700">
-												{{ __("Tanggal transfer") }}
-												<input v-model="transferForms.get(row.key).tanggal" type="date" class="h-10 rounded border border-gray-300 px-2 text-sm" />
-											</label>
-											<label class="flex min-w-0 flex-col gap-0.5 text-xs text-gray-700">
-												{{ __("Jam transfer") }}
-												<input v-model="transferForms.get(row.key).jam" type="time" class="h-10 rounded border border-gray-300 px-2 text-sm" />
-											</label>
-											<label class="flex flex-col gap-0.5 text-xs text-gray-700 sm:col-span-2">
-												{{ __("No. referensi (opsional)") }}
-												<input v-model="transferForms.get(row.key).referensi" type="text" class="h-10 rounded border border-gray-300 px-2 text-sm" />
-											</label>
-										</div>
-										<TransferProofInput
-											:file-url="transferForms.get(row.key).bukti"
-											:uploading="transferForms.get(row.key).uploading"
-											:disabled="isOffline"
-											@pick="uploadBukti(row.key, $event)"
-										/>
-										<ReferensiDobelPeringatan
-											v-if="dobel?.key === row.key"
-											:peringatan="dobel.peringatan"
-											@lanjut="lanjutDobel"
-											@ganti="dobel = null"
-										/>
-									</template>
-								</div>
-							</div>
-						</section>
+						<TransferRows
+							v-if="transferRows.length"
+							:rows="transferRows"
+							:accounts="transferSetup?.rekening_mode || {}"
+							:addable="transferAddable"
+							:currency="currency"
+							:excess="transferExcessAmount"
+							:walk-in="walkIn"
+							:is-offline="isOffline"
+							:cash-first="transferAllocation.cashFirst"
+							:sender-label="customerLabel"
+							:problem="transferProblemText"
+							@amount="onRowAmount"
+							@remove="onRowRemove"
+							@add="onRowAdd"
+							@proof="uploadBukti"
+							@field="onRowField"
+						/>
 
 						<!-- Payment Status - Two Equal Halves -->
 						<div class="border-t border-gray-200">
@@ -1170,7 +1175,7 @@
 									<div
 										class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1"
 									>
-										{{ __("Paid") }}
+										{{ __("Sudah dibayar") }}
 									</div>
 									<div
 										:class="[
@@ -1192,7 +1197,7 @@
 									<div
 										class="text-xs font-medium text-orange-600 uppercase tracking-wide mb-1"
 									>
-										{{ __("Remaining") }}
+										{{ __("Kurang") }}
 									</div>
 									<div
 										:class="[
@@ -1235,7 +1240,7 @@
 									<div
 										class="text-xs font-medium text-green-600 uppercase tracking-wide mb-1"
 									>
-										{{ __("Change Due") }}
+										{{ __("Kembalian tunai") }}
 									</div>
 									<div
 										:class="[
@@ -1366,11 +1371,20 @@
 							</div>
 						</div>
 					</div>
+					<!-- Sebelumnya / Berikutnya untuk langkah selain Bayar -->
+					<PaymentStepNav
+						v-if="wizardOn && !stepIs('bayar')"
+						class="mt-auto pt-2"
+						:prev="stepNav.prev"
+						:next="stepNav.next"
+						@go="goStep"
+					/>
 				</div>
 				<!-- End Left Column -->
 
 				<!-- Right Column (3/5): Payment Methods + Quick Amounts + Numpad -->
 				<div
+					v-show="stepIs('bayar')"
 					:class="[
 						'bg-gray-50 rounded-lg border border-gray-200 flex flex-col',
 						phoneUi
@@ -2201,6 +2215,30 @@
 					>
 						{{ orderBlockReason }}
 					</p>
+					<!-- Langkah yang masih merah: bayar ditahan, tombol membuka langkahnya -->
+					<div v-if="wizardOn && blockers.length" class="space-y-1" data-test="step-blockers">
+						<div
+							v-for="step in blockers"
+							:key="step.id"
+							class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-800"
+						>
+							<span>{{ __("{0} belum lengkap: {1}", [__(step.label), __(step.problem)]) }}</span>
+							<button
+								type="button"
+								class="h-10 rounded border border-red-400 bg-white px-3 font-semibold"
+								@click="goStep(step.id)"
+							>
+								{{ __("Buka {0}", [__(step.label)]) }}
+							</button>
+						</div>
+					</div>
+					<PaymentStepNav
+						v-if="wizardOn"
+						class="pb-2"
+						:prev="stepNav.prev"
+						:next="null"
+						@go="goStep"
+					/>
 					<!-- Action Buttons - Below Keypad (Desktop only) -->
 					<div
 						:class="[
@@ -2258,12 +2296,13 @@
 								/>
 							</svg>
 							<span>{{
-								isSubmitting ? __("Processing...") : __("Pay on Account")
+								isSubmitting ? __("Processing...") : __("Bayar tempo")
 							}}</span>
 						</button>
 
 						<!-- Complete/Partial Payment Button -->
 						<button
+							data-test="pay-complete"
 							@click="completePayment"
 							:disabled="!canComplete || isSubmitting"
 							:class="[
@@ -2393,11 +2432,21 @@ import { usePOSUIStore } from "@/stores/posUI";
 import { rupiah } from "@/components/mobile/paymentKeypad";
 import { mixedTransferCashPriority, transferByCompany } from "@/utils/saleSplit";
 import { allocateDeliveryTransfer, transferDestinations, uploadTransferProof } from "@/utils/transfer";
-import TransferDestination from "@/components/sale/TransferDestination.vue";
-import TransferProofInput from "@/components/sale/TransferProofInput.vue";
+import TransferRows from "@/components/sale/TransferRows.vue";
+import PaymentStepBar from "@/components/sale/PaymentStepBar.vue";
+import PaymentStepNav from "@/components/sale/PaymentStepNav.vue";
+import {
+	entriesPayload,
+	excessProblem,
+	newRow,
+	removeRow,
+	seedRows,
+	setRowAmount,
+	totalsByMode,
+	transferExcess,
+} from "@/utils/transferRows";
+import { blockingSteps, buildSteps, firstOpenStep, keepActive, neighbours } from "@/utils/paymentSteps";
 import { bayarLunas, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
-import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
-import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
 
 const log = logger.create("PaymentDialog");
 const settingsStore = usePOSSettingsStore();
@@ -2550,7 +2599,7 @@ const emit = defineEmits([
 ]);
 
 const doctypeOptions = [
-	{ value: "Sales Invoice", label: __("Invoice"), hint: __("Barang dibawa sekarang") },
+	{ value: "Sales Invoice", label: __("Sales Invoice"), hint: __("Barang dibawa sekarang") },
 	{ value: "Sales Order", label: __("Sales Order"), hint: __("Diambil/dikirim nanti") },
 ];
 
@@ -3381,12 +3430,9 @@ const lunas = computed(() =>
 		? bayarLunas(props.grandTotal, dpTotal.value, formatCurrency)
 		: { minimal: 0, kurang: 0, reason: null }
 );
-const transferForms = reactive(new Map());
 const customerLabel = computed(
 	() => props.customer?.customer_name || props.customer?.name || props.customer || ""
 );
-const dobel = ref(null);
-const checkingReferensi = ref(false);
 
 const transferAllocation = computed(() => {
 	const modes = new Set(transferSetup.value?.modes || []);
@@ -3416,27 +3462,111 @@ const transferAllocation = computed(() => {
 });
 const transferRekening = computed(() => transferAllocation.value.destinations);
 
-watch(transferRekening, (rows) => {
-	for (const { key } of rows) {
-		if (!transferForms.has(key)) {
-			transferForms.set(key, {
-				pengirim: customerLabel.value,
-				tanggal: transferSetup.value?.today || today,
-				jam: "",
-				referensi: "",
-				bukti: "",
-				uploading: false,
-				dobelOk: null,
-			});
-		}
-	}
-	if (dobel.value && !rows.some(({ key }) => key === dobel.value.key)) dobel.value = null;
+// -- Transfer rows: one per physical transfer ----------------------------------
+const transferRows = ref([]);
+// The cashier added, deleted or edited a row: stop proposing rows from the allocation.
+const transferManual = ref(false);
+
+function rowDefaults() {
+	return { pengirim: "", tanggal: transferSetup.value?.today || today };
+}
+
+watch(transferRekening, (destinations) => {
+	if (transferManual.value) return;
+	transferRows.value = seedRows(destinations, transferRows.value, rowDefaults());
 }, { flush: "sync" });
 
-const uploadingBukti = computed(() => transferRekening.value.some(({ key }) => transferForms.get(key)?.uploading));
-watch(() => dobel.value && transferForms.get(dobel.value.key)?.referensi, (referensi) => {
-	if (dobel.value && normalisasiReferensi(referensi) !== dobel.value.ref) dobel.value = null;
+// Payment amounts typed on the keypad win over rows the cashier edited by hand.
+watch(
+	() => paymentEntries.value.map((entry) => [entry.mode_of_payment, entry.amount]),
+	() => {
+		if (!transferManual.value) return;
+		const totals = totalsByMode(transferRows.value);
+		const modes = new Set(transferSetup.value?.modes || []);
+		const paid = Object.create(null);
+		for (const entry of paymentEntries.value) {
+			if (modes.has(entry.mode_of_payment) && !entry.is_customer_credit) {
+				paid[entry.mode_of_payment] = roundCurrency((paid[entry.mode_of_payment] || 0) + (entry.amount || 0));
+			}
+		}
+		const same = [...new Set([...Object.keys(totals), ...Object.keys(paid)])].every(
+			(mode) => Math.abs((totals[mode] || 0) - (paid[mode] || 0)) < 0.01
+		);
+		if (!same) {
+			transferManual.value = false;
+			transferRows.value = seedRows(transferRekening.value, transferRows.value, rowDefaults());
+		}
+	},
+	{ deep: true }
+);
+
+const transferExcessAmount = computed(() =>
+	transferExcess(transferRows.value, totalPaid.value, roundCurrency(props.grandTotal))
+);
+const transferProblem = computed(() =>
+	excessProblem(transferRows.value, { excess: transferExcessAmount.value, walkIn: walkIn.value })
+);
+const transferProblemText = computed(() =>
+	transferProblem.value
+		? __("Pelanggan umum tidak punya saldo. Centang kembalian tunai pada transfernya, atau ubah jumlah transfer jadi pas.")
+		: ""
+);
+const transferAddable = computed(() => {
+	const companies = new Set(transferRows.value.map((row) => row.company));
+	return [...companies];
 });
+const uploadingBukti = computed(() => transferRows.value.some((row) => row.uploading));
+
+function cashMethod() {
+	return oneModeOnly.value ? null : paymentMethods.value.find((method) => isCashPaymentMethod(method)) || null;
+}
+
+/** Write the rows' totals back to the payment entries (one entry per mode). */
+function applyRowsToPayments() {
+	const totals = totalsByMode(transferRows.value);
+	for (const mode of transferSetup.value?.modes || []) {
+		const target = totals[mode] || 0;
+		const index = paymentEntries.value.findIndex((e) => e.mode_of_payment === mode && !e.is_customer_credit);
+		if (index >= 0) {
+			if (target > 0) paymentEntries.value[index].amount = roundCurrency(target);
+			else paymentEntries.value.splice(index, 1);
+		} else if (target > 0) {
+			const method = paymentMethods.value.find((m) => m.mode_of_payment === mode);
+			if (method) _upsertPaymentEntry(method, target);
+		}
+	}
+}
+
+function onRowAmount(id, amount) {
+	transferManual.value = true;
+	transferRows.value = setRowAmount(transferRows.value, id, amount);
+	applyRowsToPayments();
+}
+
+function onRowField(id, field, value) {
+	const row = transferRows.value.find((r) => r.id === id);
+	if (row) row[field] = value;
+}
+
+function onRowAdd(company) {
+	const mode = transferRows.value.find((row) => row.company === company)?.mode || transferSetup.value?.modes?.[0];
+	if (!mode) return;
+	transferManual.value = true;
+	// Next to the other transfers of the same account.
+	const rows = [...transferRows.value];
+	const last = rows.map((row) => row.company).lastIndexOf(company);
+	rows.splice(last + 1, 0, newRow(company, mode, 0, rowDefaults()));
+	transferRows.value = rows;
+}
+
+function onRowRemove(id) {
+	const cash = cashMethod();
+	const { rows, moved } = removeRow(transferRows.value, id, { hasCash: Boolean(cash) });
+	transferManual.value = rows.length > 0;
+	transferRows.value = rows;
+	applyRowsToPayments();
+	if (moved.to === "cash" && cash) _upsertPaymentEntry(cash, moved.amount);
+}
 
 function readTransferSetup() {
 	try {
@@ -3465,77 +3595,38 @@ async function loadTransferSetup() {
 }
 
 function resetTransfer() {
-	transferForms.clear();
-	dobel.value = null;
+	transferRows.value = [];
+	transferManual.value = false;
 }
 
-async function uploadBukti(key, file) {
-	const form = transferForms.get(key);
-	if (!form || props.isOffline || form.uploading) return;
-	form.uploading = true;
+async function uploadBukti(id, file) {
+	const row = transferRows.value.find((r) => r.id === id);
+	if (!row || props.isOffline || row.uploading) return;
+	row.uploading = true;
 	try {
-		form.bukti = await uploadTransferProof(file);
+		row.bukti = await uploadTransferProof(file);
 	} catch (error) {
 		showWarning(__("Bukti transfer gagal diunggah. Coba unggah lagi."));
 		log.error("[PaymentDialog] Upload bukti failed:", error);
 	} finally {
-		form.uploading = false;
+		row.uploading = false;
 	}
 }
 
+// What the invoice carries besides the payment rows: the transfers (one entry per
+// physical transfer) and the customer's PO number. Both ride the same document fields.
 function transferPayload() {
-	if (!transferRekening.value.length) return null;
-	const perTujuan = Object.create(null);
-	for (const { key, company, modes } of transferRekening.value) {
-		const form = transferForms.get(key);
-		const details = {
-			nextend_transfer_pengirim: form.pengirim.trim() || customerLabel.value,
-			nextend_transfer_tanggal: form.tanggal || today,
-			nextend_transfer_jam: form.jam || null,
-			nextend_transfer_referensi: form.referensi.trim(),
-			nextend_transfer_bukti: form.bukti || null,
-			...payloadDobel(form.dobelOk, form.referensi),
-		};
-		perTujuan[company] ||= Object.create(null);
-		for (const mode of modes) perTujuan[company][mode] = details;
+	const out = {};
+	if (transferRows.value.some((row) => row.amount > 0)) {
+		out.nextend_transfer_per_tujuan = JSON.stringify(
+			entriesPayload(transferRows.value, {
+				fallbackSender: customerLabel.value,
+				today: transferSetup.value?.today || today,
+			})
+		);
 	}
-	return { nextend_transfer_per_tujuan: JSON.stringify(perTujuan) };
-}
-
-async function referensiAman(onAccount) {
-	if (props.isOffline) return true;
-	checkingReferensi.value = true;
-	try {
-		const destinations = transferRekening.value;
-		for (const { key, company, modes } of destinations) {
-			const form = transferForms.get(key);
-			const referensi = form.referensi;
-			const peringatan = await periksaReferensi(call, {
-				company,
-				mode: modes[0],
-				referensi,
-				terkonfirmasi: form.dobelOk,
-			});
-			if (
-				!show.value || destinations !== transferRekening.value ||
-				normalisasiReferensi(referensi) !== normalisasiReferensi(form.referensi)
-			) return false;
-			if (peringatan) {
-				dobel.value = { key, peringatan, ref: normalisasiReferensi(referensi), onAccount };
-				return false;
-			}
-		}
-		return true;
-	} finally {
-		checkingReferensi.value = false;
-	}
-}
-
-function lanjutDobel(catatan) {
-	const { key, ref, onAccount } = dobel.value;
-	transferForms.get(key).dobelOk = { ref, catatan };
-	dobel.value = null;
-	completePayment(onAccount);
+	if (poNo.value.trim()) out.po_no = poNo.value.trim();
+	return Object.keys(out).length ? out : null;
 }
 
 // -- nextend Faktur Pajak ------------------------------------------------------
@@ -3655,7 +3746,11 @@ watch(() => props.customer?.name || props.customer, resetDelivery);
 watch(() => props.orderDelivery, resetDelivery, { immediate: true });
 
 function canCompletePayment(onAccount = false) {
-	if (uploadingBukti.value || checkingReferensi.value) return false;
+	if (uploadingBukti.value) return false;
+	// Transfer beyond the total for a walk-in customer needs the cash-change tick
+	if (transferProblem.value) return false;
+	// A walk-in customer gets no discount, coupon or promotion (the server refuses it too)
+	if (walkInDiscountProblem.value) return false;
 	// Check sales person validation first (mandatory when enabled)
 	if (!isSalesPersonValid.value) {
 		return false;
@@ -3731,7 +3826,7 @@ const paymentButtonText = computed(() => {
 		return __("Buat Invoice");
 	}
 	if (isSalesOrder.value && remainingAmount.value > 0) {
-		return __("Pesanan harus lunas");
+		return __("Sales Order harus lunas");
 	}
 	// Show "Complete Payment" if fully paid or write-off covers remaining
 	if (remainingAmount.value === 0 || (applyWriteOff.value && canWriteOff.value)) {
@@ -3843,6 +3938,8 @@ watch(show, (newVal) => {
 		deliveryDate.value = isSalesOrder.value ? today : "";
 		loadTransferSetup();
 		resetTransfer();
+		poNo.value = "";
+		paymentSent = false;
 
 		// Debug logging
 		log.debug("[PaymentDialog] Dialog opened with props:", {
@@ -4363,6 +4460,7 @@ async function phonePay() {
 	});
 }
 
+let paymentSent = false;
 async function completePayment(onAccount = false) {
 	log.debug("[PaymentDialog] Complete payment called:", {
 		canComplete: canComplete.value,
@@ -4382,7 +4480,8 @@ async function completePayment(onAccount = false) {
 		log.warn("[PaymentDialog] Cannot complete - validation failed");
 		return;
 	}
-	if (!(await referensiAman(onAccount)) || uploadingBukti.value) return;
+	if (uploadingBukti.value || paymentSent) return;
+	paymentSent = true; // one tap, one payment: reset when the dialog opens again
 
 	// "Pay on Receivable Account": the chosen account holds the unpaid balance (the invoice's
 	// debit_to). Tendered payments are real money; whatever is left (grand_total − tendered)
@@ -4530,4 +4629,54 @@ watch(
 		}
 	}
 );
+
+// ===========================================
+// Steps (desktop): the dialog walks the cashier through what applies to this sale
+// ===========================================
+const poNo = ref("");
+// Walk-in customer: the POS profile's default customer (or none). Offline the faktur
+// info is unavailable, so only "no customer" counts; the server enforces the rest.
+const walkIn = computed(() => !customerName.value || Boolean(fakturInfo.value?.customer?.umum));
+const walkInDiscountProblem = computed(
+	() =>
+		walkIn.value &&
+		(Number(props.discountAmount) > 0 || Number(props.additionalDiscount) > 0 || Number(props.appliedOfferCount) > 0)
+);
+const wizardOn = computed(() => !phoneUi.value && !isMobileView.value);
+const showSalesStep = computed(
+	() => settingsStore.enableSalesPersons && !(settingsStore.isSingleSalesPerson && !props.lockedSalesPerson)
+);
+const steps = computed(() =>
+	buildSteps({
+		isSalesOrder: isSalesOrder.value,
+		poNo: poNo.value.trim(),
+		showSales: Boolean(showSalesStep.value),
+		salesOk: isSalesPersonValid.value,
+		salesCount: selectedSalesPersons.value.length,
+		showDelivery: Boolean(props.allowDelivery) && !isSalesOrder.value,
+		deliveryOn: isDelivery.value,
+		deliveryOk: isDeliveryValid.value,
+		showFaktur: Boolean(fakturTersedia.value) && !walkIn.value,
+		fakturOn: mintaFaktur.value,
+		fakturOk: isFakturValid.value,
+		walkIn: walkIn.value,
+		discount: Number(props.discountAmount) || 0,
+		hasCoupon: Number(props.appliedOfferCount) > 0,
+	})
+);
+const activeStep = ref("bayar");
+const stepNav = computed(() => neighbours(steps.value, activeStep.value));
+const blockers = computed(() => blockingSteps(steps.value));
+const stepIs = (id) => !wizardOn.value || activeStep.value === id;
+function goStep(id) {
+	activeStep.value = id;
+}
+// Keep the step when the list changes (a step may disappear, e.g. the customer became walk-in).
+watch(steps, (list) => {
+	activeStep.value = keepActive(list, activeStep.value);
+});
+// Open at the first step that still needs the cashier.
+watch(show, (open) => {
+	if (open) activeStep.value = firstOpenStep(steps.value);
+});
 </script>

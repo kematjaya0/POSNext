@@ -514,3 +514,39 @@ class TestAllocateCredit(unittest.TestCase):
 
 	def test_no_credit_means_no_rows(self):
 		self.assertEqual(self.credit([], [100, 100]), [[], []])
+
+
+class TestScenarioGaps(unittest.TestCase):
+	"""Scenario report gaps: D7, C8, B1, B6."""
+
+	plan: ClassVar[dict] = {"groups": [{"company": "PT"}, {"company": "CV"}]}
+
+	def test_d7_return_of_a_split_sale_is_refused(self):
+		with (
+			patch.object(split_invoice.frappe, "get_hooks", return_value=[]),
+			self.assertRaises(split_invoice.frappe.ValidationError),
+		):
+			split_invoice._validate_split_sale({"customer": "C", "payments": []}, {"is_return": 1}, self.plan)
+
+	def test_c8_cod_split_may_leave_with_nothing_paid(self):
+		invoice = {"customer": "C", "payments": [], "nextend_dikirim": 1, "nextend_bayar_di_tempat": 1}
+		with patch.object(split_invoice.frappe, "get_hooks", return_value=[]):
+			self.assertFalse(split_invoice._validate_split_sale(invoice, {}, self.plan))
+
+	def test_c8_delivery_without_cod_still_has_to_be_paid(self):
+		invoice = {"customer": "C", "grand_total": 1000, "payments": [], "nextend_dikirim": 1}
+		with (
+			patch.object(split_invoice.frappe, "get_hooks", return_value=[]),
+			self.assertRaises(split_invoice.frappe.ValidationError),
+		):
+			split_invoice._validate_split_sale(invoice, {}, self.plan)
+
+	def test_b1_basket_discount_is_shared_by_invoice_net_and_adds_up(self):
+		shares = split_invoice._prorate(100_000, [1_665_000, 335_000])
+		self.assertEqual(sum(shares), 100_000)
+		self.assertEqual(shares, [83_250.0, 16_750.0])
+
+	def test_b6_rounding_remainder_stays_on_the_first_invoice(self):
+		shares = split_invoice._prorate(100, [1, 1, 1])
+		self.assertEqual(shares, [33.34, 33.33, 33.33])
+		self.assertEqual(round(sum(shares), 2), 100)

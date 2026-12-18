@@ -544,7 +544,9 @@ def _explicit_payments(invoice, groups, totals, explicit, change):
 			)
 	rest = [p for p in invoice.get("payments") or [] if p.get("mode_of_payment") not in modes]
 	remaining = [max(0.0, flt(totals[i] - explicit["own"][i], 2)) for i in range(count)]
-	rows = _split_payments(rest, remaining, groups, change=change) if rest else [[] for _ in groups]
+	# The basket's change also holds the transfer excess; only cash overpaid is cash change here.
+	cash_change = max(0.0, flt(sum(flt(p.get("amount")) for p in rest) - sum(remaining), 2))
+	rows = _split_payments(rest, remaining, groups, change=cash_change) if rest else [[] for _ in groups]
 	for i in range(count):
 		per_mode = {}
 		for entry in entries:

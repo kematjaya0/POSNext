@@ -14,6 +14,7 @@ vi.mock("@/composables/useToast", () => ({
 	useToast: () => ({ showError, showSuccess }),
 }));
 vi.mock("frappe-ui", () => ({
+	FeatherIcon: { template: "<span />" },
 	Dialog: { template: "<div><slot name='body-content' /></div>" },
 	Button: {
 		props: ["disabled", "loading"],
@@ -451,8 +452,8 @@ describe("AmbilPesananDialog", () => {
 		await flushPromises();
 		expect(wrapper.text()).toContain("Isi alamat kirim");
 		const jalur = wrapper.get('[data-test="jalur-pengiriman"]');
-		expect(jalur.element.value).toBe("Pusat");
-		await jalur.setValue("Cabang");
+		expect(jalur.get('[data-route="Pusat"]').element.checked).toBe(true);
+		await jalur.get('[data-route="Cabang"]').setValue(true);
 		await wrapper.find('[data-test="kirim-alamat"]').setValue("Jl. Mawar 1");
 		await wrapper.find('[data-test="kirim-cod"]').setValue(true);
 		await new Promise((r) => setTimeout(r, 350));

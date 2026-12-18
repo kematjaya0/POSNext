@@ -3640,7 +3640,7 @@ watch(
 function resetDelivery() {
 	const order = props.orderDelivery;
 	dikirim.value = Boolean(order);
-	jalurKirim.value = "Pusat";
+	jalurKirim.value = order?.jalur || "Pusat";
 	bayarDiTempat.value = false;
 	alamatKirim.value = order?.alamat || "";
 	catatanKirim.value = order?.catatan || "";

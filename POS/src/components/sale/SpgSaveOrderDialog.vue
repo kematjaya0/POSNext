@@ -29,6 +29,7 @@ the payment still decides (and may change it); Bayar di Tempat is theirs alone.
 				{{ __("Dikirim ke alamat customer") }}
 			</label>
 			<template v-if="dikirim">
+				<DeliveryRouteSelect v-model="jalurKirim" />
 				<DeliveryAddressFields
 					v-model:alamat="alamat"
 					v-model:catatan="catatan"
@@ -82,6 +83,7 @@ the payment still decides (and may change it); Bayar di Tempat is theirs alone.
 					{{ __("Dikirim ke alamat customer") }}
 				</label>
 				<template v-if="dikirim">
+					<DeliveryRouteSelect v-model="jalurKirim" />
 					<DeliveryAddressFields
 						v-model:alamat="alamat"
 						v-model:catatan="catatan"
@@ -116,6 +118,7 @@ the payment still decides (and may change it); Bayar di Tempat is theirs alone.
 <script setup>
 import BottomSheet from "@/components/mobile/BottomSheet.vue";
 import MobileSpinner from "@/components/mobile/MobileSpinner.vue";
+import DeliveryRouteSelect from "@/components/sale/DeliveryRouteSelect.vue";
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
@@ -126,7 +129,7 @@ const props = defineProps({
 	mobile: { type: Boolean, default: false },
 	/** Customer of the order; empty for a walk-in */
 	customer: { type: String, default: "" },
-	/** Delivery of the order being changed ({ alamat, catatan }), null for a new one */
+	/** Delivery of the order being changed ({ alamat, catatan, jalur }), null for a new one */
 	initial: { type: Object, default: null },
 	saving: Boolean,
 });
@@ -139,12 +142,14 @@ const show = computed({
 });
 
 const dikirim = ref(false);
+const jalurKirim = ref("Pusat");
 const alamat = ref("");
 const catatan = ref("");
 
 watch(show, (open) => {
 	if (!open) return;
 	dikirim.value = Boolean(props.initial);
+	jalurKirim.value = props.initial?.jalur || "Pusat";
 	alamat.value = props.initial?.alamat || "";
 	catatan.value = props.initial?.catatan || "";
 });
@@ -153,6 +158,7 @@ watch(show, (open) => {
 function save() {
 	emit("save", {
 		dikirim: dikirim.value ? 1 : 0,
+		jalur_kirim: dikirim.value ? jalurKirim.value : "",
 		alamat_kirim: dikirim.value ? alamat.value.trim() : "",
 		catatan_kirim: dikirim.value ? catatan.value.trim() : "",
 	});

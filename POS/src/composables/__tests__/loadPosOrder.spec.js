@@ -85,11 +85,11 @@ describe("loadPosOrder", () => {
 		invoice.loadPosOrder(ORDER);
 		expect(invoice.posOrderDelivery.value).toBe(null);
 
-		const delivered = { ...ORDER, dikirim: 1, alamat_kirim: "Jl. Kenanga 14", catatan_kirim: "sore" };
+		const delivered = { ...ORDER, dikirim: 1, alamat_kirim: "Jl. Kenanga 14", catatan_kirim: "sore", jalur_kirim: "Cabang" };
 		invoice.loadPosOrder(delivered);
-		expect(invoice.posOrderDelivery.value).toEqual({ alamat: "Jl. Kenanga 14", catatan: "sore" });
+		expect(invoice.posOrderDelivery.value).toEqual({ alamat: "Jl. Kenanga 14", catatan: "sore", jalur: "Cabang" });
 		invoice.loadPosOrder(delivered, { editable: true });
-		expect(invoice.posOrderDelivery.value).toEqual({ alamat: "Jl. Kenanga 14", catatan: "sore" });
+		expect(invoice.posOrderDelivery.value).toEqual({ alamat: "Jl. Kenanga 14", catatan: "sore", jalur: "Cabang" });
 
 		invoice.resetInvoice();
 		expect(invoice.posOrderDelivery.value).toBe(null);

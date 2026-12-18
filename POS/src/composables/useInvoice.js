@@ -1736,7 +1736,11 @@ export function useInvoice() {
 		// The SPG's delivery choice follows the order both ways: into the
 		// cashier's payment dialog, and back to the SPG who reopens the order
 		posOrderDelivery.value = order.dikirim
-			? { alamat: order.alamat_kirim || "", catatan: order.catatan_kirim || "" }
+			? {
+					alamat: order.alamat_kirim || "",
+					catatan: order.catatan_kirim || "",
+					jalur: order.jalur_kirim === "Cabang" ? "Cabang" : "Pusat",
+				}
 			: null;
 		rebuildIncrementalCache();
 	}

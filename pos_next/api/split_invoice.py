@@ -23,6 +23,14 @@ ships from and bills each company on its own invoice:
   ``pos_next_split_payment_order`` hook; without one, the primary invoice is
   paid last as before.
 
+Explicit transfers (``nextend_transfer_per_tujuan`` as a list, one entry per
+physical transfer, each naming the company that owns the receiving account)
+pay their own company's invoice first. What exceeds it settles the other
+invoices still owed (the ``pos_next_split_check_settlement`` hook may refuse it)
+and the rest is cash change (``kembalian_tunai`` ticked) or customer credit.
+Customer credit (``customer_credit_dict``) is shared per invoice, the invoice's
+own company first, and saved on each draft by ``pos_next_split_credit``.
+
 The cart side stays one row per item + UOM; only the submitted payload is
 split here, so promotions keep working on the whole basket.
 """
@@ -54,6 +62,8 @@ _PER_INVOICE_KEYS = (
 	"change_amount",
 	"write_off_amount",
 	"paid_amount",
+	"customer_credit_dict",
+	"redeemed_customer_credit",
 )
 
 
@@ -358,18 +368,28 @@ def submit_split_sale(invoice, data, plan):
 		drafts.append(update_invoice(json.dumps(payload, default=str)))
 
 	totals = [flt(draft.get("rounded_total")) or flt(draft.get("grand_total")) for draft in drafts]
-	payments = _split_payments(
-		invoice.get("payments") or [],
-		totals,
-		groups,
-		change=data.get("change_amount") or invoice.get("change_amount"),
-	)
+	change = data.get("change_amount") or invoice.get("change_amount")
+	credits = _allocate_credit(invoice, data, groups, totals)
+	net_totals = [flt(total - sum(row["credit_to_redeem"] for row in rows), 2) for total, rows in zip(totals, credits, strict=True)]
+	explicit = _explicit_transfers(invoice, groups, net_totals)
+	if explicit:
+		payments = _explicit_payments(invoice, groups, net_totals, explicit, change)
+		for hook in frappe.get_hooks("pos_next_split_check_settlement"):
+			frappe.get_attr(hook)(invoice, groups, explicit)
+	else:
+		payments = _split_payments(invoice.get("payments") or [], net_totals, groups, change=change)
 
-	for draft, draft_payments in zip(drafts, payments, strict=True):
+	for index, (draft, draft_payments) in enumerate(zip(drafts, payments, strict=True)):
 		# Not through update_invoice again: it would re-derive row discounts from
 		# the saved (per unit) discount_amount and move the totals just shared out.
 		doc = frappe.get_doc("Sales Invoice", draft["name"])
 		doc.set("payments", draft_payments)
+		if explicit:
+			doc.nextend_transfer_per_tujuan = json.dumps(explicit["entries"])
+			doc.nextend_kembalian_tunai = explicit["kembalian"][index]
+		if credits[index]:
+			for hook in frappe.get_hooks("pos_next_split_credit"):
+				frappe.get_attr(hook)(doc, credits[index])
 		_set_payment_accounts(doc.payments, doc.company)
 		doc.flags.ignore_permissions = True
 		doc.save()
@@ -404,6 +424,170 @@ def submit_split_sale(invoice, data, plan):
 		results.append(result)
 
 	return dict(results[0], split_ref=split_ref, invoices=results)
+
+
+def _parse_list(value):
+	if isinstance(value, str):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			return None
+	return value if isinstance(value, list) else None
+
+
+def _allocate_credit(invoice, data, groups, totals):
+	"""Customer credit rows per invoice: each invoice's own company first, then
+	what is left of every source goes to whatever the invoices still owe."""
+	rows = _parse_list(data.get("customer_credit_dict") or invoice.get("customer_credit_dict")) or []
+	result = [[] for _ in groups]
+	if not rows:
+		return result
+	left = [flt(total, 2) for total in totals]
+	sources = [
+		{"row": row, "company": row.get("company"), "left": flt(row.get("credit_to_redeem"), 2)}
+		for row in rows
+		if flt(row.get("credit_to_redeem")) > 0
+	]
+
+	def take(source, index):
+		used = flt(min(source["left"], left[index]), 2)
+		if used <= 0:
+			return
+		source["left"] = flt(source["left"] - used, 2)
+		left[index] = flt(left[index] - used, 2)
+		mine = next((r for r in result[index] if r["credit_origin"] == source["row"].get("credit_origin")), None)
+		if mine:
+			mine["credit_to_redeem"] = flt(mine["credit_to_redeem"] + used, 2)
+		else:
+			result[index].append(
+				{
+					"type": source["row"].get("type"),
+					"credit_origin": source["row"].get("credit_origin"),
+					"credit_to_redeem": used,
+				}
+			)
+
+	for index, group in enumerate(groups):
+		for source in sources:
+			if source["company"] == group["company"]:
+				take(source, index)
+	for source in sources:
+		for index in range(len(groups)):
+			take(source, index)
+	if any(source["left"] > 0 for source in sources):
+		frappe.throw(
+			_("The customer credit chosen is more than this sale needs. Lower the credit amount."),
+			title=_("Split Sale"),
+		)
+	return result
+
+
+def _explicit_transfers(invoice, groups, totals):
+	"""Entries of ``nextend_transfer_per_tujuan`` given as a list, with how every
+	transfer is shared (``bagian``), or None for the older per-mode payload.
+
+	Returns ``{"entries", "own", "pairs", "leftover", "kembalian"}``; ``own`` is
+	the transfer total per invoice, ``pairs`` what one invoice's excess settles of
+	another, ``leftover`` what stays over, ``kembalian`` the cash change handed
+	back per invoice (only where a transfer there was ticked ``kembalian_tunai``).
+	"""
+	entries = _parse_list(invoice.get("nextend_transfer_per_tujuan"))
+	if not entries:
+		return None
+	index_of = {group["company"]: i for i, group in enumerate(groups)}
+	clean = []
+	for entry in entries:
+		amount = flt(entry.get("amount"), 2)
+		if amount <= 0:
+			continue
+		if entry.get("company") not in index_of:
+			frappe.throw(
+				_("Transfer account of {0} does not belong to this sale.").format(entry.get("company")),
+				title=_("Split Sale"),
+			)
+		clean.append(dict(entry, amount=amount))
+	if not clean:
+		return None
+	count = len(groups)
+	own = [0.0] * count
+	for entry in clean:
+		own[index_of[entry["company"]]] = flt(own[index_of[entry["company"]]] + entry["amount"], 2)
+	excess = [max(0.0, flt(own[i] - totals[i], 2)) for i in range(count)]
+	return {
+		"entries": clean,
+		"own": own,
+		"excess": excess,
+		"index_of": index_of,
+		"pairs": [],
+		"leftover": [0.0] * count,
+		"kembalian": [0.0] * count,
+	}
+
+
+def _explicit_payments(invoice, groups, totals, explicit, change):
+	"""Payment rows per invoice: explicit transfers on their own invoice, the other
+	tenders (cash...) over what each invoice still owes, then the transfer excess
+	settles what is still owed elsewhere."""
+	count = len(groups)
+	entries = explicit["entries"]
+	modes = {entry.get("mode") for entry in entries}
+	types = {p.get("mode_of_payment"): p.get("type") for p in invoice.get("payments") or []}
+	for mode in modes:
+		total = flt(sum(e["amount"] for e in entries if e.get("mode") == mode), 2)
+		sent = flt(
+			sum(flt(p.get("amount")) for p in invoice.get("payments") or [] if p.get("mode_of_payment") == mode), 2
+		)
+		if abs(total - sent) > 0.01:
+			frappe.throw(
+				_("The transfers listed for {0} ({1}) do not add up to the payment ({2}).").format(mode, total, sent),
+				title=_("Split Sale"),
+			)
+	rest = [p for p in invoice.get("payments") or [] if p.get("mode_of_payment") not in modes]
+	remaining = [max(0.0, flt(totals[i] - explicit["own"][i], 2)) for i in range(count)]
+	rows = _split_payments(rest, remaining, groups, change=change) if rest else [[] for _ in groups]
+	for i in range(count):
+		per_mode = {}
+		for entry in entries:
+			if explicit["index_of"][entry["company"]] == i:
+				per_mode[entry["mode"]] = flt(per_mode.get(entry["mode"], 0) + entry["amount"], 2)
+		rows[i] = [
+			_payment_row({"mode_of_payment": mode, "type": types.get(mode)}, amount)
+			for mode, amount in per_mode.items()
+		] + rows[i]
+
+	paid = [flt(sum(r["amount"] for r in rows[i]), 2) for i in range(count)]
+	owed = [max(0.0, flt(totals[i] - paid[i], 2)) for i in range(count)]
+	excess = list(explicit["excess"])
+	room = [list() for _ in range(count)]  # per source invoice: [target, amount left]
+	for source in range(count):
+		for target in range(count):
+			if source == target or excess[source] <= 0 or owed[target] <= 0:
+				continue
+			used = flt(min(excess[source], owed[target]), 2)
+			excess[source] = flt(excess[source] - used, 2)
+			owed[target] = flt(owed[target] - used, 2)
+			explicit["pairs"].append(
+				{"from": groups[source]["company"], "to": groups[target]["company"], "amount": used}
+			)
+			room[source].append([target, used])
+	explicit["leftover"] = excess
+	need = list(totals)
+	for entry in explicit["entries"]:
+		i = explicit["index_of"][entry["company"]]
+		own_part = flt(min(entry["amount"], need[i]), 2)
+		need[i] = flt(need[i] - own_part, 2)
+		spare = flt(entry["amount"] - own_part, 2)
+		entry["bagian"] = [{"company": entry["company"], "amount": own_part}]
+		for slot in room[i]:
+			take = flt(min(spare, slot[1]), 2)
+			if take > 0:
+				entry["bagian"].append({"company": groups[slot[0]]["company"], "amount": take})
+				slot[1] = flt(slot[1] - take, 2)
+				spare = flt(spare - take, 2)
+		entry["lebih"] = spare
+		if entry.get("kembalian_tunai") and spare > 0:
+			explicit["kembalian"][i] = flt(explicit["kembalian"][i] + spare, 2)
+	return rows
 
 
 def _basket_total(invoice, plan):
@@ -442,7 +626,9 @@ def _validate_split_sale(invoice, data, plan):
 		frappe.throw(_("Returns of a split sale are made per invoice."))
 	if not allow_credit and (cint(get("is_credit_sale")) or get("receivable_account")):
 		must_be_paid_in_full()
-	if flt(get("redeemed_customer_credit")) or get("customer_credit_dict"):
+	if (flt(get("redeemed_customer_credit")) or get("customer_credit_dict")) and not frappe.get_hooks(
+		"pos_next_split_credit"
+	):
 		frappe.throw(
 			_("Customer credit cannot pay a sale billed to several companies ({0}).").format(companies),
 			title=_("Split Sale"),
@@ -461,6 +647,7 @@ def _validate_split_sale(invoice, data, plan):
 	if not allow_credit:
 		paid = sum(flt(payment.get("amount")) for payment in invoice.get("payments") or [])
 		paid -= flt(get("change_amount")) + flt(get("write_off_amount"))
+		paid += flt(get("redeemed_customer_credit"))
 		total = _basket_total(invoice, plan)
 		if total > 0 and flt(paid - total) < 0:
 			must_be_paid_in_full()

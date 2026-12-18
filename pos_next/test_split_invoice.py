@@ -3,6 +3,7 @@
 
 """Pure helpers of pos_next.api.split_invoice (no database needed)."""
 
+import json
 import unittest
 from types import SimpleNamespace
 from typing import ClassVar
@@ -260,12 +261,29 @@ class TestValidateSplitSale(unittest.TestCase):
 				{"customer": "CICIL", "receivable_account": "Piutang", "payments": []}, {}, self.plan
 			)
 
-	def test_hook_does_not_allow_customer_credit_or_loyalty_points(self):
+	def test_customer_credit_needs_the_credit_hook(self):
+		with (
+			patch.object(split_invoice.frappe, "get_hooks", return_value=[]),
+			self.assertRaises(split_invoice.frappe.ValidationError),
+		):
+			split_invoice._validate_split_sale(
+				{"customer": "REGULER", "payments": [{"amount": 100}]}, {"redeemed_customer_credit": 1}, self.plan
+			)
+
+	def test_customer_credit_counts_as_paid_when_the_hook_exists(self):
+		invoice = self.invoice(payments=[{"amount": 1_000_000}], redeemed_customer_credit=200_000)
+		invoice["customer_credit_dict"] = [{"credit_origin": "R1", "credit_to_redeem": 200_000}]
+		invoice["payments"] = [{"amount": 800_000}]
+		hooks = {"pos_next_split_credit": ["credit"]}
+		with patch.object(split_invoice.frappe, "get_hooks", side_effect=lambda name: hooks.get(name, [])):
+			self.assertFalse(split_invoice._validate_split_sale(invoice, {}, self.plan))
+
+	def test_hook_does_not_allow_loyalty_points(self):
 		with (
 			patch.object(split_invoice.frappe, "get_hooks", return_value=["a"]),
 			patch.object(split_invoice.frappe, "get_attr", return_value=lambda invoice: True),
 		):
-			for data in ({"redeemed_customer_credit": 1}, {"redeem_loyalty_points": 1}):
+			for data in ({"redeem_loyalty_points": 1},):
 				with self.subTest(data=data), self.assertRaises(split_invoice.frappe.ValidationError):
 					split_invoice._validate_split_sale(
 						{"customer": "CICIL", "payments": [{"amount": 100}]}, data, self.plan
@@ -392,3 +410,107 @@ class TestCheckAllocation(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+GROUPS = [{"company": "PT"}, {"company": "CV"}]
+
+
+def entry(company, amount, **extra):
+	return {"id": 1, "company": company, "mode": "BCA", "amount": amount, **extra}
+
+
+def explicit(entries, totals, other=()):
+	invoice = {
+		"payments": [
+			{"mode_of_payment": "BCA", "amount": sum(e["amount"] for e in entries), "type": "Bank"},
+			*({"mode_of_payment": "Cash", "amount": a, "type": "Cash"} for a in other),
+		],
+		"nextend_transfer_per_tujuan": json.dumps(entries),
+	}
+	info = split_invoice._explicit_transfers(invoice, GROUPS, totals)
+	return info, split_invoice._explicit_payments(invoice, GROUPS, totals, info, 0)
+
+
+class TestExplicitTransfers(unittest.TestCase):
+	def test_each_company_is_paid_by_its_own_transfer(self):
+		info, rows = explicit([entry("PT", 1_665_000), entry("CV", 335_000, id=2)], [1_665_000, 335_000])
+		self.assertEqual([r[0]["amount"] for r in rows], [1_665_000, 335_000])
+		self.assertEqual(info["pairs"], [])
+
+	def test_two_transfers_to_one_account_stay_two_entries_but_one_payment_row(self):
+		info, rows = explicit([entry("PT", 1_000_000), entry("PT", 665_000, id=2)], [1_665_000, 0])
+		self.assertEqual(len(rows[0]), 1)
+		self.assertEqual(rows[0][0]["amount"], 1_665_000)
+		self.assertEqual(len(info["entries"]), 2)
+
+	def test_transfer_excess_pays_the_other_invoice(self):
+		info, rows = explicit([entry("PT", 2_000_000)], [1_665_000, 335_000])
+		self.assertEqual(info["pairs"], [{"from": "PT", "to": "CV", "amount": 335_000}])
+		self.assertEqual(rows[1], [])
+		self.assertEqual(info["entries"][0]["bagian"], [
+			{"company": "PT", "amount": 1_665_000}, {"company": "CV", "amount": 335_000}
+		])
+
+	def test_cash_pays_cv_first_and_the_excess_stays_as_leftover(self):
+		info, rows = explicit([entry("PT", 1_700_000)], [1_665_000, 335_000], other=[335_000])
+		self.assertEqual(info["pairs"], [])
+		self.assertEqual(info["leftover"], [35_000, 0])
+
+	def test_ticked_leftover_becomes_cash_change_on_the_owner_invoice(self):
+		info, _ = explicit([entry("PT", 2_050_000, kembalian_tunai=True)], [1_665_000, 335_000])
+		self.assertEqual(info["kembalian"], [50_000, 0])
+		self.assertEqual(info["entries"][0]["lebih"], 50_000)
+
+	def test_unticked_leftover_has_no_change(self):
+		info, _ = explicit([entry("PT", 2_050_000)], [1_665_000, 335_000])
+		self.assertEqual(info["kembalian"], [0, 0])
+		self.assertEqual(info["leftover"], [50_000, 0])
+
+	def test_cv_account_excess_pays_pt_too(self):
+		info, rows = explicit([entry("CV", 2_000_000)], [1_665_000, 335_000])
+		self.assertEqual(info["pairs"], [{"from": "CV", "to": "PT", "amount": 1_665_000}])
+
+	def test_company_outside_the_sale_is_refused(self):
+		with self.assertRaises(split_invoice.frappe.ValidationError):
+			explicit([entry("XX", 100)], [100, 100])
+
+	def test_transfers_must_add_up_to_the_payment_row(self):
+		invoice = {
+			"payments": [{"mode_of_payment": "BCA", "amount": 500}],
+			"nextend_transfer_per_tujuan": json.dumps([entry("PT", 1000)]),
+		}
+		info = split_invoice._explicit_transfers(invoice, GROUPS, [1000, 0])
+		with self.assertRaises(split_invoice.frappe.ValidationError):
+			split_invoice._explicit_payments(invoice, GROUPS, [1000, 0], info, 0)
+
+	def test_the_older_per_mode_payload_is_not_explicit(self):
+		invoice = {"nextend_transfer_per_tujuan": json.dumps({"PT": {"BCA": {}}})}
+		self.assertIsNone(split_invoice._explicit_transfers(invoice, GROUPS, [1, 1]))
+
+
+class TestAllocateCredit(unittest.TestCase):
+	def credit(self, rows, totals):
+		return split_invoice._allocate_credit({"customer_credit_dict": rows}, {}, GROUPS, totals)
+
+	def row(self, origin, company, amount):
+		return {"type": "Invoice", "credit_origin": origin, "company": company, "credit_to_redeem": amount}
+
+	def test_own_company_credit_pays_its_own_invoice_first(self):
+		out = self.credit([self.row("R-PT", "PT", 100), self.row("R-CV", "CV", 50)], [1000, 500])
+		self.assertEqual([[r["credit_origin"] for r in rows] for rows in out], [["R-PT"], ["R-CV"]])
+
+	def test_other_company_credit_pays_what_is_left(self):
+		out = self.credit([self.row("R-CV", "CV", 700)], [300, 1000])
+		self.assertEqual(out[1], [{"type": "Invoice", "credit_origin": "R-CV", "credit_to_redeem": 700}])
+		self.assertEqual(out[0], [])
+
+	def test_credit_spills_over_to_the_other_invoice(self):
+		out = self.credit([self.row("R-CV", "CV", 700)], [300, 400])
+		self.assertEqual([sum(r["credit_to_redeem"] for r in rows) for rows in out], [300, 400])
+
+	def test_credit_never_exceeds_the_sale(self):
+		with self.assertRaises(split_invoice.frappe.ValidationError):
+			self.credit([self.row("R-CV", "CV", 900)], [300, 400])
+
+	def test_no_credit_means_no_rows(self):
+		self.assertEqual(self.credit([], [100, 100]), [[], []])

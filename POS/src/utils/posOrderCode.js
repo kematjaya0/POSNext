@@ -36,7 +36,7 @@ export function parsePosOrderCode(text) {
  * Expand a QR payload into the shape of a POS Order (as returned by
  * nextend.pos_order.get_order). Row columns follow build_qr_payload; trailing
  * empty columns are omitted there. `k` is the address of an order the SPG
- * marked Dikirim, `kc` the note for the driver.
+ * marked Dikirim, `kc` the note for the driver, and `kr` the branch route.
  */
 export function orderFromQrPayload(payload) {
 	return {
@@ -49,6 +49,7 @@ export function orderFromQrPayload(payload) {
 		coupon_code: payload.c || null,
 		dikirim: payload.k ? 1 : 0,
 		alamat_kirim: payload.k || "",
+		jalur_kirim: payload.k ? (payload.kr === "Cabang" ? "Cabang" : "Pusat") : "",
 		catatan_kirim: payload.kc || "",
 		items: payload.i.map((r) => ({
 			item_code: r[0],

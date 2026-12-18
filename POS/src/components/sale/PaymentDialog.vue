@@ -567,6 +567,7 @@
 							</label>
 						</div>
 						<template v-if="dikirim">
+							<DeliveryRouteSelect v-model="jalurKirim" class="mt-1.5" />
 							<DeliveryAddressFields
 								v-model:alamat="alamatKirim"
 								v-model:catatan="catatanKirim"
@@ -574,7 +575,7 @@
 								class="mt-1.5"
 							/>
 							<p v-if="isCodUnpaid" class="mt-1 text-xs font-medium text-sky-800">
-								{{ __("Sopir menagih {0} saat barang sampai.", [formatCurrency(remainingAmount)]) }}
+								{{ __("Petugas pengiriman menagih {0} saat barang sampai.", [formatCurrency(remainingAmount)]) }}
 							</p>
 						</template>
 					</div>
@@ -2376,6 +2377,7 @@ import { getPaymentIcon } from "@/utils/payment";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
+import DeliveryRouteSelect from "@/components/sale/DeliveryRouteSelect.vue";
 import { Dialog, createResource, call } from "frappe-ui";
 import { reactive, computed, ref, watch, nextTick } from "vue";
 import { useToast } from "@/composables/useToast";
@@ -3345,6 +3347,7 @@ const isExactAmountValid = computed(() => {
 // Bayar di Tempat (COD) lets it leave unpaid or with a down payment - the
 // driver collects the rest at the door (nextend.pengiriman).
 const dikirim = ref(false);
+const jalurKirim = ref("Pusat");
 const bayarDiTempat = ref(false);
 const alamatKirim = ref("");
 const catatanKirim = ref("");
@@ -3359,6 +3362,7 @@ function deliveryPayload() {
 	if (!isDelivery.value) return null;
 	return {
 		nextend_dikirim: 1,
+		nextend_jalur_kirim: jalurKirim.value,
 		nextend_bayar_di_tempat: bayarDiTempat.value ? 1 : 0,
 		nextend_alamat_kirim: alamatKirim.value.trim(),
 		nextend_catatan_kirim: catatanKirim.value.trim(),
@@ -3636,6 +3640,7 @@ watch(
 function resetDelivery() {
 	const order = props.orderDelivery;
 	dikirim.value = Boolean(order);
+	jalurKirim.value = order?.jalur || "Pusat";
 	bayarDiTempat.value = false;
 	alamatKirim.value = order?.alamat || "";
 	catatanKirim.value = order?.catatan || "";

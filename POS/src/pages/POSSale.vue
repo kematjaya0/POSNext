@@ -524,12 +524,12 @@
 			>
 				<template #header>
 					<button
-						v-if="mobileTab === 'tinta' || mobileTab === 'status-kiriman'"
+						v-if="['tinta', 'status-kiriman', 'stok-gudang'].includes(mobileTab)"
 						type="button"
 						class="-ms-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#36414C]"
 						:aria-label="__('Kembali')"
-						:data-test="mobileTab === 'tinta' ? 'mobile-back-tinta' : 'mobile-back-kiriman'"
-						@click="mobileTab === 'tinta' ? tintaBack() : goMobileTab('lainnya')"
+						:data-test="mobileTab === 'tinta' ? 'mobile-back-tinta' : mobileTab === 'stok-gudang' ? 'mobile-back-stok' : 'mobile-back-kiriman'"
+						@click="mobileTab === 'tinta' ? tintaBack() : mobileTab === 'stok-gudang' ? stokBack() : goMobileTab('lainnya')"
 					>
 						<FeatherIcon name="chevron-left" class="h-6 w-6" />
 					</button>
@@ -706,6 +706,11 @@
 					:warehouses="tintaUsage.warehouses"
 					:default-warehouse="shiftStore.currentProfile?.warehouse || ''"
 					@title="(value) => (tintaTitle = value)"
+				/>
+				<StokGudangPage
+					v-else-if="mobileTab === 'stok-gudang'"
+					ref="stokPageRef"
+					@title="(value) => (stokTitle = value)"
 				/>
 				<BranchDeliveryStatus
 					v-else-if="mobileTab === 'status-kiriman'"
@@ -1792,6 +1797,7 @@ import MobileShell from "@/components/mobile/MobileShell.vue";
 import SpgOmsetPage from "@/components/mobile/SpgOmsetPage.vue";
 import SpgOrdersPage from "@/components/mobile/SpgOrdersPage.vue";
 import TintaPage from "@/components/mobile/tinta/TintaPage.vue";
+import StokGudangPage from "@/components/mobile/stok/StokGudangPage.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
 import PersetujuanDialog from "@/components/sale/PersetujuanDialog.vue";
 import KasKecilDialog from "@/components/sale/KasKecilDialog.vue";
@@ -2593,6 +2599,13 @@ function tintaBack() {
 	if (!tintaPageRef.value?.back()) goMobileTab("lainnya");
 }
 
+// Phone Stok Gudang page (components/mobile/stok): header title and back step
+const stokPageRef = ref(null);
+const stokTitle = ref("Stok Gudang");
+function stokBack() {
+	if (!stokPageRef.value?.back()) goMobileTab("lainnya");
+}
+
 // The page is re-created when translations load (router-view :key); the new instance sets
 // the body class before the old one unmounts, so count owners instead of removing blindly.
 let ownsMobileUi = false;
@@ -2614,7 +2627,7 @@ onUnmounted(() => setMobileUiOwner(false));
 
 // Kepala Toko selling ("Bantu jual") lives under Lainnya in the nav
 const mobileActiveTab = computed(() =>
-	(mobileRole.value === "kt" && mobileTab.value === "jual") || ["tinta", "status-kiriman"].includes(mobileTab.value)
+	(mobileRole.value === "kt" && mobileTab.value === "jual") || ["tinta", "status-kiriman", "stok-gudang"].includes(mobileTab.value)
 		? "lainnya"
 		: mobileTab.value
 );
@@ -2637,7 +2650,9 @@ const mobileTitle = computed(() =>
 		? __("Bantu jual")
 		: mobileTab.value === "tinta"
 			? tintaTitle.value
-			: __(MOBILE_TITLES[mobileTab.value] || "")
+			: mobileTab.value === "stok-gudang"
+				? stokTitle.value
+				: __(MOBILE_TITLES[mobileTab.value] || "")
 );
 
 // The desktop banners are hidden on the phone: show each one's news once as a toast
@@ -2722,6 +2737,7 @@ const mobileMenuGroups = computed(() => {
 			title: __("Pantau"),
 			items: [
 				{ key: "status-tinta", label: __("Status tinta cabang"), icon: "droplet", show: tinta },
+				{ key: "stok-gudang", label: __("Stok gudang"), icon: "box" },
 				{ key: "status-kiriman", label: __("Status Kiriman"), icon: "truck" },
 				{ key: "kasus-audit", label: __("Ringkasan kasus audit"), icon: "shield" },
 				{ key: "dana-batal", label: __("Dana batal & transfer"), icon: "wallet" },
@@ -2760,6 +2776,7 @@ function goMobileTab(key) {
 function handleMobileMenu(key) {
 	switch (key) {
 		case "status-kiriman":
+		case "stok-gudang":
 			goMobileTab(key);
 			break;
 		case "tinta":

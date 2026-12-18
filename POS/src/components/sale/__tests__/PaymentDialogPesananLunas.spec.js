@@ -105,8 +105,8 @@ describe("PaymentDialog: a Pesanan is paid in full", () => {
 		const w = await open({ phone: false });
 		const note = t(w, "dp-minimal");
 		expect(note.text()).toContain("wajib dibayar lunas");
-		expect(note.text()).toContain("Rp 2,000,000");
-		expect(note.text()).toContain("Kurang Rp 2,000,000");
+		expect(note.text()).toContain("Rp 2.000.000");
+		expect(note.text()).toContain("Kurang Rp 2.000.000");
 		expect(w.text()).not.toContain("DP minimal");
 		expect(w.text()).not.toContain("DP seluruhnya");
 	});

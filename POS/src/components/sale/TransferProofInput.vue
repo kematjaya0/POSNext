@@ -1,6 +1,6 @@
 <template>
-	<div class="space-y-1 text-xs text-gray-700">
-		<p>{{ __("Bukti transfer (opsional)") }}</p>
+	<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-700">
+		<p class="me-1">{{ __("Bukti transfer (opsional)") }}</p>
 		<div class="flex flex-wrap gap-2">
 			<label :class="buttonClass">
 				{{ __("Ambil foto") }}
@@ -24,7 +24,7 @@
 				/>
 			</label>
 		</div>
-		<p aria-live="polite">
+		<p aria-live="polite" class="empty:hidden">
 			<span v-if="uploading">{{ __("Mengunggah…") }}</span>
 			<span v-else-if="fileUrl" class="font-medium text-emerald-800">{{ __("Bukti terlampir") }}</span>
 		</p>

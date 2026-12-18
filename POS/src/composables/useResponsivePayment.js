@@ -31,7 +31,7 @@ export function useResponsivePayment() {
 		if (width < 768) return "full"; // Small tablet: full screen for better usability
 		if (width < 1024) return "4xl"; // Tablet
 		if (width < 1280) return "5xl"; // Small desktop
-		return "6xl"; // Large desktop
+		return "7xl"; // Large desktop: wide enough for the transfer rows next to the keypad
 	});
 
 	// Check if we're on a mobile device (for mobile-specific behavior)
@@ -47,7 +47,7 @@ export function useResponsivePayment() {
 			return "none";
 		}
 		// Reserve space for the Dialog margins, padding and title.
-		return `${Math.max(240, height - 200)}px`;
+		return `${Math.max(240, height - 150)}px`;
 	});
 
 	// Dynamic column heights based on viewport

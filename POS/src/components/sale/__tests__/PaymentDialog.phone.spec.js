@@ -35,7 +35,7 @@ vi.mock("@/composables/useToast", () => ({
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
-import { formatCurrency } from "@/utils/currency";
+import { formatCurrencyId } from "@/utils/currency";
 
 const t = (w, name) => w.find(`[data-test="${name}"]`);
 
@@ -114,7 +114,7 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 			expect(rows.map((row) => t(row, "transfer-account-number").text())).toEqual(["111", "222"]);
 			expect(rows[0].classes()).toContain("bg-blue-50");
 			expect(rows[1].classes()).toContain("bg-emerald-50");
-			expect(rows.map((row) => t(row, "transfer-amount").text())).toEqual([formatCurrency(57000, "IDR"), formatCurrency(30000, "IDR")]);
+			expect(rows.map((row) => t(row, "transfer-amount").text())).toEqual([formatCurrencyId(57000, "IDR"), formatCurrencyId(30000, "IDR")]);
 			expect(w.findAll("input[capture='environment']")).toHaveLength(2);
 			expect(w.findAll("input[type='time']")).toHaveLength(0);
 			await t(w, "pay-submit").trigger("click");

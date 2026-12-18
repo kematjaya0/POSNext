@@ -108,6 +108,31 @@ export function formatCurrency(value, currency = DEFAULT_CURRENCY, locale = DEFA
 	return value < 0 ? `-${formatted}` : formatted;
 }
 
+/**
+ * Rupiah as the cashier says it: "Rp 2.000.000", sen only when there are any ("Rp 1.500,50").
+ * Same symbol and precision settings as formatCurrency, only the separators differ.
+ */
+const _idFormatters = new Map();
+export function formatCurrencyId(value, currency = "IDR") {
+	if (typeof value !== "number" || Number.isNaN(value)) return "";
+	const precision = settings.currency;
+	if (!_idFormatters.has(precision)) {
+		_idFormatters.set(
+			precision,
+			new Intl.NumberFormat("id-ID", { minimumFractionDigits: 0, maximumFractionDigits: precision })
+		);
+	}
+	const formatted = `${getSymbol(currency)} ${_idFormatters.get(precision).format(Math.abs(value))}`;
+	return value < 0 ? `-${formatted}` : formatted;
+}
+
+/** Digits typed on the keypad ("2015000", "1500.5") shown the Indonesian way ("2.015.000", "1.500,5"). */
+export function formatTypedAmountId(typed) {
+	const [whole = "", fraction] = String(typed ?? "").split(".");
+	const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+	return fraction === undefined ? grouped : `${grouped || "0"},${fraction}`;
+}
+
 /** Format value as number string (no symbol) */
 export function formatCurrencyNumber(value, locale = DEFAULT_LOCALE) {
 	if (typeof value !== "number" || Number.isNaN(value)) return "0.00";

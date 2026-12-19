@@ -1,1135 +1,197 @@
 <template>
-	<Dialog v-model="open" :options="{ title: __('Close POS Shift'), size: '4xl' }">
+	<Dialog v-model="open" :options="{ title: __('Tutup Shift'), size: '6xl' }">
 		<template #body-content>
-			<div class="flex flex-col gap-3 md:gap-6">
-				<!-- nextend cek bayar: shift cannot close while a sale waits for treasury -->
-				<div
-					v-if="cekMenunggu.jumlah > 0"
-					class="rounded-lg border border-red-300 bg-red-50 p-3"
-					data-test="closing-cek-menunggu"
-				>
-					<div class="flex items-start gap-2">
-						<FeatherIcon name="lock" class="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-						<div class="min-w-0 flex-1">
-							<p class="text-sm font-bold text-red-900">
-								{{ __("Shift belum bisa ditutup: {0} transaksi masih menunggu cek treasury", [cekMenunggu.jumlah]) }}
-							</p>
-							<p class="mt-0.5 text-xs text-red-800">
-								{{
-									__(
-										"Notanya belum terbit, jadi belum masuk hitungan shift. Tunggu treasury menerima transfernya, ganti cara bayar yang ditolak, atau batalkan transaksinya dulu."
-									)
-								}}
-							</p>
-							<ul class="mt-2 space-y-1">
-								<li
-									v-for="row in cekMenunggu.rows"
-									:key="row.name"
-									class="flex justify-between gap-3 text-xs text-red-800"
-								>
-									<span class="truncate">
-										{{ row.name }} · {{ row.customer_name }} · {{ __(cekLabel(row)) }}
-									</span>
-									<span class="shrink-0 font-medium">{{ formatCurrency(row.grand_total) }}</span>
-								</li>
-							</ul>
-							<Button class="mt-2" size="sm" variant="solid" theme="red" @click="emit('open-menunggu')">
-								{{ __("Buka transaksi menunggu") }}
-							</Button>
-						</div>
-					</div>
+			<div class="flex flex-col gap-4 md:gap-5">
+				<div v-if="closingDataResource.loading" class="py-8 text-center md:py-12">
+					<div class="inline-block h-12 w-12 animate-spin rounded-full border-b-4 border-[#DC4C31]"></div>
+					<p class="mt-3 text-base font-medium text-gray-600 md:text-lg">{{ __("Loading shift data...") }}</p>
+					<p class="text-xs text-gray-500 md:text-sm">{{ __("Calculating totals and reconciliation...") }}</p>
 				</div>
 
-				<div v-if="closingDataResource.loading" class="text-center py-8 md:py-12">
-					<div
-						class="inline-block animate-spin rounded-full h-12 w-12 md:h-16 md:w-16 border-b-4 border-blue-600"
-					></div>
-					<p class="mt-3 md:mt-4 text-base md:text-lg font-medium text-gray-600">
-						{{ __("Loading shift data...") }}
-					</p>
-					<p class="text-xs md:text-sm text-gray-500">
-						{{ __("Calculating totals and reconciliation...") }}
-					</p>
-				</div>
-
-				<div v-else-if="closingData" class="flex flex-col gap-3 md:gap-6">
-					<!-- Idle Warning -->
+				<div v-else-if="closingData && !showSuccessReport" class="flex flex-col gap-4 md:gap-5">
 					<div
 						v-if="showIdleWarning"
-						class="rounded-lg bg-amber-50 border border-amber-300 p-3 flex items-center gap-2"
+						class="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"
 					>
-						<FeatherIcon
-							name="alert-triangle"
-							class="w-5 h-5 text-amber-600 flex-shrink-0"
-						/>
-						<p class="text-xs md:text-sm text-amber-800 font-medium">
-							{{
-								__(
-									"This dialog has been open for over a minute. Please close the shift or close this dialog to resume the shift timer."
-								)
-							}}
+						<FeatherIcon name="alert-triangle" class="h-5 w-5 shrink-0 text-amber-600" />
+						<p class="text-xs font-medium text-amber-800 md:text-sm">
+							{{ __("This dialog has been open for over a minute. Please close the shift or close this dialog to resume the shift timer.") }}
 						</p>
 					</div>
 
-					<!-- Shift Summary Header (hidden in entry mode when hideExpectedAmount is enabled) -->
-					<div
-						v-if="shouldShowSummary"
-						class="bg-white border border-gray-200 rounded-lg p-3 md:p-6 shadow-sm"
-					>
-						<div
-							class="flex flex-col sm:flex-row justify-start items-start gap-3 mb-3 md:mb-6"
-						>
-							<div class="flex-1">
-								<h3
-									class="text-start text-sm md:text-base font-medium text-gray-900"
-								>
-									{{ closingData.pos_profile }}
-								</h3>
-								<p class="text-start text-xs md:text-sm text-gray-500 mt-1">
-									{{ formatDateTime(closingData.period_start_date) }}
-								</p>
-							</div>
-							<div class="text-start sm:text-end">
-								<div class="text-start text-xs text-gray-500 uppercase">
-									{{ __("Duration") }}
-								</div>
-								<div class="text-base md:text-lg font-semibold text-gray-900">
-									{{ getShiftDuration() }}
-								</div>
-							</div>
-						</div>
-
-						<!-- Key Metrics Grid -->
-						<div class="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4">
-							<!-- Gross Sales (before returns) -->
-							<div
-								class="text-start bg-blue-50 border border-blue-200 rounded-lg p-3 md:p-4"
-							>
-								<div class="text-blue-600 text-xs uppercase font-medium mb-1">
-									{{ __("Gross Sales") }}
-								</div>
-								<div
-									class="text-lg md:text-2xl font-bold text-blue-900 mb-0.5 md:mb-1 truncate"
-								>
-									{{ formatCurrency(grossSales) }}
-								</div>
-								<div class="text-blue-600 text-xs">
-									{{
-										__("{0} invoices", [
-											closingData.sales_count || salesInvoiceCount,
-										])
-									}}
-								</div>
-							</div>
-
-							<!-- Returns -->
-							<div
-								v-if="hasReturns"
-								class="text-start bg-red-50 border border-red-200 rounded-lg p-3 md:p-4"
-							>
-								<div class="text-red-600 text-xs uppercase font-medium mb-1">
-									{{ __("Returns") }}
-								</div>
-								<div
-									class="text-lg md:text-2xl font-bold text-red-700 mb-0.5 md:mb-1 truncate"
-								>
-									-{{ formatCurrency(closingData.returns_total) }}
-								</div>
-								<div class="text-red-600 text-xs">
-									{{ __("{0} returns", [closingData.returns_count]) }}
-								</div>
-							</div>
-
-							<!-- Net Sales (after returns) -->
-							<div
-								class="text-start bg-green-50 border border-green-200 rounded-lg p-3 md:p-4"
-							>
-								<div class="text-green-600 text-xs uppercase font-medium mb-1">
-									{{ __("Net Sales") }}
-								</div>
-								<div
-									class="text-lg md:text-2xl font-bold text-green-900 mb-0.5 md:mb-1 truncate"
-								>
-									{{ formatCurrency(closingData.grand_total) }}
-								</div>
-								<div class="text-green-600 text-xs">{{ __("After returns") }}</div>
-							</div>
-
-							<!-- Tax Collected -->
-							<div
-								class="text-start bg-gray-50 border border-gray-200 rounded-lg p-3 md:p-4"
-							>
-								<div class="text-gray-600 text-xs uppercase font-medium mb-1">
-									{{ __("Tax Collected") }}
-								</div>
-								<div
-									class="text-lg md:text-2xl font-bold text-gray-900 mb-0.5 md:mb-1 truncate"
-								>
-									{{ formatCurrency(totalTax) }}
-								</div>
-								<div class="text-gray-600 text-xs">{{ __("Net tax") }}</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- No Sales Warning (hidden in entry mode when hideExpectedAmount is enabled) -->
-					<div
-						v-if="shouldShowSummary && invoiceCount === 0"
-						class="bg-yellow-50 border border-yellow-200 rounded-lg p-3 md:p-4"
-					>
-						<div class="flex items-start gap-2 md:gap-3">
-							<div class="flex-shrink-0">
-								<svg
-									class="h-4 w-4 md:h-5 md:w-5 text-yellow-600"
-									fill="currentColor"
-									viewBox="0 0 20 20"
-								>
-									<path
-										fill-rule="evenodd"
-										d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-										clip-rule="evenodd"
-									/>
-								</svg>
-							</div>
-							<div>
-								<h3 class="text-xs md:text-sm font-medium text-yellow-900">
-									{{ __("No Sales During This Shift") }}
-								</h3>
-								<p class="text-xs md:text-sm text-yellow-700 mt-1 md:mt-2">
-									{{
-										__(
-											"No invoices were created. Closing amounts should match opening amounts."
-										)
-									}}
-								</p>
-							</div>
-						</div>
-					</div>
-
-					<!-- Invoice Details (Collapsible) (hidden in entry mode when hideExpectedAmount is enabled) -->
-					<div
-						v-if="shouldShowSummary && invoiceCount > 0"
-						class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm"
-					>
-						<button
-							@click="showInvoiceDetails = !showInvoiceDetails"
-							:aria-label="`${
-								showInvoiceDetails ? 'Hide' : 'Show'
-							} invoice details for ${invoiceCount} transactions`"
-							:aria-expanded="showInvoiceDetails"
-							class="w-full px-3 py-3 md:px-6 md:py-4 flex items-center justify-between hover:bg-gray-50 transition-colors"
-						>
-							<div class="text-start">
-								<h3 class="text-sm md:text-lg font-medium text-gray-900">
-									{{ __("Invoice Details") }}
-								</h3>
-								<p class="text-xs md:text-sm text-gray-500">
-									{{
-										__("{0} transactions • {1}", [
-											invoiceCount,
-											formatCurrency(closingData.grand_total),
-										])
-									}}
-								</p>
-							</div>
-							<svg
-								:class="[
-									'h-4 w-4 md:h-5 md:w-5 text-gray-400 transition-transform',
-									showInvoiceDetails ? 'transform rotate-180' : '',
-								]"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M19 9l-7 7-7-7"
-								/>
-							</svg>
-						</button>
-
-						<div v-show="showInvoiceDetails" class="border-t border-gray-200">
-							<div
-								v-for="company in companiesWithTransactions"
-								:key="company.company"
-								class="border-b border-gray-200 last:border-b-0"
-							>
-							<div
-								class="px-3 py-2 md:px-6 bg-gray-100 flex items-center justify-between gap-2"
-							>
-								<span class="text-start text-xs md:text-sm font-semibold text-gray-800">
-									{{ company.company }}
-								</span>
-								<span class="text-xs md:text-sm text-gray-600">
-									{{
-										__("{0} transactions • {1}", [
-											company.pos_transactions.length,
-											formatCurrency(company.grand_total),
-										])
-									}}
-								</span>
-							</div>
-							<!-- Mobile Card View -->
-							<div class="md:hidden divide-y divide-gray-200">
-								<div
-									v-for="(invoice, idx) in company.pos_transactions"
-									:key="idx"
-									:class="[
-										'p-3',
-										invoice.is_return
-											? 'bg-red-50 hover:bg-red-100'
-											: 'hover:bg-gray-50',
-									]"
-								>
-									<div class="flex justify-between items-start mb-2">
-										<div class="flex items-center gap-2">
-											<span
-												:class="[
-													'text-xs font-medium',
-													invoice.is_return
-														? 'text-red-700'
-														: 'text-gray-900',
-												]"
-											>
-												{{
-													invoice.pos_invoice ||
-													invoice.sales_invoice ||
-													__("N/A")
-												}}
-											</span>
-											<span
-												v-if="invoice.is_return"
-												class="px-1.5 py-0.5 text-xs font-medium bg-red-200 text-red-800 rounded"
-											>
-												{{ __("Return") }}
-											</span>
-										</div>
-										<span
-											:class="[
-												'text-sm font-semibold',
-												invoice.is_return
-													? 'text-red-700'
-													: 'text-gray-900',
-											]"
-										>
-											{{ formatCurrency(invoice.grand_total) }}
-										</span>
-									</div>
-									<div
-										class="flex justify-between items-center text-xs text-gray-600"
-									>
-										<span>{{ invoice.customer }}</span>
-										<span class="text-gray-500">{{
-											formatTime(invoice.posting_date)
-										}}</span>
-									</div>
-								</div>
-								<div class="bg-gray-50 p-3">
-									<div class="flex justify-between items-center">
-										<span class="text-xs font-semibold text-gray-700">{{
-											__("Net Total:")
-										}}</span>
-										<span class="text-sm font-bold text-gray-900">
-											{{ formatCurrency(company.grand_total) }}
-										</span>
-									</div>
-								</div>
-							</div>
-
-							<!-- Desktop Table View -->
-							<div class="hidden md:block overflow-x-auto">
-								<table class="min-w-full divide-y divide-gray-200">
-									<thead class="bg-gray-50">
-										<tr>
-											<th
-												class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase"
-											>
-												{{ __("Invoice") }}
-											</th>
-											<th
-												class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase"
-											>
-												{{ __("Type") }}
-											</th>
-											<th
-												class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase"
-											>
-												{{ __("Customer") }}
-											</th>
-											<th
-												class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase"
-											>
-												{{ __("Time") }}
-											</th>
-											<th
-												class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase"
-											>
-												{{ __("Amount") }}
-											</th>
-										</tr>
-									</thead>
-									<tbody class="bg-white divide-y divide-gray-200">
-										<tr
-											v-for="(invoice, idx) in company.pos_transactions"
-											:key="idx"
-											:class="
-												invoice.is_return
-													? 'bg-red-50 hover:bg-red-100'
-													: 'hover:bg-gray-50'
-											"
-										>
-											<td class="text-start px-6 py-4 whitespace-nowrap">
-												<span
-													:class="[
-														'text-sm font-medium',
-														invoice.is_return
-															? 'text-red-700'
-															: 'text-gray-900',
-													]"
-												>
-													{{
-														invoice.pos_invoice ||
-														invoice.sales_invoice ||
-														__("N/A")
-													}}
-												</span>
-											</td>
-											<td class="text-start px-6 py-4 whitespace-nowrap">
-												<span
-													v-if="invoice.is_return"
-													class="px-2 py-1 text-xs font-medium bg-red-200 text-red-800 rounded"
-												>
-													{{ __("Return") }}
-												</span>
-												<span
-													v-else
-													class="px-2 py-1 text-xs font-medium bg-green-100 text-green-800 rounded"
-												>
-													{{ __("Sale") }}
-												</span>
-											</td>
-											<td
-												class="text-start px-6 py-4 whitespace-nowrap text-sm text-gray-600"
-											>
-												{{ invoice.customer }}
-											</td>
-											<td
-												class="text-start px-6 py-4 whitespace-nowrap text-sm text-gray-500"
-											>
-												{{ formatTime(invoice.posting_date) }}
-											</td>
-											<td class="text-start px-6 py-4 whitespace-nowrap">
-												<span
-													:class="[
-														'text-sm font-semibold',
-														invoice.is_return
-															? 'text-red-700'
-															: 'text-gray-900',
-													]"
-												>
-													{{ formatCurrency(invoice.grand_total) }}
-												</span>
-											</td>
-										</tr>
-									</tbody>
-									<tfoot class="bg-gray-50">
-										<tr>
-											<td
-												colspan="4"
-												class="px-6 py-4 text-start text-sm font-semibold text-gray-700"
-											>
-												{{ __("Net Total:") }}
-											</td>
-											<td class="px-6 py-4 whitespace-nowrap text-start">
-												<span class="text-base font-bold text-gray-900">
-													{{ formatCurrency(company.grand_total) }}
-												</span>
-											</td>
-										</tr>
-									</tfoot>
-								</table>
-							</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- Kembalian ke customer: tetap tampil di mode sembunyikan jumlah seharusnya -->
-					<div
-						v-if="kembalian"
-						class="bg-amber-50 border border-amber-200 rounded-lg p-3 md:p-4"
-					>
-						<div class="text-start text-xs md:text-sm font-medium text-amber-900">
-							{{ __("Kembalian ke customer") }}: {{ kembalian.teks }}
-						</div>
-						<ul
-							v-if="kembalian.perCompany.length > 1"
-							class="mt-1 text-start text-xs text-amber-800 space-y-0.5"
-						>
-							<li v-for="c in kembalian.perCompany" :key="c.company">
-								{{ c.company }}: {{ c.teks }}
-							</li>
-						</ul>
-						<p class="mt-1 text-start text-xs text-amber-700">
-							{{
-								__(
-									"Uang ini sudah Anda berikan ke customer, jadi sudah dikurangkan dari uang tunai yang seharusnya ada di laci."
-								)
-							}}
+					<header class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#E6E8EB] bg-white px-5 py-3.5">
+						<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#DC4C31]">
+							<FeatherIcon name="lock" class="h-5 w-5 text-white" />
+						</span>
+						<p class="m-0 min-w-0 flex-1 text-start text-sm text-[#5F6B76]" data-test="shift-kepala">
+							<b class="text-[#1F2933]">{{ closingData.pos_opening_shift }}</b>
+							· {{ closingData.user }} · {{ closingData.pos_profile }} ·
+							{{ formatDateTime(closingData.period_start_date) }} ({{ getShiftDuration() }})
 						</p>
-					</div>
+					</header>
 
-					<!-- Payment Reconciliation -->
+					<ShiftSteps :steps="steps" :current="step" :max-step="maxStep" @pilih="pindah" />
+
+					<TutupHitung
+						v-if="step === 0"
+						v-model="totalText"
+						:held="heldApprovals"
+						:urutan="labelCompany(closingData.companies[0].company)"
+					/>
+					<TutupRingkasan
+						v-else-if="step === 1"
+						:data="closingData"
+						:hasil="hasil"
+						:bagian-text="bagianText"
+						:total-tunai="totalTunai"
+						:cash-mode="cashMode"
+						:held="heldApprovals"
+						:menunggu="cekMenunggu"
+						:kembalian="kembalian"
+						:sembunyi="hideExpectedAmount"
+						:label-company="labelCompany"
+						@update-bagian="ubahBagian"
+						@pilih-rekap="(i) => pindah(2 + i, true)"
+						@buka-menunggu="emit('open-menunggu')"
+					/>
+					<TutupRekap
+						v-else-if="rekapIndex >= 0"
+						:company="closingData.companies[rekapIndex]"
+						:ringkas="hasil.perCompany[rekapIndex]"
+						:sembunyi="hideExpectedAmount"
+						:label="labelCompany(closingData.companies[rekapIndex].company)"
+					/>
+					<TutupKirim
+						v-else
+						v-model:catatan="catatan"
+						:opening-shift="openingShift"
+						:total-tunai="totalTunai"
+						:hasil="hasil"
+						:saldo="saldo"
+						:grant="grant"
+						:menunggu="cekMenunggu"
+						:kembalian-total="Number(closingData.change_total) || 0"
+						:sembunyi="hideExpectedAmount"
+						@granted="(g) => (grant = g)"
+						@batal-setuju="grant = null"
+						@hitung-ulang="hitungUlang"
+						@buka-menunggu="emit('open-menunggu')"
+					/>
+
 					<div
-						class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm"
+						v-if="errorMessage"
+						role="alert"
+						class="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-3 md:p-4"
+						data-test="tutup-galat"
 					>
-						<div
-							:class="[
-								'px-3 py-3 md:px-6 md:py-4 border-b border-gray-200',
-								hideExpectedAmount && showSuccessReport
-									? 'bg-green-50 border-green-200'
-									: 'bg-gray-50',
-							]"
-						>
-							<div
-								class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2"
-							>
-								<div>
-									<div class="text-start flex items-center gap-2">
-										<h3 class="text-sm md:text-lg font-semibold text-gray-900">
-											{{ __("Payment Reconciliation") }}
-										</h3>
-										<span
-											v-if="hideExpectedAmount && showSuccessReport"
-											class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800"
-										>
-											{{ __("✓ Shift Closed") }}
-										</span>
-									</div>
-									<p class="text-xs md:text-sm text-gray-600">
-										{{ reconciliationMessage }}
-									</p>
-								</div>
-								<div
-									v-if="shouldShowSummary && getTotalDifference !== 0"
-									class="text-start sm:text-end"
-								>
-									<div class="text-xs mb-1 text-gray-500 uppercase">
-										{{ __("Total Variance") }}
-									</div>
-									<div
-										:class="[
-											'text-lg md:text-xl font-bold',
-											getTotalDifference > 0
-												? 'text-blue-600'
-												: 'text-red-600',
-										]"
-									>
-										{{ getTotalDifference > 0 ? "+" : ""
-										}}{{ formatCurrency(Math.abs(getTotalDifference)) }}
-									</div>
-								</div>
-							</div>
+						<FeatherIcon name="alert-circle" class="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+						<div class="flex-1">
+							<h4 class="m-0 text-sm font-medium text-red-800">{{ __("Error Closing Shift") }}</h4>
+							<p class="m-0 mt-1 text-sm text-red-700">{{ errorMessage }}</p>
 						</div>
-
-						<div class="p-3 md:p-6">
-							<!-- ENTRY MODE: Simple blind input list (when hideExpectedAmount is enabled and not showing report) -->
-							<div v-if="isInEntryMode" class="flex flex-col gap-3 md:gap-4">
-								<template
-									v-for="(company, cIdx) in closingData.companies"
-									:key="company.company"
-								>
-								<h4 class="text-start text-sm md:text-base font-semibold text-gray-800">
-									{{ company.company }}
-								</h4>
-								<div
-									v-for="(payment, idx) in company.payment_reconciliation"
-									:key="`${cIdx}-${idx}`"
-									class="border border-gray-200 rounded-lg p-3 md:p-4 bg-white hover:border-gray-300 transition-colors"
-								>
-									<div class="flex items-center justify-between gap-3">
-										<!-- Payment Method Name with Icon -->
-										<div class="flex items-center gap-2 md:gap-3 flex-1">
-											<div
-												:class="[
-													'rounded-lg p-1.5 md:p-2 flex-shrink-0',
-													getPaymentIcon(payment.mode_of_payment).color,
-												]"
-											>
-												<span class="text-base md:text-xl">{{
-													getPaymentIcon(payment.mode_of_payment).icon
-												}}</span>
-											</div>
-											<label
-												:for="`payment-${cIdx}-${idx}`"
-												class="text-start text-sm md:text-base font-semibold text-gray-900 cursor-pointer"
-											>
-												{{ payment.mode_of_payment }}
-											</label>
-										</div>
-
-										<!-- Simple Input with Native Arrows -->
-										<div class="w-40 md:w-48">
-											<Input
-												:id="`payment-${cIdx}-${idx}`"
-												:modelValue="payment.closing_amount"
-												@update:modelValue="
-													(value) => updateClosingAmount(payment, value)
-												"
-												type="number"
-												step="10"
-												min="0"
-												placeholder="0.00"
-												:disabled="submitResource.loading"
-												:aria-label="
-													__('Enter actual amount for {0}', [
-														`${company.company} ${payment.mode_of_payment}`,
-													])
-												"
-												class="text-base md:text-lg text-center font-semibold"
-											/>
-										</div>
-									</div>
-								</div>
-								</template>
-							</div>
-
-							<!-- REVIEW MODE: Full payment method cards (when not in entry mode) -->
-							<div v-else class="flex flex-col gap-4 md:gap-5">
-								<!-- Sales approval holds (nextend) -->
-				<div
-					v-if="heldApprovals.count > 0"
-					class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3"
-				>
-					<div class="flex items-start gap-2">
-						<FeatherIcon name="clock" class="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-						<div class="min-w-0 flex-1">
-							<p class="text-sm font-bold text-amber-900">
-								{{
-									__("{0} transaksi menunggu approval — {1}", [
-										heldApprovals.count,
-										formatCurrency(heldApprovals.total),
-									])
-								}}
-							</p>
-							<p class="mt-0.5 text-xs text-amber-800">
-								{{
-									__(
-										"Uangnya sudah ada di laci, tetapi penjualannya BELUM masuk hitungan shift ini. Kalau setoran tunai Anda lebih dari yang diharapkan, kemungkinan besar sebesar inilah selisihnya."
-									)
-								}}
-							</p>
-							<ul class="mt-2 space-y-1">
-								<li
-									v-for="row in heldApprovals.rows"
-									:key="row.invoice"
-									class="flex justify-between gap-3 text-xs text-amber-700"
-								>
-									<span class="truncate">
-										{{ row.invoice }} · {{ row.customer }} ·
-										{{ __("menunggu") }} {{ row.pending_role }}
-									</span>
-									<span class="shrink-0 font-medium">{{ formatCurrency(row.grand_total) }}</span>
-								</li>
-							</ul>
-							<p class="mt-2 text-xs text-amber-700">
-								{{
-									__(
-										"Transaksi ini TIDAK akan terhapus saat shift ditutup dan tetap bisa disetujui setelahnya."
-									)
-								}}
-							</p>
-						</div>
+						<button type="button" class="min-h-[44px] px-2 text-sm text-red-700 underline" @click="errorMessage = ''">{{ __("Dismiss") }}</button>
 					</div>
 				</div>
 
-				<template
-									v-for="company in closingData.companies"
-									:key="company.company"
-								>
-								<div
-									class="flex flex-wrap items-baseline justify-between gap-2 border-b border-gray-200 pb-2"
-								>
-									<h4 class="text-start text-sm md:text-base font-semibold text-gray-800">
-										{{ company.company }}
-									</h4>
-									<span class="text-xs md:text-sm text-gray-600">
-										{{ __("Expected") }}
-										{{ formatCurrency(sumPayments(company, "expected_amount")) }}
-										· {{ __("Actual") }}
-										{{ formatCurrency(sumPayments(company, "closing_amount")) }}
-									</span>
-								</div>
-				<div
-									v-for="(payment, idx) in company.payment_reconciliation"
-									:key="`${company.company}-${idx}`"
-									:class="[
-										'border rounded-lg p-3 md:p-5 transition-all',
-										payment.difference === 0
-											? 'border-green-200 bg-green-50'
-											: payment.difference > 0
-											? 'border-blue-200 bg-blue-50'
-											: 'border-red-200 bg-red-50',
-									]"
-								>
-									<div
-										class="flex items-start justify-between mb-3 md:mb-4 gap-2"
-									>
-										<div class="flex items-center gap-2 md:gap-3">
-											<!-- Payment Method Icon -->
-											<div
-												:class="[
-													'rounded-lg p-1.5 md:p-2',
-													getPaymentIcon(payment.mode_of_payment).color,
-												]"
-											>
-												<span class="text-base md:text-xl">{{
-													getPaymentIcon(payment.mode_of_payment).icon
-												}}</span>
-											</div>
-											<div>
-												<h4
-													class="text-start text-sm md:text-base font-semibold text-gray-900"
-												>
-													{{ payment.mode_of_payment }}
-												</h4>
-												<TranslatedHTML
-													:tag="'p'"
-													class="text-xs md:text-sm text-gray-600"
-													:inner="
-														__(
-															'Expected: &lt;span class=&quot;font-medium&quot;&gt;{0}&lt;/span&gt;',
-															[
-																formatCurrency(
-																	payment.expected_amount
-																),
-															]
-														)
-													"
-												/>
-											</div>
-										</div>
-
-										<!-- Status Badge -->
-										<div
-											v-if="
-												payment.closing_amount !== null &&
-												payment.closing_amount !== undefined
-											"
-											class="flex-shrink-0"
-										>
-											<span
-												v-if="payment.difference === 0"
-												class="inline-flex items-center px-2 md:px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800"
-											>
-												{{ __("✓ Balanced") }}
-											</span>
-											<span
-												v-else-if="payment.difference > 0"
-												class="inline-flex items-center px-2 md:px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800"
-											>
-												{{
-													__("Over {0}", [
-														formatCurrency(payment.difference),
-													])
-												}}
-											</span>
-											<span
-												v-else
-												class="inline-flex items-center px-2 md:px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800"
-											>
-												{{
-													__("Short {0}", [
-														formatCurrency(
-															Math.abs(payment.difference)
-														),
-													])
-												}}
-											</span>
-										</div>
-									</div>
-
-									<!-- Amount Entry Grid -->
-									<div class="grid grid-cols-1 sm:grid-cols-3 gap-2 md:gap-3">
-										<!-- Opening Amount -->
-										<div
-											class="text-start bg-white rounded-lg p-2 md:p-3 border border-gray-200"
-										>
-											<label
-												class="block text-xs font-medium text-gray-500 uppercase mb-0.5 md:mb-1"
-												>{{ __("Opening") }}</label
-											>
-											<div
-												class="text-base md:text-lg font-semibold text-gray-900"
-											>
-												{{ formatCurrency(payment.opening_amount) }}
-											</div>
-											<div
-												class="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block"
-											>
-												{{ __("Shift start") }}
-											</div>
-										</div>
-
-										<!-- Expected Amount -->
-										<div
-											class="text-start bg-white rounded-lg p-2 md:p-3 border border-gray-200"
-										>
-											<label
-												class="block text-xs font-medium text-gray-500 uppercase mb-0.5 md:mb-1"
-												>{{ __("Expected") }}</label
-											>
-											<div
-												class="text-base md:text-lg font-semibold text-gray-900"
-											>
-												{{ formatCurrency(payment.expected_amount) }}
-											</div>
-											<div
-												class="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block"
-											>
-												<span v-if="getSalesForPayment(payment) > 0">
-													+{{
-														formatCurrency(getSalesForPayment(payment))
-													}}
-												</span>
-												<span v-else>{{ __("No sales") }}</span>
-											</div>
-										</div>
-
-										<!-- Actual/Closing Amount -->
-										<div
-											class="text-start bg-white rounded-lg p-2 md:p-3 border border-gray-300"
-										>
-											<label
-												class="block text-xs font-medium text-gray-700 uppercase mb-0.5 md:mb-1"
-											>
-												{{ __("Actual Amount *") }}
-											</label>
-											<Input
-												:modelValue="payment.closing_amount"
-												@update:modelValue="
-													(value) => updateClosingAmount(payment, value)
-												"
-												type="number"
-												step="0.01"
-												min="0"
-												placeholder="0.00"
-												:disabled="
-													showSuccessReport || submitResource.loading
-												"
-												:aria-label="`Enter actual amount for ${payment.mode_of_payment}`"
-												class="text-base md:text-lg"
-											/>
-											<div
-												class="text-xs text-gray-500 mt-0.5 md:mt-1 hidden sm:block"
-											>
-												{{
-													showSuccessReport
-														? __("Final Amount")
-														: __("Count & enter")
-												}}
-											</div>
-										</div>
-									</div>
-
-									<!-- Difference Alert -->
-									<div
-										v-if="
-											payment.closing_amount !== null &&
-											payment.closing_amount !== undefined &&
-											payment.difference !== 0
-										"
-										class="text-start mt-2 md:mt-3 p-2 md:p-3 rounded-lg"
-										:class="[
-											payment.difference > 0
-												? 'bg-blue-50 border border-blue-200'
-												: 'bg-red-50 border border-red-200',
-										]"
-									>
-										<div class="flex items-center justify-between gap-2">
-											<div class="flex-1">
-												<p
-													:class="[
-														'text-xs md:text-sm font-medium',
-														payment.difference > 0
-															? 'text-blue-900'
-															: 'text-red-900',
-													]"
-												>
-													{{
-														payment.difference > 0
-															? __("Cash Over")
-															: __("Cash Short")
-													}}
-												</p>
-												<p
-													:class="[
-														'text-xs',
-														payment.difference > 0
-															? 'text-blue-700'
-															: 'text-red-700',
-													]"
-												>
-													{{
-														payment.difference > 0
-															? __("You have more than expected.")
-															: __("You have less than expected.")
-													}}
-												</p>
-											</div>
-											<div
-												:class="[
-													'text-base md:text-xl font-bold',
-													payment.difference > 0
-														? 'text-blue-700'
-														: 'text-red-700',
-												]"
-											>
-												{{ payment.difference > 0 ? "+" : ""
-												}}{{ formatCurrency(payment.difference) }}
-											</div>
-										</div>
-									</div>
-								</div>
-								</template>
-							</div>
-						</div>
-
-						<!-- Reconciliation Summary (hidden in entry mode when hideExpectedAmount is enabled) -->
-						<div
-							v-if="shouldShowSummary"
-							class="text-start bg-gray-50 px-3 py-3 md:px-6 md:py-4 border-t border-gray-200"
-						>
-							<div class="grid grid-cols-3 gap-2 md:gap-4">
-								<div>
-									<p class="text-xs md:text-sm text-gray-600">
-										{{ __("Total Expected") }}
-									</p>
-									<p class="text-base md:text-xl font-semibold text-gray-900">
-										{{ formatCurrency(getTotalExpected) }}
-									</p>
-								</div>
-								<div>
-									<p class="text-xs md:text-sm text-gray-600">
-										{{ __("Total Actual") }}
-									</p>
-									<p class="text-base md:text-xl font-semibold text-gray-900">
-										{{ formatCurrency(getTotalActual) }}
-									</p>
-								</div>
-								<div>
-									<p class="text-xs md:text-sm text-gray-600">
-										{{ __("Net Variance") }}
-									</p>
-									<p
-										:class="[
-											'text-base md:text-xl font-bold',
-											getTotalDifference === 0
-												? 'text-green-600'
-												: getTotalDifference > 0
-												? 'text-blue-600'
-												: 'text-red-600',
-										]"
-									>
-										{{
-											getTotalDifference === 0
-												? "✓ "
-												: getTotalDifference > 0
-												? "+"
-												: ""
-										}}{{ formatCurrency(Math.abs(getTotalDifference)) }}
-									</p>
-								</div>
-							</div>
-						</div>
+				<!-- Setelah ditutup (mode sembunyikan jumlah seharusnya): hasilnya baru ditampilkan di sini. -->
+				<div v-else-if="closingData && showSuccessReport" class="flex flex-col gap-4" data-test="tutup-selesai">
+					<div class="flex items-center gap-3 rounded-2xl border border-[#067647] bg-[#E7F6EC] p-4">
+						<FeatherIcon name="check-circle" class="h-6 w-6 shrink-0 text-[#067647]" />
+						<p class="m-0 font-semibold text-[#067647]">{{ __("Shift berhasil ditutup") }}</p>
 					</div>
-
-					<!-- Tax Summary (hidden in entry mode when hideExpectedAmount is enabled) -->
-					<div
-						v-if="shouldShowSummary && companiesWithTaxes.length > 0"
-						class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm"
-					>
-						<div class="px-3 py-3 md:px-6 md:py-4 bg-gray-50 border-b border-gray-200">
-							<h3 class="text-sm md:text-lg font-medium text-gray-900">
-								{{ __("Tax Summary") }}
-							</h3>
-						</div>
-						<div class="p-3 md:p-6">
-							<div
-								v-for="company in companiesWithTaxes"
-								:key="company.company"
-								class="flex flex-col gap-2 md:gap-3 mb-3 md:mb-4 last:mb-0"
-							>
-								<h4 class="text-start text-xs md:text-sm font-semibold text-gray-800">
-									{{ company.company }}
-								</h4>
-								<div
-									v-for="(tax, idx) in company.taxes"
-									:key="idx"
-									class="flex items-center justify-between py-2 border-b border-gray-100 last:border-0"
-								>
-									<div>
-										<p class="text-xs md:text-sm font-medium text-gray-900">
-											{{ tax.account_head }}
-										</p>
-										<p class="text-xs text-gray-500">
-											{{ formatQuantity(tax.rate) }}%
-										</p>
-									</div>
-									<div class="text-end">
-										<p
-											class="text-sm md:text-base font-semibold text-gray-900"
-										>
-											{{ formatCurrency(tax.amount) }}
-										</p>
-									</div>
-								</div>
-							</div>
-							<div class="mt-3 md:mt-4 pt-3 md:pt-4 border-t border-gray-200">
-								<div class="flex items-center justify-between">
-									<span class="text-xs md:text-sm font-medium text-gray-700">{{
-										__("Total Tax Collected")
-									}}</span>
-									<span class="text-base md:text-lg font-bold text-gray-900">{{
-										formatCurrency(totalTax)
-									}}</span>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- Error Display -->
-					<div
-						v-if="submitResource.error || (errorMessage && !closingDataResource.error)"
-						class="rounded-lg bg-red-50 border border-red-200 p-3 md:p-4"
-					>
-						<div class="flex gap-2 md:gap-3">
-							<svg
-								class="h-4 w-4 md:h-5 md:w-5 text-red-600 flex-shrink-0"
-								fill="currentColor"
-								viewBox="0 0 20 20"
-							>
-								<path
-									fill-rule="evenodd"
-									d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
-									clip-rule="evenodd"
-								/>
-							</svg>
-							<div class="flex-1">
-								<h4 class="text-xs md:text-sm font-medium text-red-800">
-									{{ __("Error Closing Shift") }}
-								</h4>
-								<p class="text-xs md:text-sm text-red-700 mt-1">
-									{{ errorMessage || submitResource.error }}
-								</p>
-								<button
-									v-if="errorMessage"
-									@click="errorMessage = ''"
-									class="mt-2 text-xs text-red-600 hover:text-red-800 underline"
-								>
-									{{ __("Dismiss") }}
-								</button>
-							</div>
-						</div>
+					<div class="overflow-x-auto rounded-2xl border border-[#E6E8EB] bg-white">
+						<table class="w-full min-w-[520px] border-separate border-spacing-0 text-sm">
+							<thead>
+								<tr class="bg-[#FAFAFB] text-xs font-semibold text-[#5F6B76]">
+									<th class="p-2.5 text-start">{{ __("Metode bayar") }}</th>
+									<th class="p-2.5 text-end">{{ __("Seharusnya") }}</th>
+									<th class="p-2.5 text-end">{{ __("Dihitung") }}</th>
+									<th class="p-2.5 text-end">{{ __("Selisih") }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr v-for="r in saldo" :key="r.mode_of_payment">
+									<td class="border-b border-[#E6E8EB] p-2.5 font-semibold">{{ r.mode_of_payment }}</td>
+									<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ formatRupiah(r.expected) }}</td>
+									<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ formatRupiah(r.counted) }}</td>
+									<td class="border-b border-[#E6E8EB] p-2.5 text-end font-bold tabular-nums" :class="sama(r.difference, 0) ? 'text-[#067647]' : 'text-[#B42318]'">{{ formatRupiah(r.difference) }}</td>
+								</tr>
+							</tbody>
+						</table>
 					</div>
 				</div>
 
-				<!-- Error State -->
 				<div
 					v-else-if="closingDataResource.error || errorMessage"
-					class="rounded-lg bg-red-50 border border-red-200 p-3 md:p-4"
+					role="alert"
+					class="rounded-lg border border-red-200 bg-red-50 p-3 md:p-4"
 				>
-					<div class="flex gap-2 md:gap-3">
-						<svg
-							class="h-4 w-4 md:h-5 md:w-5 text-red-600 flex-shrink-0"
-							fill="currentColor"
-							viewBox="0 0 20 20"
-						>
-							<path
-								fill-rule="evenodd"
-								d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
-								clip-rule="evenodd"
-							/>
-						</svg>
-						<div>
-							<h3 class="text-xs md:text-sm font-medium text-red-800">
-								{{ __("Failed to Load Shift Data") }}
-							</h3>
-							<p class="text-xs md:text-sm text-red-700 mt-1">
-								{{ errorMessage || closingDataResource.error }}
-							</p>
-						</div>
-					</div>
+					<h3 class="m-0 text-sm font-medium text-red-800">{{ __("Failed to Load Shift Data") }}</h3>
+					<p class="m-0 mt-1 text-sm text-red-700">{{ errorMessage || closingDataResource.error }}</p>
 				</div>
 			</div>
 		</template>
 
 		<template #actions>
-			<div
-				class="flex flex-col sm:flex-row justify-between w-full items-stretch sm:items-center gap-2 sm:gap-0"
-			>
-				<!-- Left side - Cancel/Close button -->
-				<Button
-					variant="subtle"
-					@click="closeDialog"
-					:disabled="submitResource.loading"
-					class="order-2 sm:order-1"
-				>
-					{{ showSuccessReport ? __("Close") : __("Cancel") }}
-				</Button>
-
-				<div
-					class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 order-1 sm:order-2"
-				>
-					<!-- Validation Warning (only in entry mode) -->
-					<div
-						v-if="!canSubmit && closingData && !showSuccessReport"
-						class="text-xs md:text-sm text-yellow-600 font-medium text-center sm:text-end"
+			<div class="flex w-full flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
+				<div class="order-2 flex gap-2 sm:order-1">
+					<button
+						type="button"
+						class="min-h-[44px] rounded-[10px] border border-[#C9CED4] bg-white px-[18px] text-[15px] font-semibold text-[#36414C] disabled:opacity-50"
+						:disabled="submitResource.loading"
+						data-test="tutup-batal"
+						@click="closeDialog"
 					>
-						{{
-							cekMenunggu.jumlah > 0
-								? __("Selesaikan dulu transaksi yang menunggu cek treasury")
-								: __("Please enter all closing amounts")
-						}}
-					</div>
-
-					<!-- Success message (shown in report view) -->
-					<div
-						v-if="showSuccessReport"
-						class="text-xs md:text-sm text-green-600 font-medium text-center sm:text-end"
+						{{ showSuccessReport ? __("Close") : __("Cancel") }}
+					</button>
+					<button
+						v-if="closingData && !showSuccessReport && step > 0"
+						type="button"
+						class="min-h-[44px] rounded-[10px] border border-[#C9CED4] bg-white px-[18px] text-[15px] font-semibold text-[#36414C]"
+						data-test="tutup-kembali"
+						@click="pindah(step - 1)"
 					>
-						{{ __("✓ Shift closed successfully") }}
-					</div>
-
-					<div
+						{{ __("Kembali") }}
+					</button>
+				</div>
+				<div class="order-1 flex flex-col items-stretch gap-2 sm:order-2 sm:flex-row sm:items-center sm:gap-3">
+					<span v-if="eodPrintFailed" class="text-center text-sm font-medium text-amber-600 sm:text-end">{{ __("EOD report pending print") }}</span>
+					<button
 						v-if="eodPrintFailed"
-						class="text-xs md:text-sm text-amber-600 font-medium text-center sm:text-end"
-					>
-						{{ __("EOD report pending print") }}
-					</div>
-
-					<!-- Submit/Close button (only shown in entry mode) -->
-					<Button
-						v-if="!showSuccessReport"
-						variant="solid"
-						theme="blue"
-						@click="submitClosing"
-						:loading="submitResource.loading"
-						:disabled="!canSubmit"
-					>
-						{{ submitResource.loading ? __("Closing Shift...") : __("Close Shift") }}
-					</Button>
-
-					<Button
-						v-if="eodPrintFailed"
-						variant="solid"
-						theme="blue"
+						type="button"
+						class="min-h-[44px] rounded-[10px] bg-[#DC4C31] px-[22px] text-[15px] font-bold text-white"
+						:disabled="retryPrintLoading"
 						@click="retryEodPrint"
-						:loading="retryPrintLoading"
 					>
 						{{ __("Print EOD Report") }}
-					</Button>
+					</button>
+					<template v-if="closingData && !showSuccessReport">
+						<div v-if="!terakhir" class="flex flex-col items-end gap-1">
+							<button
+								type="button"
+								class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#DC4C31] px-[22px] text-[15px] font-bold text-white disabled:bg-[#E9B5AA]"
+								:disabled="!!alasanLanjut"
+								data-test="tutup-lanjut"
+								@click="pindah(step + 1)"
+							>
+								{{ __("Lanjut ke {0}", [steps[step + 1].label.toLowerCase()]) }}
+								<FeatherIcon name="arrow-right" class="h-4 w-4" />
+							</button>
+							<span v-if="alasanLanjut" class="text-[13px] text-[#8A4B0F]" data-test="alasan-lanjut">{{ alasanLanjut }}</span>
+						</div>
+						<div v-else class="flex flex-col items-end gap-1">
+							<button
+								type="button"
+								class="min-h-[44px] rounded-[10px] bg-[#DC4C31] px-[22px] text-[15px] font-bold text-white disabled:bg-[#E9B5AA]"
+								:disabled="!!alasanKirim || submitResource.loading"
+								data-test="tutup-kirim"
+								@click="submitClosing"
+							>
+								{{ submitResource.loading ? __("Closing Shift...") : __("Setujui dan kirim") }}
+							</button>
+							<span v-if="alasanKirim" class="text-[13px] text-[#8A4B0F]" data-test="alasan-kirim">{{ alasanKirim }}</span>
+						</div>
+					</template>
 				</div>
 			</div>
 		</template>
@@ -1137,26 +199,37 @@
 </template>
 
 <script setup>
-import { Button, Dialog, FeatherIcon, Input, createResource } from "frappe-ui";
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { Dialog, FeatherIcon, createResource } from "frappe-ui";
 import { storeToRefs } from "pinia";
-import { useShift, shiftState } from "../composables/useShift";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { useCekBayar } from "../composables/useCekBayar";
+import { shiftState, useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
 import { useToast } from "../composables/useToast";
 import { usePOSSettingsStore } from "../stores/posSettings";
 import { usePOSShiftStore } from "../stores/posShift";
-import { printEODReport } from "../utils/printEod";
-import { formatCurrencyNumber } from "../utils/currency";
+import { formatRupiah } from "../utils/angkaId";
+import { call } from "../utils/apiWrapper";
+import { serverMessage } from "../utils/errorHandler";
 import { ringkasKembalian } from "../utils/kembalianShift";
-import TranslatedHTML from "./common/TranslatedHTML.vue";
-import { useCekBayar } from "../composables/useCekBayar";
-import { KEADAAN, keadaanOf } from "../utils/cekBayar";
+import { printEODReport } from "../utils/printEod";
+import {
+	alasanBelumBisaKirim,
+	bacaRupiah,
+	bagiTunai,
+	hitungSelisih,
+	saldoPerMetode,
+	sama,
+	tulisRupiah,
+} from "../utils/tutupShift";
+import ShiftSteps from "./shift/ShiftSteps.vue";
+import TutupHitung from "./shift/TutupHitung.vue";
+import TutupKirim from "./shift/TutupKirim.vue";
+import TutupRekap from "./shift/TutupRekap.vue";
+import TutupRingkasan from "./shift/TutupRingkasan.vue";
 
 const props = defineProps({
-	modelValue: {
-		type: Boolean,
-		required: true,
-	},
+	modelValue: { type: Boolean, required: true },
 	openingShift: {
 		type: String,
 		required: true,
@@ -1171,31 +244,26 @@ const open = computed({
 	set: (value) => emit("update:modelValue", value),
 });
 
-const { getClosingShiftData, submitClosingShift } = useShift();
-const { formatQuantity, formatDateTime, formatTime } = useFormatters();
-
-// Thousand separators (1,250,000.00) instead of the bare toFixed(2) of useFormatters.
-function formatCurrency(amount) {
-	return formatCurrencyNumber(Number.parseFloat(amount) || 0);
-}
+const { submitClosingShift } = useShift();
+const { formatDateTime } = useFormatters();
 const { showSuccess, showWarning } = useToast();
 const posSettingsStore = usePOSSettingsStore();
 const { hideExpectedAmount } = storeToRefs(posSettingsStore);
-
 const shiftStore = usePOSShiftStore();
 
 const closingData = ref(null);
+const closingDataResource = createResource({
+	url: "nextend.tutup_shift.get_data",
+	auto: false,
+});
+const submitResource = submitClosingShift;
 
 /**
- * Sales from this shift still parked in the approval queue (nextend).
- *
- * Shown, never blocking. Their cash is already in the drawer but the invoices
- * are drafts, so nothing counts them — the drawer reads as a surplus with no
- * explanation. Naming the amount lets whoever reconciles it match the
- * difference to a concrete list instead of guessing.
+ * Sales from this shift still parked in the approval queue (nextend). Shown, never
+ * blocking: their cash is in the drawer but the invoices are drafts, so nothing counts
+ * them. Naming them lets whoever reconciles match the difference to a concrete list.
  */
 const heldApprovals = ref({ count: 0, total: 0, rows: [] });
-
 const heldApprovalsResource = createResource({
 	url: "nextend.sales_approval.pos_next_bridge.get_shift_held_summary",
 	auto: false,
@@ -1203,20 +271,18 @@ const heldApprovalsResource = createResource({
 
 async function loadHeldApprovals() {
 	try {
-		const result = await heldApprovalsResource.submit({
-			pos_opening_shift: props.openingShift,
-		});
+		const result = await heldApprovalsResource.submit({ pos_opening_shift: props.openingShift });
 		heldApprovals.value = result?.message || result || { count: 0, total: 0, rows: [] };
 	} catch (error) {
-		// Advisory panel only — a failure here must not stop a shift closing.
+		// Advisory only: a failure here must not stop a shift closing.
 		console.debug("Held approval summary unavailable:", error);
 		heldApprovals.value = { count: 0, total: 0, rows: [] };
 	}
 }
+
 /**
- * Sales held for treasury's check (nextend.cek_bayar). Unlike the approval holds
- * above, these block the closing (the server refuses it too): their notas are not
- * issued, so the shift's totals would be wrong.
+ * Sales held for treasury's check (nextend.cek_bayar). Unlike the approval holds, these
+ * block the closing (the server refuses it too): their notas are not issued.
  */
 const { daftarMenunggu } = useCekBayar();
 const cekMenunggu = ref({ jumlah: 0, rows: [] });
@@ -1226,38 +292,154 @@ async function loadCekMenunggu() {
 	cekMenunggu.value = data || { jumlah: 0, rows: [] };
 }
 
-function cekLabel(row) {
-	return KEADAAN[keadaanOf(row)]?.label || "";
-}
-const closingDataResource = getClosingShiftData;
-const submitResource = submitClosingShift;
-const showInvoiceDetails = ref(false);
-const showSuccessReport = ref(false); // Track if shift is closed and showing report
-const errorMessage = ref(""); // User-friendly error message
+const showSuccessReport = ref(false);
+const errorMessage = ref("");
 const eodPrintFailed = ref(null);
 const retryPrintLoading = ref(false);
 const showIdleWarning = ref(false);
 let _idleWarningTimer = null;
 
-// Watch dialog open state
+// -- Langkah dan isian --------------------------------------------------------
+
+const step = ref(0);
+const maxStep = ref(0);
+const totalText = ref("");
+const bagianText = reactive({});
+const catatan = ref("");
+const grant = ref(null);
+
+const companies = computed(() => closingData.value?.companies || []);
+const cashMode = computed(() => closingData.value?.cash_mode || "Cash");
+const totalTunai = computed(() => bacaRupiah(totalText.value) ?? 0);
+const totalDiisi = computed(() => totalText.value !== "");
+const bagian = computed(() =>
+	Object.fromEntries(companies.value.map((c) => [c.company, bacaRupiah(bagianText[c.company]) ?? 0]))
+);
+const jumlahBagian = computed(() => Object.values(bagian.value).reduce((s, n) => s + n, 0));
+const bagianCocok = computed(() => sama(jumlahBagian.value, totalTunai.value));
+
+const hasil = computed(() => hitungSelisih(companies.value, cashMode.value, bagian.value));
+const saldo = computed(() => saldoPerMetode(hasil.value));
+const kembalian = computed(() => ringkasKembalian(closingData.value));
+
+// "MAJU JAYA PT" -> "PT"; nama yang tidak berujung PT/CV (atau kembar) dipakai utuh.
+function singkatan(nama) {
+	const m = String(nama).match(/(?:^|[\s,])(PT|CV)\.?\s*$/i) || String(nama).match(/^(PT|CV)\.?\s/i);
+	return m ? m[1].toUpperCase() : nama;
+}
+const labelCompany = (nama) => {
+	const label = singkatan(nama);
+	const kembar = companies.value.filter((c) => singkatan(c.company) === label).length > 1;
+	return kembar ? nama : label;
+};
+
+const steps = computed(() => {
+	if (!closingData.value) return [];
+	const jumlahNota = companies.value.reduce((s, c) => s + (c.pos_transactions?.length || 0), 0);
+	return [
+		{ key: "hitung", label: __("Hitung uang"), sub: totalDiisi.value ? formatRupiah(totalTunai.value) : __("Belum diisi") },
+		{ key: "ringkasan", label: __("Ringkasan"), sub: __("{0} nota", [jumlahNota]) },
+		...companies.value.map((c, i) => ({
+			key: `rekap-${i}`,
+			label: __("Rekap {0}", [labelCompany(c.company)]),
+			// Selisih tidak boleh terlihat di langkah 1: kasir bisa menyesuaikan angka hitungnya.
+			sub: hideExpectedAmount.value || step.value < 1
+				? __("{0} nota", [c.pos_transactions?.length || 0])
+				: hasil.value.perCompany[i].adaSelisih
+					? __("Selisih {0}", [formatRupiah(hasil.value.perCompany[i].difference)])
+					: __("Selisih 0"),
+		})),
+		{ key: "kirim", label: __("Setujui & kirim"), sub: __("PIN Kepala Toko") },
+	];
+});
+
+const terakhir = computed(() => step.value === steps.value.length - 1);
+const rekapIndex = computed(() => (step.value >= 2 && !terakhir.value ? step.value - 2 : -1));
+
+const alasanLanjut = computed(() =>
+	step.value === 0 && !totalDiisi.value ? __("Isi total uang tunai di laci dulu") : ""
+);
+const alasanKirim = computed(() =>
+	alasanBelumBisaKirim({
+		menunggu: cekMenunggu.value.jumlah,
+		totalDiisi: totalDiisi.value,
+		bagianCocok: bagianCocok.value,
+		adaSelisih: hasil.value.adaSelisih,
+		catatan: catatan.value,
+		disetujui: !!grant.value && grant.value.berlakuSampai > nowMs.value,
+		adaCompany: companies.value.length > 0,
+	})
+);
+
+const nowMs = ref(Date.now());
+const tickTimer = setInterval(() => {
+	nowMs.value = Date.now();
+}, 1000);
+
+// paksa: kartu "Lihat rekap" di Ringkasan boleh melompat ke rekap company mana pun.
+function pindah(i, paksa = false) {
+	if (i < 0 || i >= steps.value.length) return;
+	if (!paksa && i > maxStep.value + 1) return;
+	if (i > step.value && alasanLanjut.value) return;
+	step.value = i;
+	maxStep.value = Math.max(maxStep.value, i);
+	errorMessage.value = "";
+}
+
+function ubahBagian(company, teks) {
+	bagianText[company] = teks;
+}
+
+// Total berubah -> bagi ulang (PT dulu). Angka yang sudah disetujui tidak berlaku lagi.
+watch(totalTunai, (total) => {
+	const baru = bagiTunai(total, companies.value, cashMode.value);
+	for (const c of companies.value) bagianText[c.company] = tulisRupiah(baru[c.company]);
+});
+watch([totalTunai, bagian, catatan], () => {
+	grant.value = null;
+});
+
+async function hitungUlang() {
+	try {
+		await call("nextend.tutup_shift.catat_hitung_ulang", {
+			opening_shift: props.openingShift,
+			catatan: catatan.value,
+			selisih: hasil.value.difference,
+		});
+	} catch (error) {
+		console.warn("[tutup-shift] riwayat hitung ulang gagal disimpan", error);
+	}
+	await loadClosingData();
+	loadHeldApprovals();
+	loadCekMenunggu();
+}
+
+function resetIsian() {
+	step.value = 0;
+	maxStep.value = 0;
+	totalText.value = "";
+	for (const key of Object.keys(bagianText)) bagianText[key] = "";
+	catatan.value = "";
+	grant.value = null;
+	errorMessage.value = "";
+}
+
 watch(open, async (isOpen) => {
 	if (isOpen && props.openingShift) {
 		// Pause the shift duration counter in the header
 		shiftStore.shiftTimerPaused = true;
 		showIdleWarning.value = false;
-
-		// Warn user if dialog stays open for more than 1 minute
 		_idleWarningTimer = setTimeout(() => {
 			showIdleWarning.value = true;
 		}, 60_000);
 
+		resetIsian();
 		// Refresh POS settings to get latest hideExpectedAmount value
 		await posSettingsStore.reloadSettings();
 		loadClosingData();
 		loadHeldApprovals();
 		loadCekMenunggu();
 	} else {
-		// Resume the shift duration counter
 		shiftStore.shiftTimerPaused = false;
 		showIdleWarning.value = false;
 		if (_idleWarningTimer) {
@@ -1270,6 +452,7 @@ watch(open, async (isOpen) => {
 
 onBeforeUnmount(() => {
 	shiftStore.shiftTimerPaused = false;
+	clearInterval(tickTimer);
 	if (_idleWarningTimer) {
 		clearTimeout(_idleWarningTimer);
 		_idleWarningTimer = null;
@@ -1278,96 +461,37 @@ onBeforeUnmount(() => {
 
 async function loadClosingData() {
 	try {
-		errorMessage.value = ""; // Clear any previous errors
-
-		const data = await closingDataResource.submit({
-			opening_shift: props.openingShift,
-		});
-
-		// One closing per company; make each reconciliation row reactive
-		for (const company of data.companies || []) {
-			company.payment_reconciliation = (company.payment_reconciliation || []).map(
-				(payment) =>
-					reactive({
-						...payment,
-						closing_amount: payment.closing_amount ?? 0,
-						difference: 0,
-						_touched: true,
-					})
-			);
-			company.payment_reconciliation.forEach(calculateDifference);
-		}
-
+		errorMessage.value = "";
+		resetIsian();
+		const data = await closingDataResource.submit({ opening_shift: props.openingShift });
 		closingData.value = data;
-
-		// Auto-expand invoice details if there are few invoices
-		if (invoiceCount.value > 0 && invoiceCount.value <= 10) {
-			showInvoiceDetails.value = true;
-		}
 	} catch (error) {
 		console.error("Error loading closing data:", error);
 		errorMessage.value =
-			"Unable to load shift data. Please check your connection and try again.";
+			serverMessage(error) || __("Unable to load shift data. Please check your connection and try again.");
 	}
 }
 
-function calculateDifference(payment) {
-	const closing = Number.parseFloat(payment.closing_amount) || 0;
-	const expected = Number.parseFloat(payment.expected_amount) || 0;
-	payment.difference = closing - expected;
-}
-
-// New function to handle closing amount updates with proper reactivity
-function updateClosingAmount(payment, value) {
-	payment.closing_amount = value;
-	payment._touched = true;
-	calculateDifference(payment);
-}
-
-const allPayments = computed(() =>
-	(closingData.value?.companies || []).flatMap((c) => c.payment_reconciliation || [])
-);
-
-const companiesWithTransactions = computed(() =>
-	(closingData.value?.companies || []).filter((c) => c.pos_transactions?.length)
-);
-
-const companiesWithTaxes = computed(() =>
-	(closingData.value?.companies || []).filter((c) => c.taxes?.length)
-);
-
-function sumPayments(company, field) {
-	return (company.payment_reconciliation || []).reduce(
-		(sum, payment) => sum + (Number.parseFloat(payment[field]) || 0),
-		0
-	);
-}
-
-const canSubmit = computed(() => {
-	if (!allPayments.value.length) return false;
-	if (cekMenunggu.value.jumlah > 0) return false;
-
-	// Check if all closing amounts have been manually entered
-	return allPayments.value.every(
-		(payment) =>
-			payment._touched &&
-			payment.closing_amount !== null &&
-			payment.closing_amount !== undefined &&
-			payment.closing_amount !== ""
-	);
-});
-
 async function submitClosing() {
-	if (!closingData.value) return;
-
+	if (!closingData.value || alasanKirim.value) return;
 	try {
-		errorMessage.value = ""; // Clear any previous errors
+		errorMessage.value = "";
+		const payload = JSON.parse(JSON.stringify(closingData.value));
+		for (const company of payload.companies) {
+			company.rincian = undefined;
+			for (const row of company.payment_reconciliation) {
+				// Tunai = bagian kasir; transfer/QRIS diisi ulang server dari angka treasury.
+				row.closing_amount =
+					row.mode_of_payment === cashMode.value ? bagian.value[company.company] : row.expected_amount;
+			}
+		}
+		payload.tutup = {
+			total_tunai: totalTunai.value,
+			catatan_selisih: catatan.value.trim(),
+			grant_token: grant.value?.token,
+		};
 
-		// Ensure all differences are calculated
-		allPayments.value.forEach(calculateDifference);
-
-		// Submit to server (one POS Closing Shift per company)
-		const result = await submitResource.submit({ closing_shift: closingData.value });
+		const result = await submitResource.submit({ closing_shift: payload });
 		const closingShiftNames = result?.names ?? submitResource.data?.names ?? [];
 		if (closingShiftNames.length) {
 			try {
@@ -1382,21 +506,17 @@ async function submitClosing() {
 			}
 		}
 
-		// If hideExpectedAmount is enabled, show success report before closing
 		if (hideExpectedAmount.value) {
 			showSuccessReport.value = true;
-			// Auto-expand invoice details in success report
-			if (invoiceCount.value > 0 && invoiceCount.value <= 10) {
-				showInvoiceDetails.value = true;
-			}
 		} else {
-			// Normal mode: close immediately
 			emit("shift-closed");
 			closeDialog();
 		}
 	} catch (error) {
 		console.error("Error submitting closing shift:", error);
-		errorMessage.value = "Failed to close shift. Please verify all amounts and try again.";
+		errorMessage.value = serverMessage(error) || __("Failed to close shift. Please verify all amounts and try again.");
+		// Persetujuan yang ditolak server (kedaluwarsa/angka berubah) tidak boleh dipakai lagi.
+		grant.value = null;
 	}
 }
 
@@ -1425,97 +545,22 @@ async function retryEodPrint() {
 }
 
 function closeDialog() {
-	// Emit shift-closed event if we're closing from success report
+	// Emit shift-closed event if we're closing from the success report
 	if (showSuccessReport.value) {
 		emit("shift-closed");
 	}
 
 	open.value = false;
 	closingData.value = null;
-	showInvoiceDetails.value = false;
-	showSuccessReport.value = false; // Reset report view
-	errorMessage.value = ""; // Clear error messages
+	showSuccessReport.value = false;
+	errorMessage.value = "";
 	eodPrintFailed.value = null;
-}
-
-// UI State Computed Properties
-const kembalian = computed(() => ringkasKembalian(closingData.value));
-
-const shouldShowSummary = computed(() => !hideExpectedAmount.value || showSuccessReport.value);
-
-const isInEntryMode = computed(() => hideExpectedAmount.value && !showSuccessReport.value);
-
-const reconciliationMessage = computed(() => {
-	if (isInEntryMode.value) {
-		return "Enter the actual counted amounts for each payment method";
-	}
-	if (showSuccessReport.value && hideExpectedAmount.value) {
-		return "Shift closed successfully - Review the final reconciliation below";
-	}
-	return "Count your cash and enter actual amounts below";
-});
-
-// Computed properties for real-time recalculation
-const invoiceCount = computed(() =>
-	(closingData.value?.companies || []).reduce(
-		(sum, c) => sum + (c.pos_transactions?.length || 0),
-		0
-	)
-);
-
-// Check if there are any return invoices
-const hasReturns = computed(() => {
-	if (!closingData.value) return false;
-	return (closingData.value.returns_count || 0) > 0;
-});
-
-// Count of sales invoices (non-returns)
-const salesInvoiceCount = computed(() =>
-	(closingData.value?.companies || []).reduce(
-		(sum, c) => sum + (c.pos_transactions || []).filter((t) => !t.is_return).length,
-		0
-	)
-);
-
-const totalTax = computed(() =>
-	(closingData.value?.companies || [])
-		.flatMap((c) => c.taxes || [])
-		.reduce((sum, tax) => sum + Number.parseFloat(tax.amount || 0), 0)
-);
-
-const grossSales = computed(() => {
-	if (!closingData.value) return 0;
-	return closingData.value.sales_total ?? closingData.value.grand_total ?? 0;
-});
-const getTotalExpected = computed(() =>
-	allPayments.value.reduce(
-		(sum, payment) => sum + Number.parseFloat(payment.expected_amount || 0),
-		0
-	)
-);
-
-const getTotalActual = computed(() =>
-	allPayments.value.reduce(
-		(sum, payment) => sum + Number.parseFloat(payment.closing_amount || 0),
-		0
-	)
-);
-
-const getTotalDifference = computed(() => {
-	return getTotalActual.value - getTotalExpected.value;
-});
-
-function getSalesForPayment(payment) {
-	return (
-		Number.parseFloat(payment.expected_amount || 0) -
-		Number.parseFloat(payment.opening_amount || 0)
-	);
 }
 
 function getShiftDuration() {
 	if (!closingData.value || !closingData.value.period_start_date) return __("N/A");
 
-	// Use the same timezone-safe approach as the header timer
+	// Same timezone-safe approach as the header timer
 	const { _initialElapsedMs, _receivedAt } = shiftState.value;
 	const diff = _initialElapsedMs + (Date.now() - (_receivedAt || Date.now()));
 	if (diff < 0) return __("N/A");
@@ -1532,32 +577,5 @@ function getShiftDuration() {
 		return __("{0}h {1}m", [hours, minutes]);
 	}
 	return __("{0}m", [minutes]);
-}
-
-function getPaymentIcon(method) {
-	const methodLower = method.toLowerCase();
-
-	if (methodLower.includes("cash")) {
-		return { icon: "💵", color: "bg-green-500" };
-	} else if (
-		methodLower.includes("card") ||
-		methodLower.includes("credit") ||
-		methodLower.includes("debit")
-	) {
-		return { icon: "💳", color: "bg-blue-500" };
-	} else if (
-		methodLower.includes("mobile") ||
-		methodLower.includes("wallet") ||
-		methodLower.includes("upi") ||
-		methodLower.includes("phone")
-	) {
-		return { icon: "📱", color: "bg-purple-500" };
-	} else if (methodLower.includes("bank") || methodLower.includes("transfer")) {
-		return { icon: "🏦", color: "bg-indigo-500" };
-	} else if (methodLower.includes("cheque") || methodLower.includes("check")) {
-		return { icon: "📝", color: "bg-yellow-500" };
-	} else {
-		return { icon: "💰", color: "bg-gray-500" };
-	}
 }
 </script>

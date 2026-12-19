@@ -82,28 +82,25 @@
 					:disabled="isOffline"
 					@pick="$emit('proof', row.id, $event)"
 				/>
-				<label
+				<div
 					v-if="excess > 0"
-					class="flex min-h-11 items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
+					class="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
 					data-test="transfer-kembalian"
 				>
-					<input
-						type="checkbox"
-						class="mt-1 h-5 w-5"
-						:checked="row.kembalian"
-						@change="$emit('field', row.id, 'kembalian', $event.target.checked)"
-					/>
-					<span>
-						{{ __("Saya memberi kembalian tunai {0} ke customer", [formatCurrencyId(excess, currency)]) }}
-						<small class="block text-xs text-amber-900">
-							{{
-								walkIn
-									? __("Wajib dicentang untuk pelanggan umum: kelebihan transfer tidak bisa disimpan sebagai saldo.")
-									: __("Bila tidak dicentang, kelebihan transfer menjadi saldo kredit customer.")
-							}}
-						</small>
-					</span>
-				</label>
+					<ToggleSwitch
+						:checked="Boolean(row.kembalian)"
+						@change="$emit('field', row.id, 'kembalian', $event)"
+					>
+						{{ __("Kasir memberi kembalian tunai {0} dari laci", [formatCurrencyId(excess, currency)]) }}
+					</ToggleSwitch>
+					<small class="text-xs text-amber-900">
+						{{
+							walkIn
+								? __("Wajib dinyalakan untuk pelanggan umum: kelebihan transfer tidak bisa disimpan sebagai saldo.")
+								: __("Bila tidak dinyalakan, kelebihan transfer menjadi saldo kredit customer.")
+						}}
+					</small>
+				</div>
 			</div>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
@@ -127,6 +124,7 @@
 <script setup>
 import { ref } from "vue";
 import TransferDestination from "@/components/sale/TransferDestination.vue";
+import ToggleSwitch from "@/components/sale/ToggleSwitch.vue";
 import TransferProofInput from "@/components/sale/TransferProofInput.vue";
 import { formatCurrencyId } from "@/utils/currency";
 

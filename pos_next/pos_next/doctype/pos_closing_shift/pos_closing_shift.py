@@ -316,6 +316,9 @@ class POSClosingShift(Document):
 			mode_of_payment = row.get("mode_of_payment") or payment_doc.get("mode_of_payment")
 
 			update_payment_breakdown(mode_of_payment, base_amount, currency, paid_amount)
+			cash_out = _cash_paid_out(payment_entry)
+			if cash_out:
+				update_payment_breakdown(cash_mode_of_payment, -cash_out, currency, -cash_out)
 
 		mode_summaries = []
 		payment_breakdown_copy = payment_breakdown.copy()
@@ -426,7 +429,7 @@ def get_pos_invoices(pos_opening_shift, doctype=None):
 
 @frappe.whitelist()
 def get_payments_entries(pos_opening_shift):
-	return frappe.get_all(
+	entries = frappe.get_all(
 		"Payment Entry",
 		filters={
 			"docstatus": 1,
@@ -445,6 +448,25 @@ def get_payments_entries(pos_opening_shift):
 			"party",
 		],
 	)
+	for entry in entries:
+		entry["cash_out"] = _cash_paid_out(entry["name"])
+	return entries
+
+
+def _cash_paid_out(payment_entry):
+	"""Cash handed back to the customer out of the drawer, booked on the payment entry
+	itself: a negative deduction row (credit) on a cash account, e.g. the change for an
+	overpaid transfer on a Sales Order. It lowers the drawer's expected cash."""
+	row = frappe.qb.DocType("Payment Entry Deduction")
+	account = frappe.qb.DocType("Account")
+	rows = (
+		frappe.qb.from_(row)
+		.join(account)
+		.on(account.name == row.account)
+		.select(row.amount)
+		.where((row.parent == payment_entry) & (account.account_type == "Cash") & (row.amount < 0))
+	).run()
+	return flt(-sum(flt(amount) for (amount,) in rows))
 
 
 def _get_cash_mode_of_payment(pos_profile):
@@ -705,6 +727,8 @@ def _build_company_closing(opening_shift, company, invoices, payment_entries, wi
 		)
 		amount = get_base_value(py, "paid_amount", "base_paid_amount")
 		_aggregate_payment(payments, py.mode_of_payment, amount)
+		if flt(py.get("cash_out")):
+			_aggregate_payment(payments, cash_mode, -flt(py.get("cash_out")))
 
 	# Update closing shift with totals
 	closing_shift.grand_total = summary["grand_total"]

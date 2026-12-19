@@ -3545,7 +3545,7 @@ const transferProblem = computed(() =>
 );
 const transferProblemText = computed(() =>
 	transferProblem.value
-		? __("Pelanggan umum tidak punya saldo. Centang kembalian tunai pada transfernya, atau ubah jumlah transfer jadi pas.")
+		? __("Pelanggan umum tidak punya saldo. Nyalakan kembalian tunai pada transfernya, atau ubah jumlah transfer jadi pas.")
 		: ""
 );
 const transferAddable = computed(() => {
@@ -4810,7 +4810,7 @@ const payPanel = computed(() => {
 	if (walkInOver || transferProblem.value) {
 		messages.push({
 			tone: "bad",
-			text: __("Pelanggan umum tidak punya saldo. Centang kembalian tunai di baris transfer."),
+			text: __("Pelanggan umum tidak punya saldo. Nyalakan kembalian tunai di baris transfer."),
 		});
 	}
 	if (walkInDiscountProblem.value) {

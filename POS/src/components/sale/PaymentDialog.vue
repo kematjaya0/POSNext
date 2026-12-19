@@ -9,6 +9,7 @@
 		<template #body-content>
 			<!-- Two Column Layout - auto-sized on mobile, constrained on desktop -->
 			<div
+				data-pay-dialog
 				:class="[
 					'grid grid-cols-1 items-stretch',
 					phoneUi ? 'pay-phone' : 'lg:grid-cols-5',
@@ -608,7 +609,7 @@
 								<input
 									type="checkbox"
 									v-model="dikirim"
-									class="rounded border-sky-400 text-sky-600 focus:ring-sky-500"
+									class="rounded border-[#DC4C31] text-[#DC4C31] focus:ring-[#DC4C31]"
 									@change="$event.target.blur()"
 								/>
 								{{ __("Dikirim") }}
@@ -620,7 +621,7 @@
 								<input
 									type="checkbox"
 									v-model="bayarDiTempat"
-									class="rounded border-sky-400 text-sky-600 focus:ring-sky-500"
+									class="rounded border-[#DC4C31] text-[#DC4C31] focus:ring-[#DC4C31]"
 									@change="$event.target.blur()"
 								/>
 								{{ __("Bayar di tempat (COD)") }}
@@ -715,11 +716,11 @@
 						</template>
 					</div>
 
-					<div v-if="customerCreditEnabled && totalAvailableCredit > 0" class="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-700">
+					<div v-if="customerCreditEnabled && totalAvailableCredit > 0" v-show="!wizardOn || stepIs('bayar')" class="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-emerald-700">
 						<span class="text-xs font-semibold">{{ __("Credit Balance") }}</span>
 						<span class="font-bold">{{ formatCurrency(remainingAvailableCredit) }}</span>
 					</div>
-					<div v-if="customerCreditEnabled && customerBalance.total_outstanding > 0" class="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 p-2 text-red-700">
+					<div v-if="customerCreditEnabled && customerBalance.total_outstanding > 0" v-show="!wizardOn || stepIs('bayar')" class="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 p-2 text-red-700">
 						<span class="text-xs font-semibold">{{ __("Outstanding Balance") }}</span>
 						<span class="font-bold">{{ formatCurrency(customerBalance.total_outstanding) }}</span>
 					</div>

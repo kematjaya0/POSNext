@@ -13,6 +13,8 @@ export const KEADAAN = {
 	ditolak: { label: "Ditolak", badge: "bg-red-100 text-red-800" },
 	gagal_terbit: { label: "Gagal terbit", badge: "bg-orange-100 text-orange-800" },
 	menunggu: { label: "Menunggu", badge: "bg-amber-100 text-amber-800" },
+	// Accepted while other rows of the same transaction still wait (nextend: one row per transfer).
+	diterima: { label: "Diterima", badge: "bg-green-100 text-green-800" },
 	terbit: { label: "Terbit", badge: "bg-green-100 text-green-800" },
 };
 
@@ -250,5 +252,26 @@ export function batalDiterimaText(info, format = (v) => String(v)) {
 	return __(
 		"Uang transfer {0} sudah diterima treasury, jadi tidak hilang: uangnya dicatat sebagai uang muka customer, lalu Kepala Toko memilih dikembalikan ke rekening customer atau dititip sebagai saldo belanja berikutnya. Sampaikan ke customer bahwa keputusannya menyusul.",
 		[format(uang)]
+	);
+}
+
+/** "1 dari 2 transfer diterima" (server text), shown while a transaction has several transfers. */
+export function progresText(info) {
+	const p = info?.progres;
+	if (!p || !(p.total > 1)) return "";
+	return p.teks || __("{0} dari {1} transfer diterima", [p.diterima, p.total]);
+}
+
+/**
+ * Can this one rejected row be replaced on its own? The server numbers every physical
+ * transfer (`urutan`); rows without a number are old records and use the whole-payment flow.
+ * Deliveries never: cancel and deliver again.
+ */
+export function bisaGantiBaris(info, cek) {
+	return (
+		jenisOf(info) !== "pengiriman" &&
+		jenisOf(info) !== "pelunasan" &&
+		cek?.keadaan === "ditolak" &&
+		Number(cek?.urutan) > 0
 	);
 }

@@ -12,6 +12,9 @@
 					<div class="min-w-0 flex-1">
 						<h3 class="text-lg font-semibold text-gray-900">{{ tampilan.judul }}</h3>
 						<p class="mt-1 text-base text-gray-600">{{ headline }}</p>
+						<p v-if="progres" class="mt-1 text-sm font-semibold text-gray-800" data-test="cek-progres">
+							{{ progres }}
+						</p>
 
 						<div class="mt-4 space-y-2 rounded-lg bg-gray-50 p-3 text-base">
 							<div class="flex justify-between gap-4">
@@ -66,7 +69,89 @@
 							<div v-if="c.alasan" class="font-medium text-red-700">
 								{{ __("Alasan") }}: {{ c.alasan }}
 							</div>
+							<div v-if="bisaGantiBaris(data, c)" class="pt-1">
+								<Button
+									variant="solid"
+									data-test="ganti-baris-btn"
+									:loading="busy === 'info'"
+									:disabled="offline"
+									@click="bukaGantiBaris(c)"
+								>
+									{{ __("Ganti pembayaran") }}
+								</Button>
+							</div>
 						</div>
+
+						<!-- Ganti satu baris transfer yang ditolak -->
+						<section
+							v-if="baris"
+							class="mt-3 flex flex-col gap-2 rounded-lg border border-orange-200 bg-orange-50 p-3"
+							data-test="ganti-baris"
+						>
+							<span class="text-sm font-semibold text-gray-900">
+								{{ __("Ganti transfer {0} yang ditolak", [formatCurrency(baris.info.nominal)]) }}
+							</span>
+							<p class="text-sm text-gray-700" data-test="ganti-baris-kurang">
+								{{ __("Yang masih harus dibayar: {0}", [formatCurrency(baris.info.kurang)]) }}
+							</p>
+							<div v-for="(row, i) in baris.rows" :key="i" class="flex flex-wrap items-center gap-2" data-test="ganti-baris-row">
+								<span class="w-20 text-sm font-bold">{{ row.kind === "tunai" ? __("Tunai") : __("Transfer") }}</span>
+								<input
+									:value="typed(row.amount)"
+									type="text"
+									inputmode="numeric"
+									class="h-10 w-40 rounded border border-gray-300 px-2 text-end text-sm"
+									:aria-label="__('Nominal')"
+									@input="row.amount = digits($event)"
+								/>
+								<template v-if="row.kind === 'transfer'">
+									<select
+										v-if="companies.length > 1"
+										v-model="row.company"
+										class="h-10 rounded border border-gray-300 bg-white px-2 text-sm"
+										:aria-label="__('Rekening tujuan')"
+									>
+										<option v-for="co in companies" :key="co" :value="co">{{ co }}</option>
+									</select>
+									<input
+										v-model="row.pengirim"
+										type="text"
+										class="h-10 w-40 rounded border border-gray-300 px-2 text-sm"
+										:placeholder="__('Nama pengirim')"
+									/>
+									<ToggleSwitch :checked="row.kembalian" @change="row.kembalian = $event">
+										{{ __("Kembalian tunai") }}
+									</ToggleSwitch>
+								</template>
+								<button
+									type="button"
+									class="rounded p-2 text-gray-500 hover:bg-orange-100"
+									:aria-label="__('Hapus baris')"
+									@click="baris.rows.splice(i, 1)"
+								>
+									<FeatherIcon name="x" class="h-4 w-4" />
+								</button>
+							</div>
+							<div class="flex flex-wrap gap-3 text-sm font-medium text-orange-700">
+								<button type="button" data-test="ganti-baris-tunai" @click="tambahBaris('tunai')">{{ __("+ Tunai") }}</button>
+								<button type="button" data-test="ganti-baris-transfer" @click="tambahBaris('transfer')">{{ __("+ Transfer") }}</button>
+							</div>
+							<p v-if="barisReason" class="text-xs font-medium text-red-700" data-test="ganti-baris-reason">
+								{{ barisReason }}
+							</p>
+							<div class="flex justify-end gap-2">
+								<Button variant="subtle" @click="baris = null">{{ __("Batal") }}</Button>
+								<Button
+									variant="solid"
+									data-test="ganti-baris-kirim"
+									:loading="busy === 'ganti'"
+									:disabled="Boolean(barisReason) || offline"
+									@click="kirimGantiBaris"
+								>
+									{{ __("Simpan pembayaran pengganti") }}
+								</Button>
+							</div>
+						</section>
 
 						<p class="mt-4 text-sm text-gray-500">{{ catatan }}</p>
 					</div>
@@ -160,7 +245,7 @@
 				</section>
 
 				<p
-					v-if="keadaan === 'ditolak' && gantiReasonLock"
+					v-if="keadaan === 'ditolak' && gantiReasonLock && !adaGantiBaris"
 					class="mt-4 text-sm font-medium text-amber-700"
 					data-test="ganti-terkunci"
 				>
@@ -190,7 +275,7 @@
 						{{ __("Cek status") }}
 					</Button>
 					<Button
-						v-if="keadaan === 'ditolak' && !gantiOpen"
+						v-if="keadaan === 'ditolak' && !gantiOpen && !adaGantiBaris"
 						variant="solid"
 						:disabled="offline || Boolean(gantiReasonLock)"
 						@click="bukaGanti"
@@ -228,6 +313,7 @@
  * cashier replaces the payment or cancels. Gagal terbit: treasury accepted but the
  * nota could not be submitted (e.g. stock sold meanwhile); the cashier retries.
  */
+import ToggleSwitch from "@/components/sale/ToggleSwitch.vue";
 import TransferDestination from "@/components/sale/TransferDestination.vue";
 import { useCekBayar } from "@/composables/useCekBayar";
 import { useToast } from "@/composables/useToast";
@@ -236,6 +322,8 @@ import {
 	JENIS,
 	KEADAAN,
 	batalDiterimaText,
+	bisaGantiBaris,
+	progresText,
 	TRANSFER_DITERIMA_EVENT,
 	TRANSFER_DITOLAK_EVENT,
 	cetakan,
@@ -275,7 +363,7 @@ const show = computed({
 });
 
 const { showSuccess, showWarning } = useToast();
-const { busy, statusCek, batalkan, terbitkanUlang, gantiCaraBayar } = useCekBayar();
+const { busy, statusCek, batalkan, terbitkanUlang, gantiCaraBayar, infoGanti, gantiBaris } = useCekBayar();
 
 const data = ref({});
 const now = ref(Date.now());
@@ -289,6 +377,8 @@ const label = (k) => KEADAAN[k]?.label || k;
 const badge = (k) => KEADAAN[k]?.badge || "bg-gray-100 text-gray-700";
 
 const names = computed(() => invoiceNames(data.value));
+const progres = computed(() => progresText(data.value));
+const adaGantiBaris = computed(() => (data.value.cek || []).some((c) => bisaGantiBaris(data.value, c)));
 const keadaan = computed(() => keadaanOf(data.value));
 // Nota, pesanan (Sales Order + DP), or pelunasan (payment of open bills / extra DP).
 const jenis = computed(() => jenisOf(data.value));
@@ -497,6 +587,69 @@ async function kirimGanti() {
 		showSuccess(__("Cara bayar diganti. {0} {1} terbit.", [__(jenisInfo.value.dokumen), result.name]));
 	}
 	else showSuccess(__("Cara bayar diganti."));
+}
+
+// --- Replace one rejected transfer row (cash and/or a new transfer; goes to treasury again) ---
+const baris = ref(null);
+const companies = computed(() => baris.value?.info?.per_company?.map((r) => r.company) || []);
+const digits = (event) => Number(String(event.target.value).replace(/\D/g, "") || 0);
+const typed = (value) => (value ? formatRupiah(Number(value)).replace(/^Rp\s?/, "") : "");
+
+async function bukaGantiBaris(cek) {
+	konfirmasiBatal.value = false;
+	await loadMethods();
+	const info = await infoGanti(data.value.name, cek.transfer, doctype.value);
+	if (!info) return;
+	baris.value = {
+		info,
+		rows: [{ kind: "tunai", amount: info.kurang, company: info.company, pengirim: "", kembalian: false }],
+	};
+}
+
+function tambahBaris(kind) {
+	const sisa = Math.max(0, baris.value.info.kurang - barisTotal.value);
+	baris.value.rows.push({
+		kind,
+		amount: sisa,
+		company: baris.value.info.company,
+		pengirim: "",
+		kembalian: false,
+	});
+}
+
+const barisTotal = computed(() => (baris.value?.rows || []).reduce((sum, r) => sum + (Number(r.amount) || 0), 0));
+const barisReason = computed(() => {
+	if (!baris.value) return null;
+	const kurang = Math.round((baris.value.info.kurang - barisTotal.value) * 100) / 100;
+	if (!barisTotal.value) return __("Isi nominal pembayaran pengganti.");
+	if (kurang > 0.005) return __("Masih kurang {0}.", [formatCurrency(kurang)]);
+	return null;
+});
+
+async function kirimGantiBaris() {
+	const { info, rows } = baris.value;
+	const filled = rows.filter((r) => Number(r.amount) > 0);
+	const tunai = filled.filter((r) => r.kind === "tunai");
+	const mode = (methods.value.find((m) => m.default && !props.perluCek.includes(m.mode_of_payment))
+		|| methods.value.find((m) => !props.perluCek.includes(m.mode_of_payment)))?.mode_of_payment;
+	if (tunai.length && !methods.value.length) await loadMethods();
+	const payments = tunai.map((r) => ({ mode_of_payment: mode, amount: Number(r.amount) }));
+	const transfers = filled
+		.filter((r) => r.kind === "transfer")
+		.map((r, i) => ({
+			id: `ganti-${Date.now()}-${i}`,
+			company: r.company || info.company,
+			mode: info.mode,
+			amount: Number(r.amount),
+			pengirim: r.pengirim || "",
+			kembalian_tunai: r.kembalian ? 1 : 0,
+		}));
+	const result = await gantiBaris(data.value.name, info.transfer, payments, transfers, doctype.value);
+	if (!result) return;
+	baris.value = null;
+	apply(result);
+	if (result.status === "terbit") showSuccess(__("Pembayaran diganti. {0} {1} terbit.", [__(jenisInfo.value.dokumen), result.name]));
+	else showSuccess(__("Pembayaran pengganti disimpan."));
 }
 
 function print() {

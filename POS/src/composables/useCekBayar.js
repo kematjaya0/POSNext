@@ -50,6 +50,28 @@ export function useCekBayar() {
 			run("batal", "batalkan", withDoctype({ draft }, doctype), __("Transaksi tidak bisa dibatalkan.")),
 		terbitkanUlang: (draft, doctype = null) =>
 			run("terbit", "terbitkan_ulang", withDoctype({ draft }, doctype), __("Transaksi belum bisa diterbitkan.")),
+		infoGanti: (draft, transfer, doctype = null) =>
+			run(
+				"info",
+				"info_ganti",
+				withDoctype({ draft, transfer }, doctype),
+				__("Data transfer yang ditolak tidak bisa dimuat.")
+			),
+		gantiBaris: (draft, transfer, payments, transfers, doctype = null) =>
+			run(
+				"ganti",
+				"ganti_baris",
+				withDoctype(
+					{
+						draft,
+						transfer,
+						payments: JSON.stringify(payments || []),
+						transfers: JSON.stringify(transfers || []),
+					},
+					doctype
+				),
+				__("Pembayaran pengganti tidak bisa disimpan.")
+			),
 		gantiCaraBayar: (draft, payments, doctype = null) =>
 			run(
 				"ganti",

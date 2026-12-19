@@ -45,6 +45,16 @@ body {
 	}
 }
 
+/* Dialog Bayar (keputusan user 2026-12-19): hanya dialog pembayaran di desktop dilebarkan,
+   95% layar maksimal 1240px, supaya satu baris transfer (jenis | tujuan | nominal | bukti | x)
+   muat di satu baris di layar 1366px. Dialog lain tetap memakai batas di atas; layout HP
+   (body.pos-mobile-ui) tidak berubah. */
+@media (min-width: 1024px) {
+	body:not(.pos-mobile-ui) .dialog-content:has([data-pay-dialog]) {
+		max-width: min(95vw, 1240px) !important;
+	}
+}
+
 /* Numbers and amounts align right so the ones digit lines up and a stray zero is
    easy to spot. :where() keeps specificity at 0, so a field that asks for another
    alignment (the centered PIN box, the quantity stepper) still wins. */

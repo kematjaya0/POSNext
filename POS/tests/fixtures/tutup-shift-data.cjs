@@ -31,7 +31,7 @@ const pt = {
 	sales_count: 14,
 	change_total: 1400000,
 	change_count: 7,
-	payment_reconciliation: [pay("Cash", 500000, 6350000), pay("Transfer BCA", 0, 7400000), pay("QRIS", 0, 4850000)],
+	payment_reconciliation: [pay("Cash", 0, 6350000), pay("Transfer BCA", 0, 7400000), pay("QRIS", 0, 4850000)],
 	rincian: [
 		{
 			mode_of_payment: "Cash",
@@ -84,7 +84,7 @@ const cv = {
 	sales_count: 6,
 	change_total: 230000,
 	change_count: 2,
-	payment_reconciliation: [pay("Cash", 200000, 2770000), pay("Transfer BCA", 0, 1750000), pay("QRIS", 0, 0)],
+	payment_reconciliation: [pay("Cash", 0, 2770000), pay("Transfer BCA", 0, 1750000), pay("QRIS", 0, 0)],
 	rincian: [
 		{
 			mode_of_payment: "Cash",

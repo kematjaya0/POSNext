@@ -271,6 +271,78 @@ const MODELS = {
 		}
 	},
 
+	// Hitungan tutup shift kasir. Angka seharusnya tampil untuk penyetuju (kasir tidak melihatnya
+	// saat hitung buta); selisih memakai warna label status saja.
+	tutup_shift(row) {
+		const metode = row.metode || []
+		const selisih = Number(row.selisih) || 0
+		const seharusnya = metode.reduce((sum, m) => sum + (Number(m.seharusnya) || 0), 0)
+		return {
+			title: __("Tutup shift"),
+			time: row.diajukan_pada,
+			subject: gabung(row.kasir_nama, row.pos_profile),
+			amount: metode.reduce((sum, m) => sum + (Number(m.dihitung) || 0), 0),
+			meta: gabung(row.kasir_nama),
+			snippet: row.catatan_selisih || (selisih === 0 ? __("Tidak ada selisih") : ""),
+			chips: [
+				selisih === 0
+					? { text: __("Selisih 0"), tone: "ok" }
+					: { text: __("Selisih {0}", [rp(selisih)]), tone: "warn" },
+				...(row.cadangan ? [{ text: __("Penyetuju cadangan"), tone: "warn" }] : []),
+			],
+			facts: facts(
+				fact(__("Kasir"), row.kasir_nama),
+				fact(__("Cabang"), row.pos_profile),
+				fact(__("Diajukan"), waktuLengkap(row.diajukan_pada)),
+				fact(__("Seharusnya"), rp(seharusnya)),
+				fact(__("Selisih"), selisih === 0 ? __("Tidak ada") : rp(selisih)),
+				fact(__("Catatan kasir"), row.catatan_selisih)
+			),
+			paragraphs: [
+				{
+					text: __(
+						"Transaksi baru di shift ini membatalkan permohonan otomatis. Setelah disetujui, kasir yang menekan kirim."
+					),
+					tone: "muted",
+				},
+			],
+			sections: [
+				{
+					title: __("Per metode bayar"),
+					lines: metode.map((m) => ({
+						title: m.mode,
+						sub: __("Seharusnya {0}", [rp(m.seharusnya)]),
+						right: rp(m.dihitung),
+						tone: Number(m.selisih) === 0 ? "" : "danger",
+						note: Number(m.selisih) === 0 ? "" : __("Selisih {0}", [rp(m.selisih)]),
+					})),
+				},
+				{
+					title: __("Tunai per perusahaan"),
+					lines: (row.per_company || []).map((c) => ({
+						title: c.company,
+						sub: __("Seharusnya {0}", [rp(c.tunai_seharusnya)]),
+						right: rp(c.tunai_dihitung),
+					})),
+				},
+			],
+			fotos: [],
+			confirmApprove: {
+				title: __("Setujui tutup shift {0}?", [row.kasir_nama || row.kasir]),
+				message: __("Kasir bisa mengirim penutupan shift dengan angka ini."),
+				label: __("Ya, setujui"),
+			},
+			approve: { label: __("Setujui") },
+			reject: {
+				label: __("Minta hitung ulang"),
+				title: __("Minta kasir hitung ulang"),
+				confirmLabel: __("Kirim ke kasir"),
+				placeholder: __("Alasan (wajib, diteruskan ke kasir)"),
+				required: true,
+			},
+		}
+	},
+
 	dana_batal(row) {
 		return {
 			title: __("Uang transaksi batal"),

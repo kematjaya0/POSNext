@@ -36,6 +36,13 @@ export async function decide(card, kind, { alasan = "", perlakuan = "" } = {}) {
 			}
 			await A.tutupTolak(row.kode_grup, teks)
 			return A.tutupTolakPesan(row)
+		case "tutup_shift":
+			if (kind === "approve") {
+				await A.shiftSetujui(row.opening_shift)
+				return A.shiftSetujuiPesan(row)
+			}
+			await A.shiftTolak(row.opening_shift, teks)
+			return A.shiftTolakPesan(row)
 		case "dana_batal":
 			await A.danaPutuskan(row.asal, perlakuan)
 			return A.danaPesan(row, perlakuan, rp)

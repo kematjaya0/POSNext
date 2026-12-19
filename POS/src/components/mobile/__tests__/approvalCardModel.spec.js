@@ -34,6 +34,16 @@ const ROWS = {
 		orders: [{ name: "SO-1", company: "PT", grand_total: 1000000 }, { name: "SO-2", company: "CV", grand_total: 250000 }],
 		barang: [{ item_name: "Cat", uom: "Pail", qty: 5, terkirim: 3, sisa: 2 }],
 	},
+	tutup_shift: {
+		name: "SHIFT-1", opening_shift: "SHIFT-1", kasir: "rina@x.id", kasir_nama: "Rina", pos_profile: "Toko Pusat",
+		diajukan_pada: "2026-12-19 16:05:00", total_tunai: 9100000, selisih: -20000, catatan_selisih: "Pecahan 20.000 terselip",
+		metode: [
+			{ mode: "Cash", seharusnya: 9120000, dihitung: 9100000, selisih: -20000 },
+			{ mode: "Transfer BCA", seharusnya: 9150000, dihitung: 9150000, selisih: 0 },
+		],
+		per_company: [{ company: "PT", tunai_dihitung: 6350000, tunai_seharusnya: 6350000 }, { company: "CV", tunai_dihitung: 2750000, tunai_seharusnya: 2770000 }],
+		cadangan: false,
+	},
 	referensi_dobel: {
 		name: "TRF-1", creation: "2026-12-14 11:50:00", cabang: "Utama", kasir: "Dewi", customer_name: "Sumber", total: 3250000, no_referensi: "BCA123",
 		dokumen: ["SO-1", "N-2"], pesan: "No. referensi sudah dipakai", catatan_kasir: "bukti ada", transfer_lama: "TRF-0", status_lama: "Diterima",
@@ -130,6 +140,26 @@ describe("approvalCardModel", () => {
 		expect(c.sections[1].lines[0]).toMatchObject({ sub: "Pesan 5 · terkirim 3 Pail", right: "Sisa 2 Pail" })
 		expect(c.confirmApprove.title).toBe("Tutup pesanan G-1?")
 		expect(c.reject.required).toBe(true)
+	})
+
+	it("tutup_shift: kasir, total, selisih, catatan, alasan hitung ulang wajib", () => {
+		const c = buildCard("tutup_shift", ROWS.tutup_shift)
+		expect(c.id).toBe("SHIFT-1")
+		expect(c.subject).toContain("Rina")
+		expect(c.amount).toBe(18250000)
+		expect(c.snippet).toBe("Pecahan 20.000 terselip")
+		expect(c.chips[0].tone).toBe("warn")
+		expect(c.sections[0].lines).toHaveLength(2)
+		expect(c.sections[0].lines[0].tone).toBe("danger")
+		expect(c.sections[1].lines.map((l) => l.title)).toEqual(["PT", "CV"])
+		expect(c.approve.label).toBe("Setujui")
+		expect(c.reject.required).toBe(true)
+	})
+
+	it("tutup_shift tanpa selisih: chip ok, tanpa catatan", () => {
+		const c = buildCard("tutup_shift", { ...ROWS.tutup_shift, selisih: 0, catatan_selisih: "" })
+		expect(c.chips[0].tone).toBe("ok")
+		expect(c.snippet).toBe("Tidak ada selisih")
 	})
 
 	it("tutup_so tanpa sisa uang muka tidak meminta pilihan dana", () => {

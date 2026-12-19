@@ -12,7 +12,7 @@ setConfig("resourceFetcher", frappeRequest);
 window.__ = (text, args = []) => String(text).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 window.csrf_token = "mock-browser-token";
 window.frappe = { csrf_token: "mock-browser-token" };
-const { default: TutupFixture } = await import("./TutupFixture.vue");
+const { default: TutupFixture } = await (location.hash === "#setujui" ? import("./SetujuiFixture.vue") : import("./TutupFixture.vue"));
 const app = createApp(TutupFixture);
 app.use(createPinia());
 app.config.globalProperties.__ = window.__;

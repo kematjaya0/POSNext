@@ -99,6 +99,13 @@
 					@done="selesai"
 					@error="(pesan) => (error = pesan)"
 				/>
+				<TutupShiftDaftar
+					v-else-if="jenis === 'tutup_shift'"
+					:items="items"
+					:loading="loading"
+					@done="selesai"
+					@error="(pesan) => (error = pesan)"
+				/>
 				<ReferensiDobelDaftar
 					v-else-if="jenis === 'referensi_dobel'"
 					:items="items"
@@ -134,6 +141,7 @@ import DanaBatalDaftar from "./DanaBatalDaftar.vue";
 import OpnameKanisterDaftar from "./OpnameKanisterDaftar.vue";
 import ReferensiDobelDaftar from "./ReferensiDobelDaftar.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";
+import TutupShiftDaftar from "./TutupShiftDaftar.vue";
 import TutupSoDaftar from "./TutupSoDaftar.vue";
 
 const METHOD = "nextend.persetujuan";

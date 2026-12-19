@@ -29,6 +29,15 @@ export const approvalSetujuiPesan = (doc, result) =>
 export const approvalTolakPesan = (doc) =>
 	__("Penjualan {0} ditolak, kasir sudah diberi tahu.", [doc.sales_docname])
 
+// Tutup shift dari HP (nextend.tutup_shift)
+const TUTUP_SHIFT = "nextend.tutup_shift"
+export const shiftSetujui = (opening_shift) => call(`${TUTUP_SHIFT}.setujui`, { opening_shift })
+export const shiftTolak = (opening_shift, alasan) => call(`${TUTUP_SHIFT}.tolak`, { opening_shift, alasan })
+export const shiftSetujuiPesan = (doc) =>
+	__("Tutup shift {0} disetujui. Kasir bisa mengirimnya sekarang.", [doc.kasir_nama || doc.kasir])
+export const shiftTolakPesan = (doc) =>
+	__("Tutup shift {0} ditolak, kasir sudah diberi tahu.", [doc.kasir_nama || doc.kasir])
+
 // Batal nota
 export const batalSetujui = (name, perlakuan) => call(`${BATAL}.setujui`, { name, perlakuan: perlakuan || null })
 export const batalTolak = (name, alasan) => call(`${BATAL}.tolak`, { name, alasan })

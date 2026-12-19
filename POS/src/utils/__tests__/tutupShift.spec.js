@@ -5,6 +5,7 @@ import {
 	bagiTunai,
 	barisTunai,
 	hitungSelisih,
+	lokasiSelisih,
 	saldoPerMetode,
 	tulisRupiah,
 } from "../tutupShift";
@@ -127,7 +128,36 @@ describe("alasanBelumBisaKirim", () => {
 		expect(alasanBelumBisaKirim({ ...ok, adaSelisih: true, catatan: "  " })).toContain("catatan");
 		expect(alasanBelumBisaKirim({ ...ok, adaSelisih: true, catatan: "x" })).toBe("");
 	});
-	it("belum disetujui Kepala Toko", () => {
-		expect(alasanBelumBisaKirim({ ...ok, disetujui: false })).toContain("Kepala Toko");
+	it("belum disetujui penyetuju", () => {
+		expect(alasanBelumBisaKirim({ ...ok, disetujui: false })).toContain("persetujuan");
+	});
+	it("selisih tanpa catatan menyebut di mana, tanpa nominal", () => {
+		const alasan = alasanBelumBisaKirim({
+			...ok,
+			adaSelisih: true,
+			catatan: "",
+			lokasiSelisih: ["Tunai PT"],
+		});
+		expect(alasan).toBe("Ada selisih di Tunai PT. Tulis catatan sebelum kirim");
+		expect(alasan).not.toMatch(/\d/);
+	});
+	it("menunggu persetujuan dari HP menahan tombol kirim", () => {
+		expect(alasanBelumBisaKirim({ ...ok, disetujui: false, menungguHp: true })).toContain("HP");
+	});
+});
+
+describe("lokasiSelisih", () => {
+	const label = (c) => c;
+	it("kosong bila pas", () => {
+		const hasil = hitungSelisih([pt, cv], "Cash", { PT: 6350000, CV: 2770000 });
+		expect(lokasiSelisih(hasil, label)).toEqual([]);
+	});
+	it("menyebut tunai di company yang selisih", () => {
+		const hasil = hitungSelisih([pt, cv], "Cash", { PT: 6350000, CV: 2750000 });
+		expect(lokasiSelisih(hasil, label)).toEqual(["Tunai CV"]);
+	});
+	it("selisih di dua company disebut dua-duanya", () => {
+		const hasil = hitungSelisih([pt, cv], "Cash", { PT: 6000000, CV: 2800000 });
+		expect(lokasiSelisih(hasil, label)).toEqual(["Tunai PT", "Tunai CV"]);
 	});
 });

@@ -111,15 +111,37 @@ export function alasanBelumBisaKirim({
 	catatan,
 	disetujui,
 	adaCompany,
+	lokasiSelisih = [],
+	menungguHp = false,
 }) {
 	if (!adaCompany) return __("Data tutup shift belum termuat.");
 	if (menunggu > 0)
 		return __("Tunggu {0} transfer selesai dicek treasury", [menunggu]);
 	if (!totalDiisi) return __("Isi total uang tunai di langkah 1");
 	if (!bagianCocok) return __("Jumlah bagian tunai harus sama dengan total yang dihitung");
-	if (adaSelisih && !String(catatan || "").trim()) return __("Isi catatan selisih");
-	if (!disetujui) return __("Minta persetujuan Kepala Toko dulu");
+	if (adaSelisih && !String(catatan || "").trim())
+		return lokasiSelisih.length
+			? __("Ada selisih di {0}. Tulis catatan sebelum kirim", [lokasiSelisih.join(", ")])
+			: __("Isi catatan selisih");
+	if (menungguHp) return __("Menunggu persetujuan dari HP penyetuju");
+	if (!disetujui) return __("Minta persetujuan penyetuju dulu");
 	return "";
+}
+
+/**
+ * Di mana ada selisih, tanpa nominal: ["Tunai PT", "Tunai CV"]. Dipakai saat jumlah
+ * seharusnya disembunyikan, supaya kasir tahu harus menulis catatan tanpa melihat angka.
+ */
+export function lokasiSelisih(hasil, labelCompany = (c) => c) {
+	const lokasi = [];
+	for (const c of hasil.perCompany || []) {
+		for (const r of c.rows || []) {
+			if (!sama(r.difference, 0)) {
+				lokasi.push(`${r.is_cash ? __("Tunai") : r.mode_of_payment} ${labelCompany(c.company)}`);
+			}
+		}
+	}
+	return lokasi;
 }
 
 export { sama };

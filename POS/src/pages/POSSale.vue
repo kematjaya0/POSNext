@@ -2520,7 +2520,7 @@ function handleReferensiDobel(payload) {
 
 function handlePersetujuanRealtime(payload) {
 	// Hasil permohonan batal nota untuk kasir pengaju (Kepala Toko sudah memutuskan).
-	if (payload?.jenis === "batal_nota" && payload.pesan) {
+	if ((payload?.jenis === "batal_nota" || payload?.jenis === "tutup_shift") && payload.pesan) {
 		showInfo(payload.pesan);
 	}
 	if (!persetujuan.value.penyetuju) return;

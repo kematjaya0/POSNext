@@ -10,11 +10,10 @@
 		</div>
 
 		<div class="overflow-x-auto">
-			<table class="w-full min-w-[820px] border-separate border-spacing-0 text-sm" data-test="rekap-metode">
+			<table class="w-full min-w-[700px] border-separate border-spacing-0 text-sm" data-test="rekap-metode">
 				<thead>
 					<tr class="bg-[#FAFAFB] text-xs font-semibold text-[#5F6B76]">
 						<th class="p-2.5 text-start" scope="col">{{ __("Metode bayar") }}</th>
-						<th class="p-2.5 text-end" scope="col">{{ __("Saldo awal") }}</th>
 						<th class="p-2.5 text-end" scope="col">{{ __("Masuk") }}</th>
 						<th class="p-2.5 text-end" scope="col">{{ __("Keluar") }}</th>
 						<th v-if="!sembunyi" class="p-2.5 text-end" scope="col">{{ __("Seharusnya") }}</th>
@@ -30,7 +29,6 @@
 								<span class="text-xs font-normal text-[#5F6B76]">{{ r.keterangan }}</span>
 							</span>
 						</th>
-						<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ tulisRupiah(r.opening) }}</td>
 						<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ tulisRupiah(r.masuk) }}</td>
 						<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ tulisRupiah(r.keluar) }}</td>
 						<td v-if="!sembunyi" class="border-b border-[#E6E8EB] p-2.5 text-end font-semibold tabular-nums">{{ tulisRupiah(r.expected) }}</td>
@@ -44,7 +42,6 @@
 				<tfoot>
 					<tr class="bg-[#FAFAFB] font-bold">
 						<th scope="row" class="p-2.5 text-start">{{ __("Total {0}", [label]) }}</th>
-						<td class="p-2.5 text-end tabular-nums">{{ tulisRupiah(jumlah("opening")) }}</td>
 						<td class="p-2.5 text-end tabular-nums">{{ tulisRupiah(jumlah("masuk")) }}</td>
 						<td class="p-2.5 text-end tabular-nums">{{ tulisRupiah(jumlah("keluar")) }}</td>
 						<td v-if="!sembunyi" class="p-2.5 text-end tabular-nums">{{ tulisRupiah(ringkas.expected) }}</td>

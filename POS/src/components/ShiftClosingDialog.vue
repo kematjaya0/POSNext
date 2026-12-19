@@ -72,8 +72,12 @@
 						:menunggu="cekMenunggu"
 						:kembalian-total="Number(closingData.change_total) || 0"
 						:sembunyi="hideExpectedAmount"
+						:bagian="bagian"
+						:lokasi-selisih="lokasiSelisihTeks"
+						:alasan-hp="alasanHp"
 						@granted="(g) => (grant = g)"
 						@batal-setuju="grant = null"
+						@status-hp="(s) => (statusHp = s)"
 						@hitung-ulang="hitungUlang"
 						@buka-menunggu="emit('open-menunggu')"
 					/>
@@ -201,7 +205,7 @@
 <script setup>
 import { Dialog, FeatherIcon, createResource } from "frappe-ui";
 import { storeToRefs } from "pinia";
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useCekBayar } from "../composables/useCekBayar";
 import { shiftState, useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
@@ -215,6 +219,7 @@ import { ringkasKembalian } from "../utils/kembalianShift";
 import { printEODReport } from "../utils/printEod";
 import {
 	alasanBelumBisaKirim,
+	lokasiSelisih,
 	bacaRupiah,
 	bagiTunai,
 	hitungSelisih,
@@ -307,6 +312,7 @@ const totalText = ref("");
 const bagianText = reactive({});
 const catatan = ref("");
 const grant = ref(null);
+const statusHp = ref("");
 
 const companies = computed(() => closingData.value?.companies || []);
 const cashMode = computed(() => closingData.value?.cash_mode || "Cash");
@@ -359,17 +365,25 @@ const rekapIndex = computed(() => (step.value >= 2 && !terakhir.value ? step.val
 const alasanLanjut = computed(() =>
 	step.value === 0 && !totalDiisi.value ? __("Isi total uang tunai di laci dulu") : ""
 );
+const lokasiSelisihTeks = computed(() => lokasiSelisih(hasil.value, (nama) => labelCompany(nama)));
+const syaratKirim = computed(() => ({
+	menunggu: cekMenunggu.value.jumlah,
+	totalDiisi: totalDiisi.value,
+	bagianCocok: bagianCocok.value,
+	adaSelisih: hasil.value.adaSelisih,
+	catatan: catatan.value,
+	adaCompany: companies.value.length > 0,
+	lokasiSelisih: lokasiSelisihTeks.value,
+}));
 const alasanKirim = computed(() =>
 	alasanBelumBisaKirim({
-		menunggu: cekMenunggu.value.jumlah,
-		totalDiisi: totalDiisi.value,
-		bagianCocok: bagianCocok.value,
-		adaSelisih: hasil.value.adaSelisih,
-		catatan: catatan.value,
+		...syaratKirim.value,
 		disetujui: !!grant.value && grant.value.berlakuSampai > nowMs.value,
-		adaCompany: companies.value.length > 0,
+		menungguHp: statusHp.value === "Menunggu",
 	})
 );
+// Permohonan ke HP butuh syarat yang sama, kecuali persetujuannya sendiri.
+const alasanHp = computed(() => alasanBelumBisaKirim({ ...syaratKirim.value, disetujui: true }));
 
 const nowMs = ref(Date.now());
 const tickTimer = setInterval(() => {
@@ -399,7 +413,26 @@ watch([totalTunai, bagian, catatan], () => {
 	grant.value = null;
 });
 
+// Permohonan ke HP yang masih berjalan (kasir menutup layar lalu membukanya lagi):
+// isian dipulihkan supaya angkanya sama dengan yang diajukan, dan layar langsung ke langkah kirim.
+async function pulihPermohonan() {
+	try {
+		const p = (await call("nextend.tutup_shift.status_permohonan", { opening_shift: props.openingShift })) || {};
+		if (!["Menunggu", "Disetujui"].includes(p.status) || !companies.value.length) return;
+		totalText.value = tulisRupiah(p.total_tunai);
+		await nextTick();
+		for (const c of companies.value) bagianText[c.company] = tulisRupiah(p.bagian?.[c.company] ?? 0);
+		catatan.value = p.catatan_selisih || "";
+		step.value = steps.value.length - 1;
+		maxStep.value = step.value;
+	} catch (error) {
+		console.warn("[tutup-shift] status permohonan HP tidak bisa dimuat", error);
+	}
+}
+
 async function hitungUlang() {
+	// Hitung ulang membatalkan permohonan HP yang masih jalan (angkanya akan berubah).
+	await call("nextend.tutup_shift.batalkan_permohonan", { opening_shift: props.openingShift }).catch(() => {});
 	try {
 		await call("nextend.tutup_shift.catat_hitung_ulang", {
 			opening_shift: props.openingShift,
@@ -436,9 +469,10 @@ watch(open, async (isOpen) => {
 		resetIsian();
 		// Refresh POS settings to get latest hideExpectedAmount value
 		await posSettingsStore.reloadSettings();
-		loadClosingData();
 		loadHeldApprovals();
 		loadCekMenunggu();
+		await loadClosingData();
+		pulihPermohonan();
 	} else {
 		shiftStore.shiftTimerPaused = false;
 		showIdleWarning.value = false;
@@ -488,7 +522,8 @@ async function submitClosing() {
 		payload.tutup = {
 			total_tunai: totalTunai.value,
 			catatan_selisih: catatan.value.trim(),
-			grant_token: grant.value?.token,
+			grant_token: grant.value?.cara === "hp" ? undefined : grant.value?.token,
+			permohonan: grant.value?.cara === "hp" ? true : undefined,
 		};
 
 		const result = await submitResource.submit({ closing_shift: payload });

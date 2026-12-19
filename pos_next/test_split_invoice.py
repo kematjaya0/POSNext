@@ -550,3 +550,149 @@ class TestScenarioGaps(unittest.TestCase):
 		shares = split_invoice._prorate(100, [1, 1, 1])
 		self.assertEqual(shares, [33.34, 33.33, 33.33])
 		self.assertEqual(round(sum(shares), 2), 100)
+
+
+class TestSubmitSplitSaleScenarios(unittest.TestCase):
+	"""A3, A11, B2, B3: ``submit_split_sale`` end to end with the invoice API stubbed.
+
+	``update_invoice`` and ``submit_invoice`` are replaced by fakes that keep what
+	they were given, so the tests see the per-company payloads, the shared
+	discount, the coupon and the payment rows without a database.
+	"""
+
+	def setUp(self):
+		self.drafts = []
+		self.docs = {}
+		self.submitted = []
+		self.accounts_for = []
+
+		def update_invoice(raw):
+			payload = json.loads(raw)
+			net = sum(row["qty"] * row["rate"] for row in payload["items"])
+			name = f"SINV-{len(self.drafts) + 1}"
+			self.drafts.append(payload)
+			self.docs[name] = SimpleNamespace(
+				name=name, company=payload["company"], payments=[], flags=SimpleNamespace(),
+				set=lambda key, value, _name=name: setattr(self.docs[_name], key, value),
+				save=lambda: None,
+			)
+			grand_total = round(net - payload["discount_amount"], 2)
+			return {"name": name, "grand_total": grand_total, "rounded_total": grand_total}
+
+		def submit_invoice(invoice, data):
+			self.submitted.append((invoice, data))
+			return {"name": invoice["name"]}
+
+		def set_payment_accounts(payments, company):
+			self.accounts_for.append(company)
+
+		patches = [
+			patch.object(split_invoice.frappe, "get_hooks", return_value=[]),
+			patch.object(split_invoice.frappe, "get_all", return_value=[]),
+			patch.object(
+				split_invoice.frappe, "get_doc", side_effect=lambda doctype, name: self.docs[name]
+			),
+			patch("pos_next.api.invoices.update_invoice", side_effect=update_invoice),
+			patch("pos_next.api.invoices.submit_invoice", side_effect=submit_invoice),
+			patch("pos_next.api.invoices._set_payment_accounts", side_effect=set_payment_accounts),
+		]
+		for each in patches:
+			each.start()
+			self.addCleanup(each.stop)
+
+	def sale(self, plan, **extra):
+		invoice = {"customer": "C", "pos_profile": "PROFIL-PT", "payments": []}
+		invoice.update(extra)
+		return split_invoice.submit_split_sale(invoice, {}, plan)
+
+	@staticmethod
+	def group(company, qty, rate):
+		return {"company": company, "items": [{"item_code": company, "qty": qty, "rate": rate}]}
+
+	def paid(self, index):
+		return sum(p["amount"] for p in self.submitted[index][0]["payments"])
+
+	def test_a3_cashier_of_pt_with_only_cv_stock_gets_one_cv_invoice(self):
+		profile = SimpleNamespace(company="PT", warehouse="GUDANG-PT")
+		rows = [{"item_code": "KUAS", "warehouse": "GUDANG-CV", "qty": 1, "rate": 50_000}]
+		with (
+			patch.object(split_invoice.frappe, "get_cached_doc", return_value=profile),
+			patch.object(split_invoice.frappe, "get_all", return_value=[("GUDANG-CV", "CV")]),
+			patch.object(split_invoice, "_allocate_rows"),
+		):
+			plan = split_invoice.plan_sale({"pos_profile": "PROFIL-PT", "items": rows})
+		self.assertEqual([group["company"] for group in plan["groups"]], ["CV"])
+		self.assertTrue(plan["split"])
+
+		result = self.sale(plan, payments=[{"mode_of_payment": "Cash", "amount": 50_000}])
+
+		# The one invoice is made for CV; its accounts come from CV, not the PT profile.
+		self.assertEqual([draft["company"] for draft in self.drafts], ["CV"])
+		self.assertEqual(self.accounts_for, ["CV"])
+		self.assertEqual(self.paid(0), 50_000)
+		self.assertEqual(result["invoices"], [{"name": "SINV-1", "company": "CV"}])
+
+	def test_b2_promo_discount_reached_only_by_combined_total_is_shared_and_exact(self):
+		# Minimum spend of 300.000 is met only by PT 200.000 + CV 100.000 together.
+		plan = {"groups": [self.group("PT", 2, 100_000), self.group("CV", 1, 100_000)]}
+		self.sale(plan, discount_amount=30_000, payments=[{"mode_of_payment": "Cash", "amount": 270_000}])
+
+		discounts = [draft["discount_amount"] for draft in self.drafts]
+		self.assertEqual(discounts, [20_000, 10_000])
+		self.assertEqual(sum(discounts), 30_000)
+		self.assertEqual(sum(self.docs[name].company == "PT" for name in self.docs), 1)
+
+	def test_b3_coupon_stays_on_primary_invoice_and_discount_adds_up(self):
+		plan = {
+			"groups": [self.group("PT", 1, 100_000), self.group("CV", 1, 100_000), self.group("X", 1, 100_000)]
+		}
+		self.sale(
+			plan,
+			coupon_code="HEMAT10",
+			discount_amount=10_000,
+			payments=[{"mode_of_payment": "Cash", "amount": 290_000}],
+		)
+
+		self.assertEqual(self.drafts[0]["coupon_code"], "HEMAT10")
+		self.assertTrue(all("coupon_code" not in draft for draft in self.drafts[1:]))
+		self.assertEqual([invoice.get("coupon_code") for invoice, _ in self.submitted], ["HEMAT10", None, None])
+		discounts = [draft["discount_amount"] for draft in self.drafts]
+		self.assertEqual(discounts, [3_333.34, 3_333.33, 3_333.33])
+		self.assertEqual(round(sum(discounts), 2), 10_000)
+
+	def test_a11_three_companies_make_three_invoices_exact_change_on_primary(self):
+		items = [
+			{"item_code": "CAT", "warehouse": "W-PT", "qty": 2, "rate": 100_000},
+			{"item_code": "KUAS", "warehouse": "W-CV", "qty": 1, "rate": 50_000},
+			{"item_code": "ROLL", "warehouse": "W-X", "qty": 3, "rate": 30_000},
+		]
+		profile = SimpleNamespace(company="PT", warehouse="W-PT")
+		companies = [("W-PT", "PT"), ("W-CV", "CV"), ("W-X", "X")]
+		with (
+			patch.object(split_invoice.frappe, "get_cached_doc", return_value=profile),
+			patch.object(split_invoice.frappe, "get_all", return_value=companies),
+			patch.object(split_invoice, "_allocate_rows"),
+		):
+			plan = split_invoice.plan_sale({"pos_profile": "P", "items": items})
+		self.assertEqual([group["company"] for group in plan["groups"]], ["PT", "CV", "X"])
+
+		# Basket 340.000 - 29.000 = 311.000; customer hands over 400.000, change 89.000.
+		self.sale(
+			plan,
+			discount_amount=29_000,
+			change_amount=89_000,
+			payments=[{"mode_of_payment": "Cash", "amount": 400_000}],
+		)
+
+		discounts = [draft["discount_amount"] for draft in self.drafts]
+		self.assertEqual(round(sum(discounts), 2), 29_000)
+		totals = [
+			round(200_000 - discounts[0], 2),
+			round(50_000 - discounts[1], 2),
+			round(90_000 - discounts[2], 2),
+		]
+		# The other two invoices are paid exactly; the primary takes the rest, change included.
+		self.assertEqual([self.paid(1), self.paid(2)], [totals[1], totals[2]])
+		self.assertEqual(self.paid(0), round(400_000 - totals[1] - totals[2], 2))
+		self.assertEqual(self.submitted[0][1]["change_amount"], 89_000)
+		self.assertTrue(all("change_amount" not in data for _, data in self.submitted[1:]))

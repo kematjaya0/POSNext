@@ -414,8 +414,8 @@ export function usePayRows(c) {
 							hint: source.kembali
 								? ""
 								: c.walkIn.value
-									? "Wajib dicentang: pelanggan umum tidak punya saldo."
-									: "Kalau tidak dicentang, kelebihan jadi saldo pelanggan.",
+									? "Wajib dinyalakan: pelanggan umum tidak punya saldo."
+									: "Kalau tidak dinyalakan, kelebihan jadi saldo pelanggan.",
 						},
 					});
 				}

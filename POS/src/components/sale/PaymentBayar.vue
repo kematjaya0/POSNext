@@ -166,14 +166,14 @@
 					<div v-if="row.tags.length" class="pay-line__full">
 						<div v-for="(tag, i) in row.tags" :key="i" :class="['pay-tag', `pay-tag--${tag.tone}`]">
 							<span>{{ tag.text }}</span>
-							<label v-if="tag.check" class="pay-switch" data-test="pay-kembali">
-								<input
-									type="checkbox"
-									:checked="row.kembali"
-									@change="$emit('kembali', row.id, $event.target.checked)"
-								/>
-								<span>{{ tag.check.label }}</span>
-							</label>
+							<ToggleSwitch
+								v-if="tag.check"
+								:checked="Boolean(row.kembali)"
+								data-test="pay-kembali"
+								@change="$emit('kembali', row.id, $event)"
+							>
+								{{ tag.check.label }}
+							</ToggleSwitch>
 							<span v-if="tag.check?.hint" class="pay-tag__sub">{{ tag.check.hint }}</span>
 						</div>
 					</div>
@@ -234,17 +234,17 @@
 				</div>
 			</div>
 
-			<p class="pay-hint">{{ __("Kembalian dari transfer lebih hanya diberikan kalau kasir mencentangnya di baris transfer. Tanpa centang, kelebihan menjadi saldo pelanggan.") }}</p>
+			<p class="pay-hint">{{ __("Kembalian dari transfer lebih hanya diberikan kalau kasir menyalakan tombol kembalian di baris transfer. Bila tidak dinyalakan, kelebihan menjadi saldo pelanggan.") }}</p>
 			</div>
 			<div class="pay-aside__foot">
-			<label v-if="panel.writeOff.show" class="pay-switch pay-switch--box" data-test="pay-writeoff">
-				<input
-					type="checkbox"
-					:checked="panel.writeOff.on"
-					@change="$emit('writeoff', $event.target.checked)"
-				/>
-				<span>{{ __("Bebaskan selisih {0}", [money(panel.writeOff.amount)]) }}</span>
-			</label>
+			<ToggleSwitch
+				v-if="panel.writeOff.show"
+				:checked="Boolean(panel.writeOff.on)"
+				data-test="pay-writeoff"
+				@change="$emit('writeoff', $event)"
+			>
+				{{ __("Bebaskan selisih {0}", [money(panel.writeOff.amount)]) }}
+			</ToggleSwitch>
 
 			<button
 				type="button"
@@ -263,6 +263,7 @@
 <script setup>
 import { ref } from "vue";
 import PaymentStepNav from "@/components/sale/PaymentStepNav.vue";
+import ToggleSwitch from "@/components/sale/ToggleSwitch.vue";
 import { formatCurrencyId, formatTypedAmountId } from "@/utils/currency";
 
 const props = defineProps({
@@ -623,23 +624,6 @@ async function copy(row) {
 .pay-tag__sub {
 	font-size: 13px;
 	color: var(--soft);
-}
-.pay-switch {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	min-height: 44px;
-	font-weight: 700;
-	cursor: pointer;
-}
-.pay-switch input {
-	width: 22px;
-	height: 22px;
-	accent-color: var(--accent);
-}
-.pay-switch--box {
-	padding: 0 4px;
-	font-weight: 600;
 }
 .pay-bayar__nav {
 	margin-top: 14px;

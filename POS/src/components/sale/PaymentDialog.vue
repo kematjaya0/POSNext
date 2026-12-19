@@ -4734,7 +4734,7 @@ const steps = computed(() =>
 		deliveryOn: isDelivery.value,
 		deliveryOk: isDeliveryValid.value,
 		showFaktur: Boolean(fakturTersedia.value) && !walkIn.value,
-		fakturOn: mintaFaktur.value,
+		fakturOn: fakturDariSpg.value || mintaFaktur.value,
 		fakturOk: isFakturValid.value,
 		walkIn: walkIn.value,
 		discount: Number(props.discountAmount) || 0,

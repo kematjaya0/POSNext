@@ -85,6 +85,16 @@ describe("PaymentDialog SPG on a direct sale (Single mode)", () => {
 		w.unmount();
 	});
 
+	it("marks the faktur step as requested when the SPG order asked for a tax invoice", async () => {
+		const w = await open({
+			phone: false,
+			props: { customer: "Pembeli", orderFaktur: { customer: "Pembeli", kurang: [] } },
+		});
+		expect(w.find('[data-step="faktur"]').text()).toContain("Diminta");
+		expect(w.find('[data-step="faktur"]').text()).not.toContain("Tidak diminta");
+		w.unmount();
+	});
+
 	it("sends the cart's SPG as one row at 100%", async () => {
 		const w = await open({
 			phone: true,

@@ -15,8 +15,11 @@ import { call } from "frappe-ui";
 export function shouldValidateItemStock(item) {
 	if (!item) return false;
 
-	// SPG order rows (nextend POS Order): their stock is already reserved for the order
-	if (item.pos_order_row) return false;
+	// SPG order rows (nextend POS Order): their stock is already reserved for the
+	// order, except rows the SPG saved as short (pos_order_short): they hold no stock.
+	// The server marks only stock items short, and a loaded order row carries no
+	// is_stock_item / stock fields, so the flag alone decides.
+	if (item.pos_order_row) return Boolean(item.pos_order_short);
 
 	// Non-stock items are never validated
 	if (item.is_stock_item === 0 || item.is_stock_item === false) return false;
@@ -136,6 +139,22 @@ export function orderOnlyReason(shortItems) {
 	const unit = first.uom ? ` ${first.uom}` : "";
 	const more = rest.length ? ` Ada ${rest.length} barang lain yang juga kurang.` : "";
 	return `${first.item_name}: stok di semua gudang teritori ${fmt(first.available)}${unit}, diminta ${fmt(first.requested)}${unit}. Transaksi ini hanya bisa jadi Pesanan.${more}`;
+}
+
+/**
+ * SPG wording of a short basket: the order is saved, the short items become a
+ * Sales Order at the cashier (paid in full).
+ *
+ * @param {ReturnType<typeof orderOnlyItems>} shortItems
+ * @returns {string} "" when nothing is short
+ */
+export function spgShortReason(shortItems) {
+	if (!shortItems?.length) return "";
+	const [first, ...rest] = shortItems;
+	const fmt = (n) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+	const unit = first.uom ? ` ${first.uom}` : "";
+	const more = rest.length ? ` dan ${rest.length} barang lain` : "";
+	return `${first.item_name}${more}: stok ${fmt(first.available)}${unit}, dipesan ${fmt(first.requested)}${unit}. Barang yang kurang akan diproses sebagai Sales Order di kasir.`;
 }
 
 /**

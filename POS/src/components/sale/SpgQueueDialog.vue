@@ -2,120 +2,211 @@
 	<Dialog v-model="show" :options="{ title: dialogTitle, size: 'xl' }">
 		<template #body-content>
 			<div class="flex flex-col gap-3">
-				<p class="text-sm text-gray-600" data-test="queue-hint">
-					{{
-						__(
-							"Pelanggan bawa struk? Scan QR-nya saja, jendela ini tidak perlu dibuka. Daftar ini untuk pelanggan yang lupa membawa struk."
-						)
-					}}
-				</p>
+				<div
+					class="flex items-start gap-2 rounded-lg bg-blue-50 px-3 py-2.5 text-sm text-blue-900"
+					data-test="queue-hint"
+				>
+					<FeatherIcon name="info" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+					<p>
+						{{
+							__(
+								"Pelanggan bawa struk? Scan QR-nya saja, jendela ini tidak perlu dibuka. Daftar ini untuk pelanggan yang lupa membawa struk."
+							)
+						}}
+					</p>
+				</div>
 
 				<div class="flex items-center gap-2">
-					<input
-						ref="searchRef"
-						v-model="query"
-						type="text"
-						data-test="queue-search"
-						class="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-						:placeholder="__('Cari nama pelanggan, nama SPG, atau nomor pesanan')"
-						:aria-label="__('Cari pesanan')"
-					/>
-					<div class="flex items-center gap-1 shrink-0">
-						<Button size="sm" variant="subtle" @click="emit('open-camera')">
+					<div class="relative min-w-0 flex-1">
+						<FeatherIcon
+							name="search"
+							class="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+							aria-hidden="true"
+						/>
+						<input
+							ref="searchRef"
+							v-model="query"
+							type="text"
+							data-test="queue-search"
+							class="h-11 w-full rounded-lg border border-gray-300 bg-white ps-9 pe-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+							:placeholder="__('Cari nama pelanggan, nama SPG, atau nomor pesanan')"
+							:aria-label="__('Cari pesanan')"
+						/>
+					</div>
+					<div class="flex shrink-0 items-center gap-2">
+						<Button size="lg" variant="outline" @click="emit('open-camera')">
+							<template #prefix><FeatherIcon name="camera" class="h-4 w-4" /></template>
 							{{ __("Scan QR (Kamera)") }}
 						</Button>
 						<Button
-							size="sm"
+							size="lg"
+							variant="outline"
 							:loading="loading"
 							:disabled="offline"
 							@click="loadOrders"
 						>
+							<template #prefix><FeatherIcon name="refresh-cw" class="h-4 w-4" /></template>
 							{{ __("Muat Ulang") }}
 						</Button>
 					</div>
 				</div>
 
-				<div v-if="offline" class="text-center py-6 text-sm text-gray-500">
+				<div
+					v-if="offline"
+					class="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-3 text-sm text-amber-900"
+				>
+					<FeatherIcon name="wifi-off" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
 					{{ __("Sedang offline - scan QR di struk pesanan untuk memprosesnya.") }}
 				</div>
 
 				<div
 					v-else-if="loading && orders.length === 0"
-					class="text-center py-6 text-sm text-gray-500"
+					class="flex items-center justify-center gap-2 py-10 text-sm text-gray-500"
 				>
+					<FeatherIcon name="loader" class="h-4 w-4 animate-spin" aria-hidden="true" />
 					{{ __("Memuat antrian...") }}
 				</div>
 
-				<div v-else-if="orders.length === 0" class="text-center py-6">
+				<div
+					v-else-if="orders.length === 0"
+					class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-gray-300 py-10 text-center"
+				>
+					<FeatherIcon name="inbox" class="h-8 w-8 text-gray-400" aria-hidden="true" />
 					<p class="text-sm font-medium text-gray-900">
 						{{ __("Tidak ada pesanan SPG yang menunggu pembayaran") }}
 					</p>
 				</div>
 
-				<div v-else-if="visibleOrders.length === 0" class="text-center py-6">
+				<div
+					v-else-if="visibleOrders.length === 0"
+					class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-gray-300 py-10 text-center"
+				>
+					<FeatherIcon name="search" class="h-8 w-8 text-gray-400" aria-hidden="true" />
 					<p class="text-sm font-medium text-gray-900">
 						{{ __("Tidak ada pesanan yang cocok dengan pencarian") }}
 					</p>
 				</div>
 
-				<div v-else class="flex flex-col gap-2 max-h-[28rem] overflow-y-auto">
+				<div v-else class="flex max-h-[28rem] flex-col gap-2.5 overflow-y-auto pe-1">
 					<div
 						v-for="order in visibleOrders"
 						:key="order.name"
 						data-test="queue-card"
-						class="bg-white border border-gray-200 rounded-lg p-3"
+						class="rounded-lg border border-gray-200 bg-white p-3 shadow-sm"
 					>
 						<div class="flex items-center justify-between gap-3">
-							<div class="flex-1 min-w-0">
-								<div class="text-base font-bold text-gray-900 truncate">
+							<div class="min-w-0 flex-1">
+								<div class="truncate text-base font-bold text-gray-900">
 									{{ order.customer_name || order.customer || __("Tanpa pelanggan") }}
 								</div>
-								<SpgFakturStatus :faktur="order.faktur" />
-								<div class="text-sm text-gray-600 mt-0.5">
+								<div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+									<span
+										v-if="order.approval_status === 'Approved'"
+										class="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800"
+										data-test="order-approved-badge"
+									>
+										<FeatherIcon name="check-circle" class="h-3 w-3" aria-hidden="true" />
+										{{ __("Disetujui") }}
+									</span>
+									<span
+										v-else
+										class="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800"
+									>
+										<FeatherIcon name="clock" class="h-3 w-3" aria-hidden="true" />
+										{{ __("Menunggu pembayaran") }}
+									</span>
+									<span
+										v-if="order.ada_kurang_stok"
+										class="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-800"
+										data-test="order-short-badge"
+									>
+										<FeatherIcon name="alert-triangle" class="h-3 w-3" aria-hidden="true" />
+										{{ __("{0} barang kurang → Sales Order", [order.kurang_stok_count]) }}
+									</span>
+									<span
+										v-if="order.dikirim"
+										class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
+									>
+										<FeatherIcon name="truck" class="h-3 w-3" aria-hidden="true" />
+										{{ __("Dikirim") }}
+									</span>
+									<SpgFakturStatus :faktur="order.faktur" />
+								</div>
+								<div class="mt-1.5 text-sm text-gray-700">
 									{{ __("SPG") }} <b>{{ order.spg_name }}</b> ·
 									{{ order.total_qty }} {{ __("barang") }}
 								</div>
-								<div class="text-xs text-gray-500 mt-0.5">
+								<div class="mt-0.5 text-xs text-gray-500">
 									{{ order.name }} · {{ __("dibuat") }}
 									{{ createdAt(order.creation) }}
-									<span
-										v-if="order.dikirim"
-										class="ms-1 font-medium bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded"
-									>
-										{{ __("Dikirim") }}
-									</span>
-									<span
-										v-if="!order.is_own_shift && order.cashier_name"
-										class="ms-1 text-gray-500"
-									>
+									<span v-if="!order.is_own_shift && order.cashier_name">
 										· {{ __("Kasir: {0}", [order.cashier_name]) }}
 									</span>
 								</div>
 							</div>
-							<div class="text-end shrink-0 text-base font-bold text-gray-900">
+							<div
+								class="shrink-0 text-end text-lg font-bold tabular-nums text-gray-900"
+							>
 								{{ formatCurrency(order.grand_total, currency) }}
 							</div>
-							<div class="flex items-center gap-2 shrink-0">
+							<div class="flex shrink-0 items-center gap-2">
 								<Button
-									size="md"
+									size="lg"
+									variant="outline"
 									:loading="busy === order.name + ':detail'"
 									@click="toggleDetail(order.name)"
 								>
+									<template #prefix>
+										<FeatherIcon
+											:name="details[order.name] ? 'chevron-up' : 'list'"
+											class="h-4 w-4"
+										/>
+									</template>
 									{{ details[order.name] ? __("Tutup") : __("Detail") }}
 								</Button>
 								<button
 									type="button"
 									data-test="queue-proses"
-									class="h-11 px-5 rounded-lg bg-teal-600 text-white text-sm font-bold hover:bg-teal-700 active:bg-teal-800"
+									class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 text-base font-semibold text-white shadow-sm hover:bg-blue-700 active:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
 									@click="emit('load-order', order.name)"
 								>
+									<FeatherIcon name="shopping-cart" class="h-4 w-4" aria-hidden="true" />
 									{{ __("Proses") }}
 								</button>
 							</div>
 						</div>
 
 						<template v-if="details[order.name]">
-							<table class="w-full mt-2 text-xs border-t border-gray-100">
+							<div
+								v-if="parts[order.name]?.length > 1"
+								class="mt-3 grid gap-2 sm:grid-cols-2"
+								data-test="queue-parts"
+							>
+								<div
+									v-for="part in parts[order.name]"
+									:key="part.name"
+									class="flex items-center justify-between gap-2 rounded-lg px-3 py-2"
+									:class="
+										jenisCompany(part.company) === 'CV'
+											? 'bg-violet-50'
+											: 'bg-blue-50'
+									"
+								>
+									<span
+										class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
+										:class="
+											jenisCompany(part.company) === 'CV'
+												? 'bg-violet-100 text-violet-800'
+												: 'bg-blue-100 text-blue-800'
+										"
+										>{{ part.abbr || part.company }}</span
+									>
+									<span class="text-sm font-bold tabular-nums text-gray-900">
+										{{ formatCurrency(part.grand_total || part.total, currency) }}
+									</span>
+								</div>
+							</div>
+							<table class="mt-2 w-full border-t border-gray-100 text-xs">
 								<tbody>
 									<tr
 										v-for="item in details[order.name]"
@@ -123,7 +214,7 @@
 										class="border-b border-gray-50 last:border-0"
 									>
 										<td
-											class="py-1 pe-2 text-gray-900"
+											class="py-1.5 pe-2 text-gray-900"
 											:class="{ 'ps-3 text-gray-600': item.addon_parent_key }"
 										>
 											<template v-if="item.addon_parent_key">+ </template>
@@ -136,11 +227,13 @@
 												{{ item.warehouse }}
 											</div>
 										</td>
-										<td class="py-1 pe-2 text-gray-600 whitespace-nowrap">
+										<td class="whitespace-nowrap py-1.5 pe-2 tabular-nums text-gray-600">
 											{{ item.qty }} {{ item.uom }} ×
 											{{ formatCurrency(item.rate || 0, currency) }}
 										</td>
-										<td class="py-1 text-end text-gray-900 whitespace-nowrap">
+										<td
+											class="whitespace-nowrap py-1.5 text-end font-medium tabular-nums text-gray-900"
+										>
 											{{ formatCurrency(item.amount || 0, currency) }}
 										</td>
 									</tr>
@@ -148,12 +241,14 @@
 							</table>
 							<div class="flex justify-end pt-2">
 								<Button
-									size="sm"
+									size="lg"
+									variant="outline"
 									theme="red"
 									data-test="queue-batal"
 									:loading="busy === order.name + ':cancel'"
 									@click="cancel(order.name)"
 								>
+									<template #prefix><FeatherIcon name="x-circle" class="h-4 w-4" /></template>
 									{{ __("Batal") }}
 								</Button>
 							</div>
@@ -171,7 +266,7 @@ import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency";
-import { Button, Dialog } from "frappe-ui";
+import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { computed, nextTick, ref, watch } from "vue";
 
 /**
@@ -202,6 +297,7 @@ const orders = ref([]);
 const query = ref("");
 const searchRef = ref(null);
 const details = ref({});
+const parts = ref({});
 const loading = ref(false);
 const busy = ref(null);
 
@@ -215,12 +311,18 @@ const dialogTitle = computed(() =>
 const visibleOrders = computed(() => {
 	const text = query.value.trim().toLowerCase();
 	if (!text) return orders.value;
+	// An order code typed with spaces ("spg 261215 0001") still finds the order
+	const code = text.replace(/^(spg|spo)[\s_-]+(\d{6})[\s_-]+(\d+)$/, "$1-$2-$3");
 	return orders.value.filter((order) =>
-		[order.customer_name, order.customer, order.spg_name, order.name].some((field) =>
-			String(field || "").toLowerCase().includes(text)
-		)
+		[order.customer_name, order.customer, order.spg_name, order.name].some((field) => {
+			const value = String(field || "").toLowerCase();
+			return value.includes(text) || value.includes(code);
+		})
 	);
 });
+
+// Only for the badge colour: PT blue, CV violet.
+const jenisCompany = (company) => (/(^|[\s,])CV\b/i.test(company || "") ? "CV" : "PT");
 
 function createdAt(creation) {
 	return String(creation || "").slice(11, 16).replace(":", ".");
@@ -249,12 +351,14 @@ async function loadOrders() {
 async function toggleDetail(name) {
 	if (details.value[name]) {
 		delete details.value[name];
+		delete parts.value[name];
 		return;
 	}
 	busy.value = `${name}:detail`;
 	try {
 		const order = await call("nextend.pos_order.get_order", { name });
 		details.value[name] = order.items || [];
+			parts.value[name] = order.parts || [];
 	} catch (error) {
 		showError(errorMessage(error, __("Gagal memuat detail pesanan")));
 	} finally {

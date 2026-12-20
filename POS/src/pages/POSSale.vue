@@ -1126,8 +1126,28 @@
 				v-model="showSpgSaveDialog"
 				:mobile="Boolean(mobileRole)"
 				:customer="spgOrderCustomer"
+				:customer-name="cartStore.customer?.customer_name || spgOrderCustomer"
 				:initial="cartStore.posOrderDelivery"
+				:items="cartStore.invoiceItems"
+				:short-items="cartStore.spgShortItems"
+				:split="cartStore.saleSplit"
+				:subtotal="cartStore.subtotal"
+				:discount="Number(cartStore.additionalDiscount) || 0"
+				:grand-total="cartStore.grandTotal"
+				:offer-count="cartStore.appliedOffers.length"
+				:coupon-code="cartStore.appliedCoupon?.code || cartStore.appliedCoupon?.name || ''"
+				:currency="shiftStore.profileCurrency"
+				:suspended="
+					uiStore.showCustomerDialog ||
+					uiStore.showCreateCustomerDialog ||
+					uiStore.showOffersDialog ||
+					uiStore.showCouponDialog
+				"
 				:saving="savingSpgOrder"
+				@pick-customer="uiStore.showCustomerDialog = true"
+				@show-offers="uiStore.showOffersDialog = true"
+				@show-coupon="uiStore.showCouponDialog = true"
+				@release-discounts="releaseSpgDiscounts"
 				@save="handleSaveSpgOrder"
 			/>
 			<SpgOrdersDialog
@@ -2892,6 +2912,35 @@ const showSpgSaveDialog = ref(false);
 const spgOrderCustomer = computed(() => {
 	const customer = cartStore.customer?.name || cartStore.customer;
 	return customer && customer !== shiftStore.profileCustomer ? customer : "";
+});
+
+// SPG "Lepas diskon": offers, coupon, basket discount and row discounts all go
+async function releaseSpgDiscounts() {
+	if (cartStore.appliedOffers.length) await cartStore.removeOffer(null, shiftStore.currentProfile, null);
+	if (cartStore.appliedCoupon) cartStore.removeDiscountFromCart();
+	cartStore.additionalDiscount = 0;
+	cartStore.invoiceItems.forEach((item) => {
+		if (!item.discount_percentage && !item.discount_amount && !item.pricing_rules?.length) return;
+		item.discount_percentage = 0;
+		item.discount_amount = 0;
+		item.pricing_rules = [];
+		item.discount_source = "";
+		cartStore.recalculateItem(item);
+	});
+	cartStore.rebuildIncrementalCache();
+}
+
+// A walk-in gets no offer or coupon: switching the SPG order to one lets go of what was applied
+watch(spgOrderCustomer, async (customer) => {
+	if (customer || !shiftStore.isSpgMode) return;
+	const hadOffers = cartStore.appliedOffers.length > 0;
+	const hadCoupon = Boolean(cartStore.appliedCoupon);
+	if (!hadOffers && !hadCoupon) return;
+	if (hadOffers) await cartStore.removeOffer(null, shiftStore.currentProfile, null);
+	if (cartStore.appliedCoupon) cartStore.removeDiscountFromCart();
+	showWarning(
+		__("Customer Umum tidak bisa memakai penawaran atau kupon, jadi keduanya dilepas. Pilih customer bernama untuk memakainya lagi.")
+	);
 });
 
 // SPG: own Pending orders waiting at the cashier (badge on "Pesanan Saya")

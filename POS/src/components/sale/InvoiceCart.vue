@@ -236,7 +236,7 @@
 
 						<!-- Document Type Card -->
 						<div
-							v-if="settingsStore.allowSalesOrder"
+							v-if="settingsStore.allowSalesOrder && !spgMode"
 							class="flex items-center bg-white border border-gray-200 rounded-xl p-1.5 shadow-sm flex-shrink-0"
 						>
 							<div class="flex items-center bg-gray-100 rounded-lg p-0.5">
@@ -370,7 +370,7 @@
 
 						<!-- Document Type Toggle (Sales Invoice / Sales Order) -->
 						<div
-							v-if="settingsStore.allowSalesOrder"
+							v-if="settingsStore.allowSalesOrder && !spgMode"
 							class="flex items-center bg-gray-100 rounded-xl p-0.5 h-10"
 						>
 							<button
@@ -545,12 +545,12 @@
 
 		<!-- Stock lock: a basket above the territory stock can only be a Pesanan -->
 		<div
-			v-if="cartStore.orderOnlyReason || cartStore.stockLockOfflineNote"
+			v-if="stockBannerText || cartStore.stockLockOfflineNote"
 			class="px-2 py-1.5 border-b border-orange-200 bg-orange-50 text-[11px] leading-snug text-orange-800 space-y-0.5"
 			data-test="order-only-banner"
 		>
-			<p v-if="cartStore.orderOnlyReason" class="font-semibold">
-				{{ cartStore.orderOnlyReason }}
+			<p v-if="stockBannerText" class="font-semibold">
+				{{ stockBannerText }}
 			</p>
 			<p v-if="cartStore.stockLockOfflineNote">{{ cartStore.stockLockOfflineNote }}</p>
 		</div>
@@ -723,7 +723,7 @@
 			</div>
 
 			<!-- Offers & Coupon Buttons -->
-			<div class="cart-promo-row flex gap-2">
+			<div v-if="!spgMode" class="cart-promo-row flex gap-2">
 				<!-- View All Offers Button -->
 				<button
 					type="button"
@@ -1932,6 +1932,7 @@
  * ============================================================================
  */
 import { usePOSCartStore } from "@/stores/posCart";
+import { spgShortReason } from "@/utils/stockValidator";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSOffersStore } from "@/stores/posOffers";
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
@@ -1965,6 +1966,10 @@ function pickSpg(spg) {
 	cartStore.directSalesPerson = spg;
 	spgOpen.value = false;
 }
+// SPG: a short item is still saved; the cashier turns it into a Sales Order
+const stockBannerText = computed(() =>
+	props.spgMode ? spgShortReason(cartStore.spgShortItems) : cartStore.orderOnlyReason
+);
 const showSpgLocked = computed(
 	() => !props.spgMode && Boolean(cartStore.posOrder) && props.items.length > 0
 );

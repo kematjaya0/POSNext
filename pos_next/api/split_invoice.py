@@ -78,15 +78,18 @@ def plan_sale(invoice):
 	items = [dict(row) for row in invoice.get("items") or []]
 	expected = invoice.pop("expected_allocation", None)
 
-	# SPG order rows ship from the warehouse the order locked.
+	# SPG order rows ship from the warehouse the order locked, except rows the
+	# order saved short (no stock locked): those are allocated like cashier rows.
 	if not invoice.get("custom_pos_order"):
 		_allocate_rows(items, profile)
 	else:
 		_validate_sale_warehouses(profile, items)
+		_allocate_short_order_rows(items, profile)
 	if expected is not None:
 		check_allocation(items, expected)
 	for row in items:
 		row.pop("warehouse_manual", None)
+		row.pop("pos_order_short", None)
 
 	company_by_warehouse = dict(
 		frappe.get_all(
@@ -114,6 +117,23 @@ def plan_sale(invoice):
 	groups = [{"company": company, "items": grouped[company]} for company in order]
 	split = bool(groups) and (len(groups) > 1 or groups[0]["company"] != profile.company)
 	return {"groups": groups, "split": split}
+
+
+def _allocate_short_order_rows(items, profile):
+	"""Allocate, in place, the rows of an SPG order flagged ``pos_order_short``
+	(and their add ons); the rows that hold the order's locked stock stay."""
+	short_keys = {row.get("custom_addon_key") for row in items if cint(row.get("pos_order_short"))}
+	short = [
+		row
+		for row in items
+		if cint(row.get("pos_order_short")) or row.get("custom_addon_parent_key") in short_keys - {None}
+	]
+	if not short:
+		return
+	ids = {id(row) for row in short}
+	kept = [row for row in items if id(row) not in ids]
+	_allocate_rows(short, profile)
+	items[:] = kept + short
 
 
 def _allocate_rows(items, profile):

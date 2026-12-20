@@ -170,3 +170,51 @@ describe("orderOnlyReason", () => {
 		expect(orderOnlyReason([])).toBe("");
 	});
 });
+
+describe("SPG short rows", () => {
+	it("a plain pos_order_row is never validated, a pos_order_short row is", async () => {
+		const { shouldValidateItemStock, spgShortReason } = await import("../stockValidator");
+		const base = { item_code: "A", is_stock_item: 1, actual_qty: 3, quantity: 10 };
+		expect(shouldValidateItemStock({ ...base, pos_order_row: true })).toBe(false);
+		expect(shouldValidateItemStock({ ...base, pos_order_row: true, pos_order_short: true })).toBe(true);
+		const short = orderOnlyItems([{ ...base, pos_order_row: true, pos_order_short: true }]);
+		expect(short).toHaveLength(1);
+		expect(orderOnlyItems([{ ...base, pos_order_row: true }])).toEqual([]);
+		expect(spgShortReason(short)).toContain("akan diproses sebagai Sales Order di kasir");
+		expect(spgShortReason([])).toBe("");
+	});
+});
+
+describe("SPG short rows as loaded by the cashier (loadPosOrder)", () => {
+	// loadPosOrder builds rows without is_stock_item / actual_qty / stock_qty
+	const loaded = {
+		item_code: "ITEM0830",
+		item_name: "Semen",
+		quantity: 1,
+		conversion_factor: 1,
+		stock_uom: "Sak",
+		warehouse: "UTAMA - MJP",
+		pos_order_row: true,
+	};
+
+	it("a short row counts even without stock fields, so the basket locks to a Sales Order", async () => {
+		const { shouldValidateItemStock } = await import("../stockValidator");
+		const row = { ...loaded, pos_order_short: true };
+		expect(shouldValidateItemStock(row)).toBe(true);
+		expect(orderOnlyItems([row], () => 0)).toEqual([
+			{ item_code: "ITEM0830", item_name: "Semen", requested: 1, available: 0, uom: "Sak" },
+		]);
+		// stock store has no entry for the item: no stock known = 0
+		expect(orderOnlyItems([row], () => null)).toHaveLength(1);
+	});
+
+	it("stock arrived before payment: the short row no longer locks", () => {
+		expect(orderOnlyItems([{ ...loaded, pos_order_short: true }], () => 5)).toEqual([]);
+	});
+
+	it("a row holding its stock (not short) never counts", async () => {
+		const { shouldValidateItemStock } = await import("../stockValidator");
+		expect(shouldValidateItemStock(loaded)).toBe(false);
+		expect(orderOnlyItems([loaded], () => 0)).toEqual([]);
+	});
+});

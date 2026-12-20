@@ -26,6 +26,13 @@
 									{{ order.customer_name }}
 								</p>
 								<SpgFakturStatus :faktur="order.faktur" />
+								<span
+									v-if="order.ada_kurang_stok"
+									class="mt-1 inline-flex rounded-full bg-[#FBE4E0] px-2 py-0.5 text-xs font-semibold text-[#8F2C1A]"
+									data-test="order-short-badge"
+								>
+									{{ __("{0} barang kurang → Sales Order", [order.kurang_stok_count]) }}
+								</span>
 							</div>
 							<SpgOrderApprovalBadge :status="order.approval_status" />
 						</header>

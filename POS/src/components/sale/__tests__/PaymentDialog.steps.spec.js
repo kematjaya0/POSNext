@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const METHODS = [
 	{ mode_of_payment: "Tunai", type: "Cash", default: 1 },
@@ -234,5 +234,128 @@ describe("PaymentDialog transfer rows", () => {
 		const w = await open({ props: { discountAmount: 5000 } });
 		await addPayment(w, "Tunai", 87000);
 		expect(t(w, "pay-complete").attributes("disabled")).toBeDefined();
+	});
+});
+
+describe("PaymentDialog transaksi checks (Sales Order date, PO number)", () => {
+	const active = (w) => w.find("[role='tab'][aria-selected='true']").attributes("data-step");
+	const order = { allowDoctypeSwitch: true, targetDoctype: "Sales Order" };
+	const setDate = async (w, value) => {
+		await t(w, "delivery-date").setValue(value);
+		await flushPromises();
+	};
+
+	afterEach(() => vi.useRealTimers());
+
+	it("opens a Sales Order with today's local date and no error", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 11, 20, 3, 0, 0));
+		const w = await open({ named: true, props: order });
+		expect(t(w, "delivery-date").element.value).toBe("2026-12-20");
+		expect(t(w, "delivery-date").attributes("min")).toBe("2026-12-20");
+		expect(w.find("[data-step='transaksi']").attributes("data-state")).toBe("done");
+		expect(t(w, "delivery-date-help").text()).toBe("Minggu, 20 Desember 2026");
+	});
+
+	it("yesterday: red step, message under the field, Bayar off, Bayar tap opens Transaksi", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 11, 20, 10, 0, 0));
+		const w = await open({ named: true, props: order });
+		await setDate(w, "2026-12-19");
+		expect(w.find("[data-step='transaksi']").attributes("data-state")).toBe("need");
+		expect(w.find("[data-step='transaksi']").text()).toContain("Belum: Tanggal pengiriman");
+		expect(t(w, "delivery-date-help").text()).toBe(
+			"Tanggal pengiriman 19-12-2026 sudah lewat. Pilih hari ini (20-12-2026) atau tanggal sesudahnya di kotak tanggal di atas."
+		);
+		await w.find("[data-step='bayar']").trigger("click");
+		expect(active(w)).toBe("bayar");
+		expect(t(w, "pay-complete").attributes("disabled")).toBeDefined();
+		await w.vm.completePayment();
+		await flushPromises();
+		expect(active(w)).toBe("transaksi");
+		expect(w.emitted("payment-completed")).toBeUndefined();
+	});
+
+	it("Berikutnya is off while the step is wrong, on again once fixed", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 11, 20, 10, 0, 0));
+		const w = await open({ named: true, props: order });
+		await w.find("[data-step='transaksi']").trigger("click");
+		await setDate(w, "");
+		expect(t(w, "delivery-date-help").text()).toContain("belum diisi");
+		expect(t(w, "step-next").attributes("disabled")).toBeDefined();
+		await setDate(w, "2026-12-21");
+		expect(t(w, "step-next").attributes("disabled")).toBeUndefined();
+	});
+
+	it("a date valid at 23.59 is refused at 00.01", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(2026, 11, 19, 23, 59, 0));
+		const w = await open({ named: true, props: order });
+		expect(t(w, "delivery-date").element.value).toBe("2026-12-19");
+		vi.setSystemTime(new Date(2026, 11, 20, 0, 1, 0));
+		w.vm.refreshToday();
+		await flushPromises();
+		expect(t(w, "delivery-date-help").text()).toContain("sudah lewat");
+		expect(w.find("[data-step='transaksi']").attributes("data-state")).toBe("need");
+	});
+
+	it("a PO number over 140 characters is refused under the field", async () => {
+		const w = await open({ named: true });
+		await t(w, "po-no").setValue("P".repeat(141));
+		expect(t(w, "po-no-help").text()).toContain("141 huruf");
+		expect(w.find("[data-step='transaksi']").attributes("data-state")).toBe("need");
+		await addPayment(w, "Tunai", 87000);
+		expect(t(w, "pay-complete").attributes("disabled")).toBeDefined();
+		await t(w, "po-no").setValue("P".repeat(140));
+		expect(t(w, "po-no-help").classes()).not.toContain("ptf__help--bad");
+		expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
+	});
+
+	it("the hint above Berikutnya opens the wrong step; the message under the field says what to do", async () => {
+		const w = await open({ named: true });
+		await w.find("[data-step='transaksi']").trigger("click");
+		await t(w, "po-no").setValue("P".repeat(150));
+		expect(t(w, "po-no-help").text()).toContain("Hapus 10 huruf");
+		await w.find("[data-step='diskon']").trigger("click");
+		expect(t(w, "step-fix").text()).toBe("Perbaiki nomor PO di langkah Transaksi →");
+		await t(w, "step-fix").trigger("click");
+		expect(active(w)).toBe("transaksi");
+	});
+
+	it("the hint also sits above Bayar and counts more problems", async () => {
+		const w = await open({ named: true, props: order });
+		await w.find("[data-step='transaksi']").trigger("click");
+		await t(w, "po-no").setValue("P".repeat(150));
+		await t(w, "delivery-date").setValue("2020-01-01");
+		await flushPromises();
+		await w.find("[data-step='bayar']").trigger("click");
+		expect(t(w, "step-fix").text()).toBe("Perbaiki tanggal pengiriman di langkah Transaksi → dan 1 lainnya");
+		await t(w, "step-fix").trigger("click");
+		expect(active(w)).toBe("transaksi");
+	});
+
+	it("no hint while everything is fine", async () => {
+		const w = await open({ named: true });
+		await w.find("[data-step='transaksi']").trigger("click");
+		expect(t(w, "step-fix").exists()).toBe(false);
+	});
+
+	it("a walk-in discount shows its message once in the Bayar panel", async () => {
+		const w = await open({ props: { discountAmount: 5000 } });
+		await addPayment(w, "Tunai", 87000);
+		await w.find("[data-step='bayar']").trigger("click");
+		const text = t(w, "pay-messages").text();
+		expect(text.match(/Pelanggan umum tidak mendapat diskon/g) || []).toHaveLength(0);
+		expect(text).toContain("Transaksi belum lengkap: Diskon untuk pelanggan umum");
+		await w.find("[data-step='transaksi']").trigger("click");
+		expect(t(w, "umum-problem").text()).toContain("Hapus diskon, kupon, atau promo dari keranjang");
+	});
+
+	it("other steps stay open through the step bar while Transaksi is wrong", async () => {
+		const w = await open({ named: true });
+		await t(w, "po-no").setValue("P".repeat(150));
+		await w.find("[data-step='diskon']").trigger("click");
+		expect(active(w)).toBe("diskon");
 	});
 });

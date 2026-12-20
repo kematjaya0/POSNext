@@ -247,6 +247,15 @@
 			</ToggleSwitch>
 
 			<button
+				v-if="panel.fix && !panel.canPay"
+				type="button"
+				class="pay-fix"
+				data-test="step-fix"
+				@click="$emit('go', panel.fix.stepId)"
+			>
+				{{ panel.fix.text }}
+			</button>
+			<button
 				type="button"
 				class="pay-primary"
 				:disabled="!panel.canPay"
@@ -726,5 +735,17 @@ async function copy(row) {
 .pay-hint {
 	font-size: 14px;
 	color: var(--soft);
+}
+.pay-fix {
+	width: 100%;
+	margin-bottom: 8px;
+	padding: 10px 12px;
+	border: 1px solid #fca5a5;
+	border-radius: 8px;
+	background: #fef2f2;
+	color: #b91c1c;
+	font-size: 14px;
+	font-weight: 600;
+	text-align: left;
 }
 </style>

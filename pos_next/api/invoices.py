@@ -1522,7 +1522,10 @@ def update_invoice(data):
 			and pos_profile
 			and data.get("items")
 			and not cint(data.get("is_return"))
-			and not data.get("custom_pos_order")
+			and (
+				not data.get("custom_pos_order")
+				or any(cint(row.get("pos_order_short")) for row in data["items"])
+			)
 			and not frappe.flags.get("pos_next_sale_planned")
 		):
 			from pos_next.api.split_invoice import plan_sale

@@ -233,12 +233,17 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	// to the local allocation.
 	const isOrder = computed(() => targetDoctype.value === "Sales Order");
 	const allocationRequest = computed(() => {
-		if (posOrder.value) return null;
+		// An SPG order locked its stock: only the rows it saved short (no lock) are
+		// allocated by the server; the others keep the order's own warehouses.
+		const cartRows = posOrder.value
+			? invoiceItems.value.filter((row) => row.pos_order_short)
+			: invoiceItems.value;
+		if (!cartRows.length) return null;
 		const needed = isOrder.value
-			? needsOrderAllocation(invoiceItems.value, stockStore.scope, stockStore.getOrderCompany)
-			: needsAllocation(invoiceItems.value, stockStore.scope);
+			? needsOrderAllocation(cartRows, stockStore.scope, stockStore.getOrderCompany)
+			: needsAllocation(cartRows, stockStore.scope);
 		if (!needed) return null;
-		const rows = invoiceItems.value.map((row) => ({
+		const rows = cartRows.map((row) => ({
 			item_code: row.item_code,
 			qty: Number(row.quantity ?? row.qty) || 0,
 			uom: row.uom,
@@ -249,12 +254,20 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			batch_no: row.batch_no,
 			serial_no: row.serial_no,
 		}));
-		if (!rows.length) return null;
 		const stock = rows.map((row) => stockStore.getStockByWarehouse(row.item_code));
 		const method = isOrder.value
 			? "pos_next.api.split_invoice.preview_order_allocation"
 			: "pos_next.api.split_invoice.preview_allocation";
-		return { rows, method, signature: JSON.stringify([posProfile.value, method, rows, stock]) };
+		// Cart index of each row sent, to put the answer back in cart order
+		const indexes = posOrder.value
+			? invoiceItems.value.flatMap((row, index) => (row.pos_order_short ? [index] : []))
+			: null;
+		return {
+			rows,
+			method,
+			indexes,
+			signature: JSON.stringify([posProfile.value, method, rows, stock]),
+		};
 	});
 	const serverAllocation = ref({ signature: null, rows: null });
 	let allocationTimer = null;
@@ -270,7 +283,14 @@ export const usePOSCartStore = defineStore("posCart", () => {
 						pos_profile: posProfile.value,
 						items: JSON.stringify(request.rows),
 					});
-					const rows = response?.message || response;
+					let rows = response?.message || response;
+					if (request.indexes) {
+						const sparse = [];
+						request.indexes.forEach((cartIndex, i) => {
+							sparse[cartIndex] = rows?.[i];
+						});
+						rows = sparse;
+					}
 					serverAllocation.value = { signature: request.signature, rows };
 				} catch (error) {
 					console.warn("preview_allocation failed", error);
@@ -342,6 +362,14 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		});
 	});
 	const orderOnlyReason = computed(() => buildOrderOnlyReason(orderOnlyShort.value));
+	// SPG: short items of the basket whatever the profile's Sales Order setting
+	// (the order is saved anyway; the cashier turns the short part into a Sales Order)
+	const spgShortItems = computed(() =>
+		orderOnlyItems(invoiceItems.value, (itemCode) => {
+			const entry = stockStore.server?.get?.(itemCode);
+			return entry ? (Number(entry.qty) || 0) + (Number(entry.outside) || 0) : null;
+		})
+	);
 	// "Sales Order" while the stock forces it, else null (the cashier chooses)
 	const lockedDoctype = computed(() => (orderOnlyShort.value.length ? "Sales Order" : null));
 	// Offline: the lock rests on the last stock copy. offlineState is a plain
@@ -3055,6 +3083,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		enforceStock,
 		orderOnlyShort,
 		orderOnlyReason,
+		spgShortItems,
 		lockedDoctype,
 		stockLockOfflineNote,
 		targetDoctype,

@@ -206,8 +206,8 @@ describe("SpgOrdersPage", () => {
 			method === "nextend.pos_order.get_my_orders" ? groupOrders : null,
 		)
 		const parts = [
-			{ name: "SPO-261215-0001", label: "Nota PPN", abbr: "MJP", is_pkp: true, total_taxes_and_charges: 20018.02, grand_total: 202000 },
-			{ name: "SPO-261215-0002", label: "Nota Non PPN", abbr: "BISC", is_pkp: false, total_taxes_and_charges: 0, grand_total: 45000 },
+			{ name: "SPO-261215-0001", company: "MAJU JAYA PT", label: "Nota PPN", abbr: "MJP", is_pkp: true, total_taxes_and_charges: 20018.02, grand_total: 202000 },
+			{ name: "SPO-261215-0002", company: "BUANA INDAH SENTOSA, CV", label: "Nota Non PPN", abbr: "BISC", is_pkp: false, total_taxes_and_charges: 0, grand_total: 45000 },
 		]
 		const w = await mountPage({
 			highlight: order("SPO-261215-0001", {
@@ -221,12 +221,32 @@ describe("SpgOrdersPage", () => {
 		expect(names[0]).toBe("SPG-261215-0001")
 		const card = w.find("[data-order='SPG-261215-0001']")
 		expect(card.find("#grup").exists()).toBe(true)
-		const rows = card.findAll("[data-test='order-part']").map((e) => e.text())
-		expect(rows[0]).toContain("Nota PPN")
+		const rows = card.findAll("[data-test='company-total']").map((e) => e.text())
+		expect(rows).toHaveLength(2)
+		expect(rows[0]).toContain("PT")
+		expect(rows[0]).toContain("202,000")
 		expect(rows[0]).toContain("termasuk PPN")
-		expect(rows[1]).toContain("Nota Non PPN")
+		expect(rows[1]).toContain("CV")
+		expect(rows[1]).toContain("45,000")
 		expect(rows[1]).not.toContain("termasuk PPN")
-		expect(card.find("[data-test='order-total']").text()).toContain("Total keseluruhan")
+		expect(card.find("[data-test='company-totals']").text()).toContain("Dibayar terpisah per nota")
+		expect(card.find("[data-test='company-total-all']").text()).toContain("Total keseluruhan")
+		expect(card.find("[data-test='company-total-all']").text()).toContain("247,000")
+	})
+
+	it("shows the code as text right under the QR with the hint for the cashier's search", async () => {
+		const groupOrders = [order("SPG-261215-0001")]
+		call.mockImplementation(async (method) =>
+			method === "nextend.pos_order.get_my_orders" ? groupOrders : null,
+		)
+		const w = await mountPage({
+			highlight: order("SPO-261215-0001", { kode: "SPG-261215-0001", qr_svg: "<svg id='grup'/>" }),
+		})
+		const card = w.find("[data-order='SPG-261215-0001']")
+		const html = card.html()
+		expect(html.indexOf("data-test=\"order-qr\"")).toBeLessThan(html.indexOf("data-test=\"order-code\""))
+		expect(card.find("[data-test='order-code']").text()).toBe("SPG-261215-0001")
+		expect(card.find("[data-test='order-code-hint']").text()).toContain("Ketik kode ini di pencarian pesanan kasir")
 	})
 
 	it("loads the QR of another order on demand", async () => {

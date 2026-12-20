@@ -385,6 +385,31 @@ class TestAllocateRows(unittest.TestCase):
 			[("TOKO", 2), ("LUAR", 1)],
 		)
 
+	def test_short_order_row_is_allocated_but_locked_order_row_stays(self):
+		from pos_next.api.split_invoice import _allocate_short_order_rows
+
+		rows = [
+			self.row(qty=1, warehouse="TOKO", pos_order_short=1),
+			self.row(qty=2, warehouse="TOKO"),
+		]
+		with patch.object(split_invoice, "_allocate_rows", side_effect=self._move_to_gudang):
+			_allocate_short_order_rows(rows, SimpleNamespace(name="Kasir"))
+		self.assertEqual([(r["warehouse"], r["qty"]) for r in rows], [("TOKO", 2), ("GUDANG", 1)])
+
+	@staticmethod
+	def _move_to_gudang(rows, profile):
+		for row in rows:
+			row["warehouse"] = "GUDANG"
+
+	def test_order_without_short_rows_is_left_alone(self):
+		from pos_next.api.split_invoice import _allocate_short_order_rows
+
+		rows = [self.row(qty=2, warehouse="TOKO")]
+		with patch.object(split_invoice, "_allocate_rows") as allocate:
+			_allocate_short_order_rows(rows, SimpleNamespace(name="Kasir"))
+		allocate.assert_not_called()
+		self.assertEqual(rows[0]["warehouse"], "TOKO")
+
 	def test_add_on_ships_from_its_base_rows_first_chunk(self):
 		rows = [
 			self.row(warehouse="GUDANG", custom_addon_key="k"),

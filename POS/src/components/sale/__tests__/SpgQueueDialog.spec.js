@@ -14,6 +14,7 @@ vi.mock("@/composables/useToast", () => ({
 vi.mock("@/composables/useConfirm", () => ({ confirmAction: vi.fn(async () => true) }));
 vi.mock("frappe-ui", () => ({
 	Dialog: { template: "<div><slot name='body-content' /></div>" },
+	FeatherIcon: { template: "<i />" },
 	Button: {
 		template: '<button @click="$emit(\'click\')"><slot /></button>',
 		emits: ["click"],

@@ -32,6 +32,10 @@ describe("parsePosOrderCode", () => {
 		});
 	});
 
+	it("recognises a group code typed with spaces", () => {
+		expect(parsePosOrderCode(" spg 261215 0001 ").name).toBe("SPG-261215-0001");
+	});
+
 	it("names a group QR by its group code", () => {
 		const payload = { ...JSON.parse(QR), g: "SPG-260927-0001" };
 		const code = parsePosOrderCode(JSON.stringify(payload));

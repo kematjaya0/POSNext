@@ -40,6 +40,13 @@
 						{{ order.customer_name }}
 					</p>
 					<SpgFakturStatus :faktur="order.faktur" />
+					<span
+									v-if="order.ada_kurang_stok"
+									class="mt-1 inline-flex rounded-full bg-[#FBE4E0] px-2 py-0.5 text-xs font-semibold text-[#8F2C1A]"
+									data-test="order-short-badge"
+								>
+									{{ __("{0} barang kurang → Sales Order", [order.kurang_stok_count]) }}
+								</span>
 				</div>
 				<SpgOrderApprovalBadge :status="order.approval_status" />
 			</header>
@@ -69,35 +76,27 @@
 				data-test="order-qr"
 				v-html="qrOf(order)"
 			/>
-			<!-- Same split as the printed slip: one nota per company, then the total -->
-			<div
-				v-if="qrOf(order) && detailOf(order)?.parts?.length"
-				class="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm"
-				data-test="order-parts"
-			>
-				<div
-					v-for="part in detailOf(order).parts"
-					:key="part.name"
-					class="flex items-start justify-between gap-2 py-1"
-					data-test="order-part"
+			<!-- Text of the QR: typed in the cashier's order search when the camera fails -->
+			<div v-if="qrOf(order)" class="mt-2 text-center" data-test="order-code-box">
+				<p
+					class="break-all font-mono text-xl font-bold tracking-wider text-[#36414C]"
+					data-test="order-code"
 				>
-					<span>
-						{{ part.label }}
-						<span v-if="part.abbr" class="text-xs text-[#5F6B78]">({{ part.abbr }})</span>
-						<span v-if="part.is_pkp" class="block text-xs text-[#5F6B78]">
-							{{ __("termasuk PPN {0}", [formatCurrency(part.total_taxes_and_charges, currency)]) }}
-						</span>
-					</span>
-					<span class="font-medium tabular-nums">{{ formatCurrency(part.grand_total, currency) }}</span>
-				</div>
-				<div
-					class="mt-1 flex justify-between border-t border-gray-200 pt-1.5 font-semibold"
-					data-test="order-total"
-				>
-					<span>{{ __("Total keseluruhan") }}</span>
-					<span class="tabular-nums">{{ formatCurrency(detailOf(order).grand_total, currency) }}</span>
-				</div>
+					{{ detailOf(order)?.kode || order.name }}
+				</p>
+				<p class="mt-0.5 text-xs text-[#5F6B78]" data-test="order-code-hint">
+					{{ __("Ketik kode ini di pencarian pesanan kasir bila kamera bermasalah") }}
+				</p>
 			</div>
+			<!-- One nota per company, paid separately -->
+			<SpgCompanyTotals
+				v-if="qrOf(order) && detailOf(order)?.parts?.length"
+				class="mt-3"
+				:groups="partsToGroups(detailOf(order).parts, ppnNote)"
+				:total="Number(detailOf(order).grand_total) || 0"
+				:currency="currency"
+				:min-groups="1"
+			/>
 
 			<SpgTransferInfo :order-name="order.name" :currency="currency" :pos-profile="posProfile" />
 
@@ -151,6 +150,7 @@
 import ConfirmSheet from "@/components/mobile/ConfirmSheet.vue"
 import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
+import SpgCompanyTotals from "@/components/sale/SpgCompanyTotals.vue"
 import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue"
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue"
 import SpgTransferInfo from "@/components/sale/SpgTransferInfo.vue"
@@ -158,6 +158,7 @@ import { useToast } from "@/composables/useToast"
 import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency"
+import { partsToGroups } from "@/utils/spgOrderSummary"
 import { computed, onMounted, reactive, ref } from "vue"
 
 const props = defineProps({
@@ -193,6 +194,10 @@ const sortedOrders = computed(() =>
 
 function errorMessage(error, fallback) {
 	return error?.messages?.[0] || error?.message || fallback
+}
+
+function ppnNote(part) {
+	return __("termasuk PPN {0}", [formatCurrency(part.total_taxes_and_charges, props.currency)])
 }
 
 function detailOf(order) {

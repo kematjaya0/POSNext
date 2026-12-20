@@ -27,7 +27,8 @@ export function saleRowKey(row) {
  * @param {SaleScope} scope
  */
 export function isAutoAllocated(row, scope) {
-	if (row.pos_order_row) return false;
+	// A short SPG order row locked no stock: it is allocated like any cashier row
+	if (row.pos_order_row && !row.pos_order_short) return false;
 	if (row.batch_no || row.serial_no) return false;
 	// A warehouse outside the branch only comes in when the cashier picked it
 	return (

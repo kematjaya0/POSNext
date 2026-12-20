@@ -1,8 +1,8 @@
 <template>
 	<Dialog v-model="show" :options="{ title: __('Sales Order Aktif'), size: '4xl' }">
 		<template #body-content>
-			<div class="flex flex-col gap-3 text-start">
-				<p class="text-xs text-gray-600">
+			<div class="flex flex-col gap-4 text-start text-gray-900">
+				<p class="text-sm leading-relaxed text-gray-600">
 					{{
 						__(
 							"Pilih Sales Order dari daftar, atau ketik/pindai kode grupnya. Isi qty yang dikirim sekarang; sisanya bisa dikirim lain kali. Uang muka dikurangi otomatis."
@@ -13,130 +13,180 @@
 				<!-- Selesai -->
 				<div
 					v-if="hasil"
-					class="rounded-lg bg-green-50 border border-green-200 p-3 flex flex-col gap-2"
+					class="rounded-xl bg-green-50 border border-green-200 p-4 flex flex-col gap-3"
 				>
-					<div class="text-sm font-semibold text-green-800">
-						{{ __("Nota untuk grup {0} sudah dibuat.", [hasil.kode_grup]) }}
-					</div>
-					<div v-if="Number(hasil.change_amount) > 0" class="text-sm text-green-800">
-						{{ __("Kembalian {0}", [formatCurrency(hasil.change_amount)]) }}
-					</div>
-					<div v-if="hasil.terakhir" class="text-sm text-green-800">
-						{{ __("Semua barang pesanan sudah dikirim.") }}
-					</div>
-					<div v-for="row in hasil.dilunasi || []" :key="row.name" class="text-xs text-green-800">
-						{{ __("Nota {0} dilunasi {1}", [row.name, formatCurrency(row.amount)]) }}
+					<div class="flex items-start gap-3">
+						<span
+							class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-green-600 text-white"
+						>
+							<FeatherIcon name="check" class="h-5 w-5" aria-hidden="true" />
+						</span>
+						<div class="flex flex-col gap-0.5">
+							<div class="text-base font-semibold text-green-900">
+								{{ __("Nota untuk grup {0} sudah dibuat.", [hasil.kode_grup]) }}
+							</div>
+							<div
+								v-if="Number(hasil.change_amount) > 0"
+								class="text-sm text-green-800 tabular-nums"
+							>
+								{{ __("Kembalian {0}", [formatCurrency(hasil.change_amount)]) }}
+							</div>
+							<div v-if="hasil.terakhir" class="text-sm text-green-800">
+								{{ __("Semua barang pesanan sudah dikirim.") }}
+							</div>
+							<div
+								v-for="row in hasil.dilunasi || []"
+								:key="row.name"
+								class="text-sm text-green-800 tabular-nums"
+							>
+								{{ __("Nota {0} dilunasi {1}", [row.name, formatCurrency(row.amount)]) }}
+							</div>
+						</div>
 					</div>
 					<div class="flex flex-wrap gap-2">
 						<Button
 							v-for="invoice in hasil.invoices"
 							:key="invoice.name"
-							variant="subtle"
+							variant="outline"
+							size="lg"
 							@click="emit('print-invoice', invoice.name)"
 						>
+							<template #prefix><FeatherIcon name="printer" class="h-4 w-4" /></template>
 							{{ __("Cetak {0}", [invoice.name]) }}
 						</Button>
-						<Button variant="solid" @click="kembaliSetelahBayar">{{
-							__("Sales Order lain")
-						}}</Button>
+						<Button variant="solid" theme="blue" size="lg" @click="kembaliSetelahBayar">
+							<template #prefix><FeatherIcon name="list" class="h-4 w-4" /></template>
+							{{ __("Sales Order lain") }}
+						</Button>
 					</div>
 				</div>
 
 				<template v-else>
 					<!-- Kode grup -->
-					<div class="flex flex-col gap-1">
-						<label class="text-xs font-semibold text-gray-700" for="ap-kode">
+					<div class="flex flex-col gap-1.5">
+						<label class="text-sm font-semibold text-gray-800" for="ap-kode">
 							{{ __("Kode grup pesanan") }}
 						</label>
 						<div class="flex gap-2">
-							<input
-								id="ap-kode"
-								v-model="kode"
-								type="text"
-								class="h-10 flex-1 text-sm border border-gray-300 rounded px-3 font-mono"
-								:placeholder="__('Contoh: SOG5-ABC123')"
-								:disabled="loading"
-								@keyup.enter="cari"
-							/>
+							<div class="relative flex-1">
+								<FeatherIcon
+									name="search"
+									class="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
+									aria-hidden="true"
+								/>
+								<input
+									id="ap-kode"
+									v-model="kode"
+									type="text"
+									class="h-10 w-full rounded-lg border border-gray-300 bg-white ps-9 pe-3 font-mono text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+									:placeholder="__('Contoh: SOG5-ABC123')"
+									:disabled="loading"
+									@keyup.enter="cari"
+								/>
+							</div>
 							<Button
 								variant="solid"
+								theme="blue"
+								size="lg"
+								class="min-w-24"
 								:loading="loading"
 								:disabled="!kode.trim() || loading"
 								@click="cari"
 							>
+								<template #prefix><FeatherIcon name="search" class="h-4 w-4" /></template>
 								{{ __("Cari") }}
 							</Button>
 						</div>
 						<p
 							v-if="error"
-							class="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5"
+							class="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
 						>
-							{{ error }}
+							<FeatherIcon name="alert-circle" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+							<span>{{ error }}</span>
 						</p>
 					</div>
 
 					<!-- Sales Order aktif cabang ini: klik untuk ditagih jadi nota -->
 					<section v-if="!grup" class="flex flex-col gap-2">
 						<div class="flex items-center justify-between gap-2">
-							<h3 class="text-sm font-semibold text-gray-800">
+							<h3 class="text-base font-semibold text-gray-900">
 								{{ __("Sales Order aktif cabang ini") }}
 							</h3>
-							<Button variant="subtle" :loading="loadingDaftar" @click="muatDaftar">
+							<Button variant="outline" size="lg" :loading="loadingDaftar" @click="muatDaftar">
+								<template #prefix><FeatherIcon name="refresh-cw" class="h-4 w-4" /></template>
 								{{ __("Muat ulang") }}
 							</Button>
 						</div>
-						<p v-if="errorDaftar" class="text-xs text-red-700">{{ errorDaftar }}</p>
+						<p
+							v-if="errorDaftar"
+							class="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+						>
+							<FeatherIcon name="alert-circle" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+							<span>{{ errorDaftar }}</span>
+						</p>
 						<p
 							v-else-if="!loadingDaftar && !daftarTampil.length"
-							class="text-xs text-gray-500"
+							class="rounded-lg border border-dashed border-gray-300 px-3 py-6 text-center text-sm text-gray-500"
 						>
 							{{ __("Tidak ada Sales Order aktif.") }}
 						</p>
-						<div v-else class="max-h-80 overflow-y-auto rounded-lg border border-gray-200">
-							<table class="w-full text-xs">
-								<thead class="sticky top-0 bg-gray-50 text-gray-500">
-									<tr>
-										<th class="text-start px-2 py-1.5">{{ __("Kode grup") }}</th>
-										<th class="text-start px-2 py-1.5">{{ __("Customer") }}</th>
-										<th class="text-start px-2 py-1.5">{{ __("Tgl kirim") }}</th>
-										<th class="text-end px-2 py-1.5">{{ __("Total") }}</th>
-										<th class="text-end px-2 py-1.5">{{ __("Sisa") }}</th>
+						<div v-else class="max-h-96 overflow-y-auto rounded-xl border border-gray-200">
+							<table class="w-full text-sm">
+								<thead class="sticky top-0 bg-gray-50 text-gray-600">
+									<tr class="border-b border-gray-200">
+										<th class="text-start font-semibold px-3 py-2.5">{{ __("Kode grup") }}</th>
+										<th class="text-start font-semibold px-3 py-2.5">{{ __("Customer") }}</th>
+										<th class="text-start font-semibold px-3 py-2.5">{{ __("Tgl kirim") }}</th>
+										<th class="text-end font-semibold px-3 py-2.5">{{ __("Total") }}</th>
+										<th class="text-end font-semibold px-3 py-2.5">{{ __("Sisa") }}</th>
+										<th class="w-8 px-1"></th>
 									</tr>
 								</thead>
 								<tbody>
 									<tr
 										v-for="row in daftarTampil"
 										:key="row.kode_grup"
-										class="border-t border-gray-100 cursor-pointer hover:bg-indigo-50"
+										class="group border-t border-gray-100 cursor-pointer hover:bg-blue-50 focus:bg-blue-50 focus:outline-none"
 										tabindex="0"
 										@click="pilih(row)"
 										@keyup.enter="pilih(row)"
 									>
-										<td class="px-2 py-2">
-											<div class="font-mono font-semibold">
-												{{ row.kode_grup }}
+										<td class="px-3 py-3">
+											<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+												<span class="font-mono font-semibold">{{ row.kode_grup }}</span>
 												<span
 													v-if="row.perlu_cek"
 													data-test="badge-perlu-cek"
-													class="ms-1 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800"
-													>{{ __("Perlu Dicek") }}</span
+													class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
 												>
+													<FeatherIcon name="alert-triangle" class="h-3 w-3" aria-hidden="true" />
+													{{ __("Perlu Dicek") }}
+												</span>
 												<span
 													v-if="row.status_tutup"
 													data-test="badge-tutup"
-													class="ms-1 rounded-full bg-red-100 px-1.5 text-[10px] font-bold text-red-800"
-													>{{ __("Ditutup: {0}", [__(row.status_tutup)]) }}</span
+													class="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800"
 												>
+													<FeatherIcon name="lock" class="h-3 w-3" aria-hidden="true" />
+													{{ __("Ditutup: {0}", [__(row.status_tutup)]) }}
+												</span>
 											</div>
-											<div class="text-[11px] text-gray-500">
+											<div class="mt-0.5 text-xs text-gray-500">
 												{{ row.orders.map((o) => o.name).join(" + ") }}
 											</div>
 										</td>
-										<td class="px-2 py-2">{{ row.customer_name }}</td>
-										<td class="px-2 py-2">{{ row.delivery_date || "-" }}</td>
-										<td class="px-2 py-2 text-end">{{ formatCurrency(row.total) }}</td>
-										<td class="px-2 py-2 text-end font-semibold">
+										<td class="px-3 py-3">{{ row.customer_name }}</td>
+										<td class="px-3 py-3 tabular-nums text-gray-700">
+											{{ row.delivery_date || "-" }}
+										</td>
+										<td class="px-3 py-3 text-end tabular-nums text-gray-600">
+											{{ formatCurrency(row.total) }}
+										</td>
+										<td class="px-3 py-3 text-end tabular-nums font-semibold text-gray-900">
 											{{ formatCurrency(row.sisa) }}
+										</td>
+										<td class="px-1 text-gray-400 group-hover:text-blue-600">
+											<FeatherIcon name="chevron-right" class="h-4 w-4" aria-hidden="true" />
 										</td>
 									</tr>
 								</tbody>
@@ -146,52 +196,65 @@
 
 					<!-- Pesanan dalam grup -->
 					<template v-if="grup">
-						<button
-							type="button"
-							class="self-start text-xs text-indigo-700 hover:underline"
-							@click="kembali"
-						>
-							&larr; {{ __("Kembali ke daftar Sales Order") }}
-						</button>
-						<div
-							class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 rounded bg-gray-50 border border-gray-200 px-3 py-2"
-						>
-							<span
-								>{{ __("Customer") }}:
-								<b class="text-gray-900">{{ customer }}</b></span
-							>
-							<SpgFakturStatus :faktur="grup.faktur" />
-							<span
-								>{{ __("Sisa tagihan pesanan") }}:
-								<b class="text-gray-900">{{ formatCurrency(totalSisa) }}</b></span
-							>
-							<span
-								class="font-semibold"
-								:class="grup.is_cicilan ? 'text-blue-700' : 'text-gray-700'"
-								>{{
-									grup.is_cicilan
-										? __("Customer boleh cicil")
-										: __("Customer ini tidak diperbolehkan cicil")
-								}}</span
-							>
-							<span
-								>{{ __("Sudah uang muka") }}:
-								<b class="text-gray-900">{{
-									formatCurrency(totalUangMuka)
-								}}</b></span
-							>
+						<Button class="self-start" variant="ghost" size="lg" @click="kembali">
+							<template #prefix><FeatherIcon name="arrow-left" class="h-4 w-4" /></template>
+							{{ __("Kembali ke daftar Sales Order") }}
+						</Button>
+						<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 flex flex-col gap-3">
+							<div class="grid grid-cols-3 gap-3">
+								<div class="flex flex-col gap-0.5">
+									<span class="text-xs text-gray-500">{{ __("Customer") }}</span>
+									<b class="text-base font-semibold text-gray-900">{{ customer }}</b>
+								</div>
+								<div class="flex flex-col gap-0.5">
+									<span class="text-xs text-gray-500">{{ __("Sisa tagihan pesanan") }}</span>
+									<b class="text-base font-semibold tabular-nums text-gray-900">{{ formatCurrency(totalSisa) }}</b>
+								</div>
+								<div class="flex flex-col gap-0.5">
+									<span class="text-xs text-gray-500">{{ __("Sudah uang muka") }}</span>
+									<b class="text-base font-semibold tabular-nums text-gray-900">{{
+										formatCurrency(totalUangMuka)
+									}}</b>
+								</div>
+							</div>
+							<div class="flex flex-wrap items-center gap-2">
+								<span
+									class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold"
+									:class="
+										grup.is_cicilan
+											? 'bg-blue-100 text-blue-800'
+											: 'bg-gray-200 text-gray-700'
+									"
+								>
+									<FeatherIcon
+										:name="grup.is_cicilan ? 'check-circle' : 'slash'"
+										class="h-3.5 w-3.5"
+										aria-hidden="true"
+									/>
+									{{
+										grup.is_cicilan
+											? __("Customer boleh cicil")
+											: __("Customer ini tidak diperbolehkan cicil")
+									}}
+								</span>
+								<SpgFakturStatus :faktur="grup.faktur" />
+							</div>
 						</div>
 
 						<!-- SO from the offline queue that no longer matched on sync (nextend Perlu Dicek) -->
 						<div
 							v-if="grup.perlu_cek"
 							data-test="perlu-cek"
-							class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 flex flex-col gap-1"
+							class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex flex-col gap-2"
 						>
-							<div class="font-semibold">{{ __("Perlu Dicek") }}</div>
+							<div class="flex items-center gap-2 font-semibold">
+								<FeatherIcon name="alert-triangle" class="h-4 w-4" aria-hidden="true" />
+								{{ __("Perlu Dicek") }}
+							</div>
 							<p class="whitespace-pre-line">{{ grup.catatan_cek }}</p>
 							<div v-if="grup.boleh_tandai_cek">
-								<Button variant="subtle" :loading="menandai" @click="tandaiDicek">
+								<Button variant="outline" size="lg" :loading="menandai" @click="tandaiDicek">
+									<template #prefix><FeatherIcon name="check" class="h-4 w-4" /></template>
 									{{ __("Sudah dicek") }}
 								</Button>
 							</div>
@@ -204,9 +267,12 @@
 						<div
 							v-if="grup.dibekukan"
 							data-test="tutup-beku"
-							class="rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-900 flex flex-col gap-2"
+							class="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900 flex flex-col gap-3"
 						>
-							<div class="font-semibold">{{ __(grup.status_tutup) }}</div>
+							<div class="flex items-center gap-2 font-semibold">
+								<FeatherIcon name="lock" class="h-4 w-4" aria-hidden="true" />
+								{{ __(grup.status_tutup) }}
+							</div>
 							<p>{{ grup.pesan_beku }}</p>
 							<template v-if="grup.boleh_putuskan_tutup">
 								<PilihanDana
@@ -219,28 +285,37 @@
 									v-model="alasanTolak"
 									data-test="alasan-tolak"
 									rows="2"
-									class="w-full text-sm border border-gray-300 rounded px-2 py-1.5 bg-white"
+									class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
 									:placeholder="__('Alasan menolak (wajib bila ditolak)')"
 								/>
-								<p v-if="alasanSetujuiNonaktif" class="text-amber-800" data-test="alasan-setujui">
+								<p
+									v-if="alasanSetujuiNonaktif"
+									class="text-amber-800"
+									data-test="alasan-setujui"
+								>
 									{{ alasanSetujuiNonaktif }}
 								</p>
-								<div class="flex gap-2">
+								<div class="flex flex-wrap gap-2">
 									<Button
 										variant="solid"
+										theme="red"
+										size="lg"
 										data-test="setujui-tutup"
 										:loading="memutuskan"
 										:disabled="Boolean(alasanSetujuiNonaktif)"
 										@click="putuskanTutup('setujui')"
 									>
+										<template #prefix><FeatherIcon name="check" class="h-4 w-4" /></template>
 										{{ __("Setujui Tutup") }}
 									</Button>
 									<Button
-										variant="subtle"
+										variant="outline"
+										size="lg"
 										:loading="memutuskan"
 										:disabled="!alasanTolak.trim()"
 										@click="putuskanTutup('tolak')"
 									>
+										<template #prefix><FeatherIcon name="x" class="h-4 w-4" /></template>
 										{{ __("Tolak") }}
 									</Button>
 								</div>
@@ -259,14 +334,17 @@
 						<div
 							v-else-if="grup.status_tutup === 'Ditolak'"
 							data-test="tutup-ditolak"
-							class="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700"
+							class="flex items-start gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700"
 						>
-							{{ __("Pengajuan tutup terakhir ditolak: {0}", [grup.alasan_tolak_tutup || "-"]) }}
+							<FeatherIcon name="info" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+							<span>{{
+								__("Pengajuan tutup terakhir ditolak: {0}", [grup.alasan_tolak_tutup || "-"])
+							}}</span>
 						</div>
 						<div
 							v-if="formTutup && !grup.dibekukan"
 							data-test="form-tutup"
-							class="rounded-lg border border-red-200 p-3 flex flex-col gap-2 text-xs"
+							class="rounded-xl border border-red-200 bg-red-50/50 p-3 flex flex-col gap-3 text-sm"
 						>
 							<p class="text-gray-700">
 								{{
@@ -279,48 +357,62 @@
 								v-model="alasanTutup"
 								data-test="alasan-tutup"
 								rows="2"
-								class="w-full text-sm border border-gray-300 rounded px-2 py-1.5"
+								class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
 								:placeholder="__('Alasan tutup pesanan (wajib)')"
 							/>
-							<div class="flex gap-2">
+							<div class="flex flex-wrap gap-2">
 								<Button
 									variant="solid"
+									theme="red"
+									size="lg"
 									:loading="mengajukan"
 									:disabled="!alasanTutup.trim()"
 									@click="ajukanTutup"
 								>
+									<template #prefix><FeatherIcon name="send" class="h-4 w-4" /></template>
 									{{ __("Ajukan Tutup") }}
 								</Button>
-								<Button variant="subtle" @click="formTutup = false">{{ __("Batal") }}</Button>
+								<Button variant="outline" size="lg" @click="formTutup = false">
+									<template #prefix><FeatherIcon name="x" class="h-4 w-4" /></template>
+									{{ __("Batal") }}
+								</Button>
 							</div>
 						</div>
 
 						<section
 							v-for="order in grup.orders"
 							:key="order.name"
-							class="rounded-lg border border-gray-200 p-3 flex flex-col gap-2"
+							class="rounded-xl border border-gray-200 overflow-hidden"
 						>
-							<div class="flex flex-wrap items-center justify-between gap-2">
+							<div
+								class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-3 py-2.5"
+							>
 								<div class="flex flex-wrap items-center gap-2">
-									<span class="font-mono text-sm font-semibold">{{
-										order.name
-									}}</span>
+									<span class="font-mono text-sm font-semibold">{{ order.name }}</span>
 									<span
-										class="text-[11px] font-bold rounded-full px-2 bg-gray-100 text-gray-700"
+										class="rounded-full px-2.5 py-0.5 text-xs font-semibold"
+										:class="
+											jenisCompany(order.company) === 'CV'
+												? 'bg-violet-100 text-violet-800'
+												: 'bg-blue-100 text-blue-800'
+										"
 										>{{ order.company }}</span
 									>
 								</div>
-								<span class="text-sm font-semibold">
-									{{ __("Sisa {0}", [formatCurrency(order.sisa)]) }}
+								<span class="text-sm text-gray-600">
+									{{ __("Sisa") }}
+									<b class="ms-1 text-base font-semibold tabular-nums text-gray-900">{{
+										formatCurrency(order.sisa)
+									}}</b>
 								</span>
 							</div>
-							<table class="w-full text-xs">
-								<thead class="text-gray-500 border-b border-gray-200">
-									<tr>
-										<th class="text-start py-1">{{ __("Barang") }}</th>
-										<th class="text-end py-1">{{ __("Sisa") }}</th>
-										<th class="text-end py-1">{{ __("Harga") }}</th>
-										<th class="text-end py-1">{{ __("Kirim") }}</th>
+							<table class="w-full text-sm">
+								<thead class="text-gray-500">
+									<tr class="border-b border-gray-100">
+										<th class="text-start font-medium px-3 py-2">{{ __("Barang") }}</th>
+										<th class="text-end font-medium px-3 py-2">{{ __("Sisa") }}</th>
+										<th class="text-end font-medium px-3 py-2">{{ __("Harga") }}</th>
+										<th class="text-end font-medium px-3 py-2">{{ __("Kirim") }}</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -329,14 +421,14 @@
 										:key="item.so_detail"
 										class="border-b border-gray-100 last:border-0"
 									>
-										<td class="py-1">
+										<td class="px-3 py-2 font-medium">
 											{{ item.item_name || item.item_code }}
 										</td>
-										<td class="text-end py-1">{{ item.sisa_qty }}</td>
-										<td class="text-end py-1">
+										<td class="px-3 py-2 text-end tabular-nums">{{ item.sisa_qty }}</td>
+										<td class="px-3 py-2 text-end tabular-nums text-gray-600">
 											{{ formatCurrency(item.rate) }}
 										</td>
-										<td class="text-end py-1">
+										<td class="px-3 py-2 text-end align-top">
 											<input
 												:data-test="`kirim-${item.so_detail}`"
 												type="number"
@@ -344,59 +436,111 @@
 												:max="item.sisa_qty"
 												step="any"
 												inputmode="decimal"
-												class="h-8 w-20 text-sm text-end border rounded px-2"
-												:class="qtyError(item) ? 'border-red-400' : 'border-gray-300'"
+												class="h-10 w-24 rounded-lg border bg-white px-2 text-end text-sm font-semibold tabular-nums focus:outline-none focus:ring-2"
+												:class="
+													qtyError(item)
+														? 'border-red-400 focus:ring-red-200'
+														: 'border-gray-300 focus:border-blue-500 focus:ring-blue-200'
+												"
 												:value="kirimQty[item.so_detail]"
 												:disabled="saving"
 												@input="setQty(item, $event.target.value)"
 											/>
-											<div v-if="qtyError(item)" class="text-[11px] text-red-600">
+											<div v-if="qtyError(item)" class="mt-0.5 text-xs text-red-600">
 												{{ qtyError(item) }}
 											</div>
 										</td>
 									</tr>
 								</tbody>
 							</table>
-							<p class="text-[11px] text-gray-500">
-								{{
-									__("Total {0} · uang muka {1}", [
-										formatCurrency(order.total),
-										formatCurrency(order.uang_muka),
-									])
-								}}
-							</p>
+							<div
+								class="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-600"
+							>
+								<span
+									>{{ __("Total") }}
+									<b class="font-semibold tabular-nums text-gray-800">{{ formatCurrency(order.total) }}</b></span
+								>
+								<span
+									>{{ __("Uang muka") }}
+									<b class="font-semibold tabular-nums text-gray-800">{{ formatCurrency(order.uang_muka) }}</b></span
+								>
+							</div>
 						</section>
 
 						<!-- Diambil di toko atau dikirim sopir -->
-						<section class="rounded-lg border border-gray-200 p-3 flex flex-col gap-2">
-							<div class="flex gap-2">
-								<Button :variant="dikirim ? 'subtle' : 'solid'" @click="dikirim = false">
-									{{ __("Diambil") }}
-								</Button>
-								<Button :variant="dikirim ? 'solid' : 'subtle'" @click="dikirim = true">
-									{{ __("Dikirim") }}
-								</Button>
+						<section class="rounded-xl border border-gray-200 p-3 flex flex-col gap-3">
+							<div class="flex flex-col gap-1.5">
+								<span class="text-sm font-semibold text-gray-800">{{
+									__("Cara barang diterima customer")
+								}}</span>
+								<div
+									class="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 sm:max-w-md"
+									role="group"
+								>
+									<button
+										type="button"
+										class="flex h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+										:class="
+											!dikirim
+												? 'bg-blue-600 text-white shadow-sm'
+												: 'text-gray-700 hover:bg-gray-200'
+										"
+										:aria-pressed="!dikirim"
+										@click="dikirim = false"
+									>
+										<FeatherIcon name="shopping-bag" class="h-4 w-4" aria-hidden="true" />
+										<span>{{ __("Diambil") }}</span>
+									</button>
+									<button
+										type="button"
+										class="flex h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
+										:class="
+											dikirim
+												? 'bg-blue-600 text-white shadow-sm'
+												: 'text-gray-700 hover:bg-gray-200'
+										"
+										:aria-pressed="dikirim"
+										@click="dikirim = true"
+									>
+										<FeatherIcon name="truck" class="h-4 w-4" aria-hidden="true" />
+										<span>{{ __("Dikirim") }}</span>
+									</button>
+								</div>
 							</div>
 							<template v-if="dikirim">
 								<DeliveryRouteSelect v-model="jalurKirim" />
-								<textarea
-									v-model="alamat"
-									data-test="kirim-alamat"
-									rows="2"
-									class="w-full text-sm border border-gray-300 rounded px-2 py-1.5"
-									:placeholder="__('Alamat kirim')"
-								/>
-								<p v-if="!alamat.trim()" class="text-xs text-red-600">
-									{{ __("Isi alamat kirim.") }}
-								</p>
+								<div class="flex flex-col gap-1">
+									<textarea
+										v-model="alamat"
+										data-test="kirim-alamat"
+										rows="2"
+										class="w-full rounded-lg border bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2"
+										:class="
+											alamat.trim()
+												? 'border-gray-300 focus:border-blue-500 focus:ring-blue-200'
+												: 'border-red-300 focus:border-red-400 focus:ring-red-200'
+										"
+										:placeholder="__('Alamat kirim')"
+									/>
+									<p v-if="!alamat.trim()" class="text-sm text-red-600">
+										{{ __("Isi alamat kirim.") }}
+									</p>
+								</div>
 								<input
 									v-model="catatan"
 									type="text"
-									class="h-9 w-full text-sm border border-gray-300 rounded px-2"
+									class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
 									:placeholder="__('Catatan untuk sopir (opsional)')"
 								/>
-								<label class="flex items-center gap-2 text-sm">
-									<input v-model="bayarDiTempat" data-test="kirim-cod" type="checkbox" />
+								<label
+									class="flex cursor-pointer items-center gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-sm font-medium"
+								>
+									<input
+										v-model="bayarDiTempat"
+										data-test="kirim-cod"
+										type="checkbox"
+										class="h-4 w-4 rounded"
+									/>
 									{{ __("Bayar di Tempat (COD)") }}
 								</label>
 							</template>
@@ -405,67 +549,96 @@
 						<!-- Tagihan pengiriman ini, dari server (PPN dan uang muka sudah dihitung) -->
 						<section
 							v-if="pratinjau"
-							class="rounded-lg border border-blue-200 bg-blue-50 p-3 flex flex-col gap-1 text-xs"
+							class="rounded-xl border border-blue-200 bg-blue-50 p-3 flex flex-col gap-2 text-sm"
 						>
 							<div
 								v-if="pratinjau.terakhir"
 								data-test="kirim-terakhir"
-								class="self-start rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white"
+								class="inline-flex items-center gap-1.5 self-start rounded-full bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white"
 							>
+								<FeatherIcon name="flag" class="h-3.5 w-3.5" aria-hidden="true" />
 								{{ __("Pengiriman terakhir - wajib lunas") }}
 							</div>
-							<div class="flex justify-between">
+							<div class="flex justify-between gap-3 text-gray-700">
 								<span>{{ __("Tagihan pengiriman ini") }}</span>
-								<b>{{ formatCurrency(pratinjau.tagihan_baru) }}</b>
+								<b class="font-semibold tabular-nums text-gray-900">{{ formatCurrency(pratinjau.tagihan_baru) }}</b>
 							</div>
-							<div v-if="Number(pratinjau.tagihan_nota_lama) > 0" class="flex justify-between">
+							<div
+								v-if="Number(pratinjau.tagihan_nota_lama) > 0"
+								class="flex justify-between gap-3 text-gray-700"
+							>
 								<span>{{ __("Sisa nota pengiriman sebelumnya") }}</span>
-								<b>{{ formatCurrency(pratinjau.tagihan_nota_lama) }}</b>
+								<b class="font-semibold tabular-nums text-gray-900">{{ formatCurrency(pratinjau.tagihan_nota_lama) }}</b>
 							</div>
-							<div class="flex justify-between text-sm">
-								<span>{{ __("Total ditagih") }}</span>
-								<b>{{ formatCurrency(pratinjau.total_tagihan) }}</b>
+							<div
+								class="flex items-baseline justify-between gap-3 border-t border-blue-200 pt-2 text-base"
+							>
+								<span class="font-semibold text-blue-900">{{ __("Total ditagih") }}</span>
+								<b class="text-xl font-bold tabular-nums text-blue-900">{{
+									formatCurrency(pratinjau.total_tagihan)
+								}}</b>
 							</div>
-							<div class="flex justify-between">
+							<div class="flex justify-between gap-3 text-gray-700">
 								<span>{{ __("Minimal bayar") }}</span>
-								<b>{{ formatCurrency(pratinjau.minimal_bayar) }}</b>
+								<b class="font-semibold tabular-nums text-gray-900">{{ formatCurrency(pratinjau.minimal_bayar) }}</b>
 							</div>
-							<p data-test="kirim-alasan" class="text-blue-900">{{ pratinjau.alasan }}</p>
+							<p data-test="kirim-alasan" class="flex items-start gap-2 text-blue-900">
+								<FeatherIcon name="info" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+								<span>{{ pratinjau.alasan }}</span>
+							</p>
 						</section>
-						<p v-if="blockReason" data-test="kirim-blok" class="text-xs font-medium text-red-600">
-							{{ blockReason }}
+						<p
+							v-if="blockReason"
+							data-test="kirim-blok"
+							class="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700"
+						>
+							<FeatherIcon name="alert-circle" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+							<span>{{ blockReason }}</span>
 						</p>
 
-						<div class="flex flex-wrap gap-2">
+						<div class="flex flex-wrap items-center gap-2 border-t border-gray-200 pt-3">
 							<Button
 								v-if="!grup.dibekukan && !formTutup"
-								variant="subtle"
+								variant="outline"
+								theme="red"
 								size="lg"
 								:disabled="saving"
 								@click="formTutup = true"
 							>
+								<template #prefix><FeatherIcon name="x-circle" class="h-4 w-4" /></template>
 								{{ __("Tutup Pesanan") }}
 							</Button>
-							<Button
-								v-if="bolehTanpaBayar"
-								variant="subtle"
-								size="lg"
-								:loading="saving"
-								:disabled="Boolean(blockReason)"
-								@click="kirimTanpaBayar"
-							>
-								{{ __("Kirim tanpa bayar") }}
-							</Button>
-							<!-- Always through the checkout popup, even when the down payment covers it (2026-11-28) -->
-							<Button
-								variant="solid"
-								size="lg"
-								:loading="saving"
-								:disabled="Boolean(blockReason)"
-								@click="showPayment = true"
-							>
-								{{ pratinjau && totalTagihan <= 0 ? __("Checkout") : __("Bayar") }}
-							</Button>
+							<div class="ms-auto flex flex-wrap gap-2">
+								<Button
+									v-if="bolehTanpaBayar"
+									variant="outline"
+									size="lg"
+									:loading="saving"
+									:disabled="Boolean(blockReason)"
+									@click="kirimTanpaBayar"
+								>
+									<template #prefix><FeatherIcon name="truck" class="h-4 w-4" /></template>
+									{{ __("Kirim tanpa bayar") }}
+								</Button>
+								<!-- Always through the checkout popup, even when the down payment covers it (2026-11-28) -->
+								<Button
+									variant="solid"
+									theme="blue"
+									size="lg"
+									class="min-w-32"
+									:loading="saving"
+									:disabled="Boolean(blockReason)"
+									@click="showPayment = true"
+								>
+									<template #prefix>
+										<FeatherIcon
+											:name="pratinjau && totalTagihan <= 0 ? 'check-circle' : 'credit-card'"
+											class="h-4 w-4"
+										/>
+									</template>
+									{{ pratinjau && totalTagihan <= 0 ? __("Checkout") : __("Bayar") }}
+								</Button>
+							</div>
 						</div>
 					</template>
 				</template>
@@ -506,7 +679,7 @@ import DeliveryRouteSelect from "./DeliveryRouteSelect.vue";
 import { call } from "@/utils/apiWrapper";
 import { formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
-import { Button, Dialog } from "frappe-ui";
+import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
@@ -572,6 +745,8 @@ const daftarTampil = computed(() => {
 	);
 });
 
+// Only for the badge colour: PT blue, CV violet.
+const jenisCompany = (company) => (/(^|[\s,])CV\b/i.test(company || "") ? "CV" : "PT");
 const formatCurrency = (value) => formatCurrencyUtil(Number(value || 0), props.currency);
 const orders = computed(() => grup.value?.orders || []);
 const customer = computed(() => orders.value[0]?.customer || null);

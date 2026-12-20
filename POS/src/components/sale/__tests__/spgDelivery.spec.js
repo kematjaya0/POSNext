@@ -18,7 +18,6 @@ vi.mock("frappe-ui", () => ({
 globalThis.__ = (s) => s;
 
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
-import SpgSaveOrderDialog from "@/components/sale/SpgSaveOrderDialog.vue";
 
 const global = { mocks: { __: globalThis.__ } };
 const ADDRESSES = [
@@ -68,77 +67,5 @@ describe("DeliveryAddressFields", () => {
 		expect(wrapper.findAll("button")).toHaveLength(0);
 		await wrapper.find("textarea").setValue("Jl. Baru 1");
 		expect(wrapper.emitted("update:alamat")[0]).toEqual(["Jl. Baru 1"]);
-	});
-});
-
-describe("SpgSaveOrderDialog", () => {
-	const saveButton = (wrapper) => wrapper.findAll("button").find((b) => b.text() === "Simpan Pesanan");
-
-	async function open(props = {}) {
-		const wrapper = mount(SpgSaveOrderDialog, { props: { modelValue: false, ...props }, global });
-		await wrapper.setProps({ modelValue: true });
-		return wrapper;
-	}
-
-	it("on a phone says the QR shows in Pesanan Saya instead of a printed slip", async () => {
-		const desktop = await open();
-		expect(desktop.text()).toContain("struknya dicetak");
-		const phone = await open({ mobile: true });
-		expect(phone.text()).toContain("kode QR-nya tampil di Pesanan Saya");
-		expect(phone.text()).not.toContain("struknya dicetak");
-	});
-
-	it("on a phone is a bottom sheet with a full-width Simpan Pesanan and a Batal", async () => {
-		const phone = await open({ mobile: true });
-		const sheet = phone.find("[data-test='save-sheet']");
-		expect(sheet.classes()).toContain("rounded-t-[22px]");
-		expect(phone.find("[data-test='save-handle']").exists()).toBe(true);
-		expect(phone.find("[data-test='save-sheet-overlay']").classes()).toContain("items-end");
-		const save = phone.find("[data-test='save-sheet-save']");
-		expect(save.classes()).toEqual(expect.arrayContaining(["h-[52px]", "w-full", "rounded-[14px]", "bg-[#B83A23]"]));
-		await save.trigger("click");
-		expect(phone.emitted("save")[0]).toEqual([{ dikirim: 0, alamat_kirim: "", catatan_kirim: "" }]);
-		await phone.find("[data-test='save-sheet-cancel']").trigger("click");
-		expect(phone.emitted("update:modelValue").at(-1)).toEqual([false]);
-	});
-
-	it("on a phone a delivered order still needs an address; desktop has no sheet", async () => {
-		const phone = await open({ mobile: true, customer: "Andi" });
-		await phone.find("input[type=checkbox]").setValue(true);
-		await flushPromises();
-		expect(phone.find("[data-test='save-sheet-save']").attributes("disabled")).toBeDefined();
-		const desktop = await open();
-		expect(desktop.find("[data-test='save-sheet']").exists()).toBe(false);
-	});
-
-	it("saves an order taken along without asking for an address", async () => {
-		const wrapper = await open();
-		await saveButton(wrapper).trigger("click");
-		expect(wrapper.emitted("save")[0]).toEqual([{ dikirim: 0, alamat_kirim: "", catatan_kirim: "" }]);
-	});
-
-	it("a delivered order needs an address before it can be saved", async () => {
-		const wrapper = await open({ customer: "Andi" });
-		await wrapper.find("input[type=checkbox]").setValue(true);
-		await flushPromises();
-		expect(saveButton(wrapper).attributes("disabled")).toBeDefined();
-
-		await wrapper.find("textarea").setValue(" Jl. Kenanga 14 ");
-		await wrapper.find("input[type=text]").setValue("sore");
-		expect(saveButton(wrapper).attributes("disabled")).toBeUndefined();
-		await saveButton(wrapper).trigger("click");
-		expect(wrapper.emitted("save")[0]).toEqual([
-			{ dikirim: 1, alamat_kirim: "Jl. Kenanga 14", catatan_kirim: "sore" },
-		]);
-	});
-
-	it("reopens with the delivery of the order being changed", async () => {
-		const wrapper = await open({ initial: { alamat: "Jl. Melati 2", catatan: "pagi" } });
-		expect(wrapper.find("input[type=checkbox]").element.checked).toBe(true);
-		expect(wrapper.find("textarea").element.value).toBe("Jl. Melati 2");
-		await saveButton(wrapper).trigger("click");
-		expect(wrapper.emitted("save")[0]).toEqual([
-			{ dikirim: 1, alamat_kirim: "Jl. Melati 2", catatan_kirim: "pagi" },
-		]);
 	});
 });

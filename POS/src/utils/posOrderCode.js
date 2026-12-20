@@ -15,7 +15,8 @@ const GROUP_CODE = /^SPG-\d{6}-\d+$/i;
  * @returns {{ name: string, payload: Object|null } | null}
  */
 export function parsePosOrderCode(text) {
-	const value = (text || "").trim();
+	// A code read out loud or typed on a phone may come with spaces instead of hyphens
+	const value = (text || "").trim().replace(/^(SPG|SPO)[\s_-]+(\d{6})[\s_-]+(\d+)$/i, "$1-$2-$3");
 	if (ORDER_NAME.test(value) || GROUP_CODE.test(value)) {
 		return { name: value.toUpperCase(), payload: null };
 	}

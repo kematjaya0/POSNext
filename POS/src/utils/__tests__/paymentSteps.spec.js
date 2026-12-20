@@ -1,5 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { blockingSteps, buildSteps, firstOpenStep, keepActive, neighbours } from "../paymentSteps";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	blockingSteps,
+	buildSteps,
+	firstOpenStep,
+	keepActive,
+	neighbours,
+	fixHint,
+	PO_NO_MAX,
+	validateTransaction,
+} from "../paymentSteps";
+import { localIso, tanggalId, tanggalPanjang } from "../tanggal";
 
 const base = {
 	isSalesOrder: false,
@@ -87,5 +97,137 @@ describe("Bayar step state and Opsional summary", () => {
 		expect(bayar).toMatchObject({ ok: false, summary: "Kurang Rp1.000" });
 		expect(firstOpenStep(steps)).toBe("bayar");
 		expect(blockingSteps(steps)).toEqual([]);
+	});
+});
+
+describe("tanggal lokal", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it("rolls over at midnight (23.59 -> 00.01)", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date(2026, 11, 19, 23, 59, 0));
+		expect(localIso()).toBe("2026-12-19");
+		vi.setSystemTime(new Date(2026, 11, 20, 0, 1, 0));
+		expect(localIso()).toBe("2026-12-20");
+	});
+
+	it("at 03.00 local the day is the new day", () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date(2026, 11, 20, 3, 0, 0));
+		expect(localIso()).toBe("2026-12-20");
+	});
+
+	it("formats dates for the cashier", () => {
+		expect(tanggalId("2026-12-19")).toBe("19-12-2026");
+		expect(tanggalId("")).toBe("");
+		expect(tanggalPanjang("2026-12-20")).toBe("Minggu, 20 Desember 2026");
+		expect(tanggalPanjang("2026-02-31")).toBe("");
+	});
+});
+
+describe("validateTransaction", () => {
+	const so = { isSalesOrder: true, deliveryDate: "2026-12-20", today: "2026-12-20", poNo: "" };
+
+	it("is clean for today, a later day, and no PO", () => {
+		expect(validateTransaction(so)).toEqual({ deliveryDate: null, poNo: null, umum: null });
+		expect(validateTransaction({ ...so, deliveryDate: "2027-01-02" }).deliveryDate).toBeNull();
+	});
+
+	it("refuses yesterday and says the dates", () => {
+		const out = validateTransaction({ ...so, deliveryDate: "2026-12-19" });
+		expect(out.deliveryDate.text).toBe(
+			"Tanggal pengiriman 19-12-2026 sudah lewat. Pilih hari ini (20-12-2026) atau tanggal sesudahnya di kotak tanggal di atas."
+		);
+	});
+
+	it("refuses an empty date", () => {
+		const out = validateTransaction({ ...so, deliveryDate: "" });
+		expect(out.deliveryDate.text).toContain("belum diisi");
+		expect(out.deliveryDate.text).toContain("20-12-2026");
+	});
+
+	it("checks the date again after midnight: a date picked at 23.59 is late at 00.01", () => {
+		const picked = { ...so, today: "2026-12-19", deliveryDate: "2026-12-19" };
+		expect(validateTransaction(picked).deliveryDate).toBeNull();
+		expect(validateTransaction({ ...picked, today: "2026-12-20" }).deliveryDate).not.toBeNull();
+	});
+
+	it("does not check the date for a Sales Invoice", () => {
+		expect(validateTransaction({ ...so, isSalesOrder: false, deliveryDate: "" }).deliveryDate).toBeNull();
+	});
+
+	it("refuses a PO number longer than the field", () => {
+		expect(validateTransaction({ ...so, poNo: "A".repeat(PO_NO_MAX) }).poNo).toBeNull();
+		const out = validateTransaction({ ...so, poNo: `${"A".repeat(PO_NO_MAX)}BC` });
+		expect(out.poNo.text).toContain("142 huruf");
+		expect(out.poNo.text).toContain("Hapus 2 huruf");
+	});
+
+	it("refuses control characters in the PO number, ignores surrounding spaces", () => {
+		expect(validateTransaction({ ...so, poNo: "PO\n7" }).poNo.short).toBe("Nomor PO");
+		expect(validateTransaction({ ...so, poNo: `  ${"A".repeat(PO_NO_MAX)}  ` }).poNo).toBeNull();
+	});
+
+	it("refuses a discount for a walk-in customer", () => {
+		expect(validateTransaction({ ...so, walkInDiscount: true }).umum.text).toContain("tidak mendapat diskon");
+	});
+});
+
+describe("Transaksi step with problems", () => {
+	it("turns red with the first short reason and blocks Bayar", () => {
+		const steps = buildSteps({ ...base, transaksiProblems: ["Tanggal pengiriman", "No. PO"] });
+		expect(steps[0]).toMatchObject({ id: "transaksi", ok: false, problem: "Tanggal pengiriman" });
+		expect(blockingSteps(steps).map((s) => s.id)).toEqual(["transaksi"]);
+	});
+
+	it("Bayar is routed to the first wrong step, other steps stay reachable", () => {
+		const steps = buildSteps({
+			...base,
+			showDelivery: true,
+			deliveryOk: false,
+			transaksiProblems: ["No. PO"],
+		});
+		expect(firstOpenStep(steps)).toBe("transaksi");
+		expect(blockingSteps(steps)[0].id).toBe("transaksi");
+		expect(neighbours(steps, "transaksi").next.id).toBe("pengiriman");
+		expect(keepActive(steps, "pengiriman")).toBe("pengiriman");
+	});
+
+	it("is green without problems", () => {
+		expect(buildSteps(base)[0].ok).toBe(true);
+	});
+});
+
+describe("fixHint", () => {
+	it("is null when nothing is wrong", () => {
+		expect(fixHint(buildSteps(base))).toBeNull();
+	});
+
+	it("names the first wrong field and its step, with an arrow", () => {
+		const steps = buildSteps({ ...base, transaksiProblems: ["Tanggal pengiriman"] });
+		expect(fixHint(steps)).toMatchObject({
+			stepId: "transaksi",
+			text: "Perbaiki tanggal pengiriman di langkah Transaksi →",
+			more: 0,
+		});
+	});
+
+	it("keeps an instruction as it is and counts the other problems", () => {
+		const steps = buildSteps({
+			...base,
+			showDelivery: true,
+			deliveryOk: false,
+			showFaktur: true,
+			fakturOk: false,
+			transaksiProblems: ["Nomor PO"],
+		});
+		expect(fixHint(steps).text).toBe("Perbaiki nomor PO di langkah Transaksi → dan 2 lainnya");
+		const delivery = buildSteps({ ...base, showDelivery: true, deliveryOk: false });
+		expect(fixHint(delivery).text).toBe("Isi alamat pengiriman di langkah Pengiriman →");
+	});
+
+	it("on the phone the place is the fields above", () => {
+		const steps = buildSteps({ ...base, transaksiProblems: ["Nomor PO"] });
+		expect(fixHint(steps, "di isian di atas").text).toBe("Perbaiki nomor PO di isian di atas →");
 	});
 });

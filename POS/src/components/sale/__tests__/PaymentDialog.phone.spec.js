@@ -164,6 +164,24 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 		expect(w.findAll('[data-test="pay-row"]')).toHaveLength(0);
 	});
 
+	it("a wrong PO number: the hint above Bayar says what to fix and scrolls to the field", async () => {
+		const w = await open({ phone: true, width: 390, props: { customer: "Budi" } });
+		await t(w, "po-no").setValue("P".repeat(150));
+		await flushPromises();
+		expect(t(w, "po-no-help").text()).toContain("Hapus 10 huruf");
+		expect(t(w, "pay-hint").text()).toBe("Perbaiki nomor PO di isian di atas →");
+		expect(t(w, "pay-hint").element.tagName).toBe("BUTTON");
+		const scroll = vi.fn();
+		const field = t(w, "transaksi-fields").element;
+		field.scrollIntoView = scroll;
+		// the test mounts the dialog detached from the document
+		const find = vi.spyOn(document, "querySelector").mockReturnValue(field);
+		await t(w, "pay-hint").trigger("click");
+		expect(find).toHaveBeenCalledWith("[data-test='transaksi-fields']");
+		find.mockRestore();
+		expect(scroll).toHaveBeenCalled();
+	});
+
 	it("shows Kurang for a short amount and keeps Bayar off", async () => {
 		const w = await open({ phone: true, width: 390 });
 		await type(w, "5");

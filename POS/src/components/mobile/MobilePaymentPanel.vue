@@ -122,7 +122,16 @@
 		>
 			{{ labels.credit }}
 		</button>
-		<p v-if="hint" class="text-start text-xs font-medium text-[#DC4C31] break-words" data-test="pay-hint">
+		<button
+			v-if="hint && hintFix"
+			type="button"
+			class="rounded-lg border border-[#F0C4BA] bg-[#FBEDEA] px-3 py-2 text-start text-sm font-semibold text-[#B83A23] break-words"
+			data-test="pay-hint"
+			@click="emit('fix')"
+		>
+			{{ hint }}
+		</button>
+		<p v-else-if="hint" class="text-start text-xs font-medium text-[#DC4C31] break-words" data-test="pay-hint">
 			{{ hint }}
 		</p>
 		<button
@@ -163,11 +172,12 @@ const props = defineProps({
 	busy: { type: Boolean, default: false },
 	payLabel: { type: String, default: "Bayar" },
 	hint: { type: String, default: "" },
+	hintFix: { type: Boolean, default: false },
 	allowCredit: { type: Boolean, default: false },
 	/** shown names of the modes of payment, as on the pills (e.g. Cash -> Tunai) */
 	modeLabels: { type: Object, default: () => ({}) },
 })
-const emit = defineEmits(["set-amount", "pas", "remove", "select-entry", "pay", "credit"])
+const emit = defineEmits(["set-amount", "pas", "remove", "select-entry", "pay", "credit", "fix"])
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "000", "0", "back"]
 

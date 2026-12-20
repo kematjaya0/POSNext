@@ -43,6 +43,8 @@
 					:exact-only="phoneExactOnly"
 					:entries="paymentEntries"
 					:can-pay="phoneCanPay"
+					:hint-fix="Boolean(phoneFix)"
+					@fix="phoneGoFix"
 					:busy="phoneBusy || isSubmitting"
 					:pay-label="phonePayLabel"
 					:hint="phoneHint"
@@ -142,54 +144,25 @@
 						{{ lockedReason }}
 					</p>
 
-					<!-- Delivery Date for Sales Orders -->
-					<div
-						v-if="isSalesOrder"
+					<!-- Tanggal pengiriman (Sales Order) dan No. PO customer, dicek di langkahnya sendiri -->
+					<PaymentTransaksiFields
 						v-show="stepIs('transaksi')"
-						class="bg-orange-50 border border-orange-200 rounded-lg p-2"
-					>
-						<div class="flex items-center gap-2">
-							<svg
-								class="w-4 h-4 text-orange-600 flex-shrink-0"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-								/>
-							</svg>
-							<label class="text-xs font-medium text-orange-700 flex-shrink-0">{{
-								__("Delivery Date")
-							}}</label>
-							<input
-								type="date"
-								v-model="deliveryDate"
-								:min="today"
-								class="flex-1 h-8 border border-orange-300 rounded-lg px-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent bg-white"
-							/>
-						</div>
-					</div>
-
-					<!-- No. PO customer (po_no di Sales Invoice / Sales Order) -->
-					<label
-						v-if="!phoneUi"
+						v-model:delivery-date="deliveryDate"
+						v-model:po-no="poNo"
+						:is-sales-order="isSalesOrder"
+						:min="today"
+						:date-error="transaksiCheck.deliveryDate?.text || ''"
+						:po-error="transaksiCheck.poNo?.text || ''"
+						:phone="phoneUi"
+					/>
+					<p
+						v-if="transaksiCheck.umum"
 						v-show="stepIs('transaksi')"
-						class="flex flex-col gap-0.5 rounded-lg border border-gray-200 bg-white p-2 text-xs font-medium text-gray-700"
+						class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"
+						data-test="umum-problem"
 					>
-						{{ __("No. PO customer (opsional)") }}
-						<input
-							v-model="poNo"
-							type="text"
-							maxlength="140"
-							class="h-11 rounded border border-gray-300 px-2 text-base"
-							data-test="po-no"
-							:placeholder="__('Kosongkan bila customer tidak memberi PO')"
-						/>
-					</label>
+						{{ __(transaksiCheck.umum.text) }}
+					</p>
 
 					<!-- Sales Person Selection (Compact) -->
 					<!-- Single mode: the cashier picks the SPG in the cart, so only a locked (order) SPG shows here -->
@@ -594,6 +567,7 @@
 					<div
 						v-if="allowDelivery && !isSalesOrder"
 						v-show="stepIs('pengiriman')"
+						data-fix-step="pengiriman"
 						:class="[
 							'rounded-lg p-2',
 							isDeliveryValid
@@ -635,6 +609,13 @@
 								:customer="customer?.name || customer || ''"
 								class="mt-1.5"
 							/>
+							<p
+								v-if="!isDeliveryValid"
+								class="mt-1 text-xs font-semibold text-red-700"
+								data-test="alamat-problem"
+							>
+								{{ __("Alamat pengiriman belum diisi. Ketik alamat tujuan di kolom alamat di atas, atau hilangkan centang Dikirim bila barang dibawa sendiri.") }}
+							</p>
 							<p v-if="isCodUnpaid" class="mt-1 text-xs font-medium text-sky-800">
 								{{ __("Petugas pengiriman menagih {0} saat barang sampai.", [formatCurrency(remainingAmount)]) }}
 							</p>
@@ -645,6 +626,7 @@
 					<div
 						v-if="fakturTersedia"
 						v-show="stepIs('faktur')"
+						data-fix-step="faktur"
 						:class="[
 							'rounded-lg p-2 flex flex-col gap-1.5',
 							isFakturValid ? 'bg-amber-50 border border-amber-200' : 'bg-red-50 border-2 border-red-300',
@@ -664,11 +646,11 @@
 						</label>
 						<template v-if="fakturDariSpg || mintaFaktur">
 							<p v-if="fakturCustomerUmum" class="text-xs font-medium text-red-700">
-								{{ __("Pilih atau buat customer dulu. Customer umum tidak punya NPWP/NIK untuk faktur.") }}
+								{{ __("Pilih atau buat customer dulu. Customer umum tidak punya NPWP/NIK untuk faktur. Atau hilangkan centang Minta Faktur Pajak.") }}
 							</p>
 							<template v-else-if="fakturKurang.length">
 								<p class="text-xs font-medium text-red-700">
-									{{ __("Data faktur customer belum lengkap: {0}.", [fakturKurang.join(", ")]) }}
+									{{ __("Data faktur customer belum lengkap: {0}. Lengkapi isian di bawah lalu tekan Simpan data faktur, atau hilangkan centang Minta Faktur Pajak.", [fakturKurang.join(", ")]) }}
 								</p>
 								<p v-if="fakturDariSpg" class="text-xs text-amber-900">
 									{{ __("Pembayaran bisa dilanjutkan sambil menunggu data faktur dilengkapi.") }}
@@ -1407,6 +1389,8 @@
 						class="mt-auto pt-2"
 						:prev="stepNav.prev"
 						:next="stepNav.next"
+						:next-blocked="nextBlocked"
+						:fix="fix"
 						@go="goStep"
 					/>
 				</div>
@@ -2453,8 +2437,9 @@ import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
 import DeliveryRouteSelect from "@/components/sale/DeliveryRouteSelect.vue";
+import PaymentTransaksiFields from "@/components/sale/PaymentTransaksiFields.vue";
 import { Dialog, createResource, call } from "frappe-ui";
-import { reactive, computed, ref, watch, nextTick } from "vue";
+import { reactive, computed, ref, watch, nextTick, onBeforeUnmount } from "vue";
 import { useToast } from "@/composables/useToast";
 import { useLongPress } from "@/composables/useLongPress";
 import { usePaymentNumpad } from "@/composables/usePaymentNumpad";
@@ -2483,7 +2468,16 @@ import {
 	totalsByMode,
 	transferExcess,
 } from "@/utils/transferRows";
-import { blockingSteps, buildSteps, firstOpenStep, keepActive, neighbours } from "@/utils/paymentSteps";
+import {
+	blockingSteps,
+	buildSteps,
+	firstOpenStep,
+	keepActive,
+	fixHint,
+	neighbours,
+	validateTransaction,
+} from "@/utils/paymentSteps";
+import { localIso } from "@/utils/tanggal";
 import { bayarLunas, modeTersedia, offlineBlockReason } from "@/utils/cekBayar";
 
 const log = logger.create("PaymentDialog");
@@ -2678,11 +2672,17 @@ const walletPaymentMethods = ref(new Set()); // Set of mode_of_payment names tha
 
 // Delivery date for Sales Orders
 const deliveryDate = ref("");
-const today = new Date().toISOString().split("T")[0];
+// Local date, recomputed while the dialog is open: a UTC date (or one fixed when the page
+// loaded) falls behind the server's transaction date after midnight.
+const today = ref(localIso());
+let todayTimer = null;
+function refreshToday() {
+	today.value = localIso();
+}
 const isSalesOrder = computed(() => props.targetDoctype === "Sales Order");
 // Switching inside the open dialog: an order needs a delivery date, a nota does not.
 watch(isSalesOrder, (order) => {
-	deliveryDate.value = order ? today : "";
+	deliveryDate.value = order ? today.value : "";
 	if (order) dikirim.value = false;
 });
 
@@ -3506,7 +3506,7 @@ const transferRows = ref([]);
 const transferManual = ref(false);
 
 function rowDefaults() {
-	return { pengirim: "", tanggal: transferSetup.value?.today || today };
+	return { pengirim: "", tanggal: transferSetup.value?.today || today.value };
 }
 
 watch(transferRekening, (destinations) => {
@@ -3659,7 +3659,7 @@ function transferPayload() {
 		out.nextend_transfer_per_tujuan = JSON.stringify(
 			entriesPayload(transferRows.value, {
 				fallbackSender: customerLabel.value,
-				today: transferSetup.value?.today || today,
+				today: transferSetup.value?.today || today.value,
 			})
 		);
 	}
@@ -3789,6 +3789,8 @@ function canCompletePayment(onAccount = false) {
 	if (transferProblem.value) return false;
 	// A walk-in customer gets no discount, coupon or promotion (the server refuses it too)
 	if (walkInDiscountProblem.value) return false;
+	// Delivery date, PO number: the server refuses them (ValidationError)
+	if (transaksiProblem.value) return false;
 	// Check sales person validation first (mandatory when enabled)
 	if (!isSalesPersonValid.value) {
 		return false;
@@ -3973,7 +3975,8 @@ watch(show, (newVal) => {
 		salesPersonSearch.value = "";
 		applyWriteOff.value = false; // Reset write-off state
 		// Set default delivery date to today for Sales Orders
-		deliveryDate.value = isSalesOrder.value ? today : "";
+		refreshToday();
+		deliveryDate.value = isSalesOrder.value ? today.value : "";
 		loadTransferSetup();
 		resetTransfer();
 		poNo.value = "";
@@ -4379,7 +4382,7 @@ function addCreditAccountPayment() {
 		remainingAmount: remainingAmount.value,
 	});
 
-	if (!isDeliveryValid.value || !isFakturValid.value) return;
+	if (!isDeliveryValid.value || !isFakturValid.value || transaksiProblem.value) return;
 
 	// Close dialog and complete as credit sale (0 payment)
 	// The backend will create an invoice with outstanding amount
@@ -4445,6 +4448,8 @@ const phonePayLabel = computed(() =>
 // Why Bayar is off when it is not the amount (the amount shows as Kurang under the display)
 const phoneHint = computed(() => {
 	if (phoneCanPay.value) return "";
+	if (phoneFix.value) return phoneFix.value.text;
+	if (transaksiProblem.value) return __(transaksiProblem.value.text);
 	if (!isDeliveryValid.value) return __("Isi alamat pengiriman di bagian bawah.");
 	if (!isFakturValid.value) return __("Lengkapi data faktur pajak di bagian bawah.");
 	if (requiresCustomerForPayment.value && !hasCustomerForPayment.value) {
@@ -4454,6 +4459,16 @@ const phoneHint = computed(() => {
 	if (!isExactAmountValid.value) return __("Total harus sama dengan tagihan.");
 	return "";
 });
+
+// The hint above Bayar: scroll to the wrong field (the phone has no steps to open)
+function phoneGoFix() {
+	const id = phoneFix.value?.stepId;
+	const target = document.querySelector(
+		id === "transaksi" ? "[data-test='transaksi-fields']" : `[data-fix-step='${id}']`
+	);
+	target?.scrollIntoView({ block: "center", behavior: "smooth" });
+	target?.querySelector("input, textarea")?.focus({ preventScroll: true });
+}
 
 // "Uang diterima" is set, not added: the keypad edits the amount the method already has.
 // A rule that refuses the new amount (addCustomPayment warns) keeps the old one.
@@ -4514,6 +4529,17 @@ async function completePayment(onAccount = false) {
 		},
 	});
 
+	// A wrong step: say which one and open it, instead of a silent refusal
+	const wrong = blockers.value[0];
+	if (wrong) {
+		if (wizardOn.value) goStep(wrong.id);
+		showWarning(
+			wrong.id === "transaksi" && transaksiProblem.value
+				? __(transaksiProblem.value.text)
+				: __("{0} belum lengkap: {1}", [stepName(wrong), __(wrong.problem)])
+		);
+		return;
+	}
 	if (!canCompletePayment(onAccount === true)) {
 		log.warn("[PaymentDialog] Cannot complete - validation failed");
 		return;
@@ -4672,6 +4698,26 @@ watch(
 // Steps (desktop): the dialog walks the cashier through what applies to this sale
 // ===========================================
 const poNo = ref("");
+// What the server would refuse in the Transaksi step (delivery date, PO number, walk-in
+// discount): said under the field and in the step, before the cashier moves on.
+const transaksiCheck = computed(() =>
+	validateTransaction({
+		isSalesOrder: isSalesOrder.value,
+		deliveryDate: deliveryDate.value,
+		today: today.value,
+		poNo: poNo.value,
+		walkInDiscount: walkInDiscountProblem.value,
+	})
+);
+const transaksiProblem = computed(
+	() => Object.values(transaksiCheck.value).find(Boolean) || null
+);
+// The date rolls over at midnight while the dialog stays open.
+watch(show, (open) => {
+	clearInterval(todayTimer);
+	if (open) todayTimer = setInterval(refreshToday, 30000);
+});
+onBeforeUnmount(() => clearInterval(todayTimer));
 // Walk-in customer: the POS profile's default customer (or none). Offline the faktur
 // info is unavailable, so only "no customer" counts; the server enforces the rest.
 const walkIn = computed(() => !customerName.value || Boolean(fakturInfo.value?.customer?.umum));
@@ -4739,11 +4785,22 @@ const steps = computed(() =>
 		walkIn: walkIn.value,
 		discount: Number(props.discountAmount) || 0,
 		hasCoupon: Number(props.appliedOfferCount) > 0,
+		transaksiProblems: Object.values(transaksiCheck.value)
+			.filter(Boolean)
+			.map((p) => p.short),
 	})
 );
 const activeStep = ref("bayar");
 const stepNav = computed(() => neighbours(steps.value, activeStep.value));
 const blockers = computed(() => blockingSteps(steps.value));
+// "Berikutnya" is off while this step is wrong, and Bayar is not reachable while any is.
+const fix = computed(() => fixHint(steps.value));
+const phoneFix = computed(() => (phoneUi.value ? fixHint(steps.value, __("di isian di atas")) : null));
+const nextBlocked = computed(() => {
+	const current = steps.value.find((step) => step.id === activeStep.value);
+	if (current && current.id !== "bayar" && !current.ok) return true;
+	return stepNav.value.next?.id === "bayar" && blockers.value.length > 0;
+});
 const stepIs = (id) => !wizardOn.value || activeStep.value === id;
 function goStep(id) {
 	activeStep.value = id;
@@ -4814,9 +4871,6 @@ const payPanel = computed(() => {
 			text: __("Pelanggan umum tidak punya saldo. Nyalakan kembalian tunai di baris transfer."),
 		});
 	}
-	if (walkInDiscountProblem.value) {
-		messages.push({ tone: "bad", text: __("Pelanggan umum tidak mendapat diskon, kupon, atau promo.") });
-	}
 	if (kurang > 0 && !isCodUnpaid.value && !canComplete.value) {
 		messages.push({ tone: "bad", text: __("Masih kurang {0}. Tambah cara bayar atau naikkan nominalnya.", [money(kurang)]) });
 	}
@@ -4857,6 +4911,7 @@ const payPanel = computed(() => {
 		kembalian: roundCurrency(a.change + a.kembaliTransfer),
 		saldo: walkIn.value ? 0 : a.saldo,
 		cek,
+		fix: fix.value,
 		messages,
 		payLabel: label,
 		busy: props.isSubmitting || uploadingBukti.value,

@@ -9,6 +9,7 @@ import { getAddonCarrierItem } from "@/utils/itemAddons";
 import { generateUUID } from "@/utils/offline/uuid";
 import { saleRowKey } from "@/utils/saleSplit";
 import { getSelectedUomPrice } from "@/utils/itemPricing";
+import { localIso } from "@/utils/tanggal";
 
 const log = logger.create("Invoice");
 
@@ -1083,6 +1084,8 @@ export function useInvoice() {
 				: roundCurrency(item.price_list_rate || item.rate),
 			uom: item.uom,
 			warehouse: item.warehouse,
+			// SPG order row saved short: the server picks its warehouse like a cashier row
+			...(item.pos_order_short ? { pos_order_short: 1 } : {}),
 			batch_no: item.batch_no,
 			serial_no: item.serial_no,
 			use_serial_batch_fields: item.batch_no || item.serial_no ? 1 : 0,
@@ -1342,7 +1345,7 @@ export function useInvoice() {
 		}
 
 		if (targetDoctype === "Sales Order") {
-			const today = new Date().toISOString().split("T")[0];
+			const today = localIso();
 			invoiceData.delivery_date = today;
 			invoiceData.transaction_date = today;
 		}
@@ -1661,6 +1664,7 @@ export function useInvoice() {
 				line.tinting_job = line.tinting_job || row.tinting_job;
 				line.hpp_tinta = line.hpp_tinta || row.hpp_tinta;
 				line.chunks.push({ warehouse: row.warehouse, qty });
+				line.kurang_stok = line.kurang_stok || Number(row.kurang_stok) || 0;
 			} else {
 				lines.set(key, {
 					...row,
@@ -1701,7 +1705,10 @@ export function useInvoice() {
 				keterangan: row.keterangan || "",
 			};
 			if (!editable) {
-				item.pos_order_chunks = row.chunks;
+				item.pos_order_short = Boolean(Number(row.kurang_stok));
+				// A short row locked no stock, so the order's warehouses do not bind it:
+				// the warehouse is chosen when the cashier makes the Sales Invoice
+				if (!item.pos_order_short) item.pos_order_chunks = row.chunks;
 				item.is_resolved_barcode = true;
 				item.pos_order_row = true;
 				item.pos_order_terms_locked = Boolean(order.approval_status);

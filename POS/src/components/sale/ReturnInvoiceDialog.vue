@@ -493,8 +493,15 @@
 											__("⚠️ {0} already returned", [item.already_returned])
 										}}
 									</p>
+									<p
+										v-if="returnRowTintingLabel(item)"
+										class="text-xs text-gray-600 mt-0.5"
+										data-test="return-row-job"
+									>
+										{{ returnRowTintingLabel(item) }}
+									</p>
 									<p v-if="isTinted(item)" class="text-xs text-red-600 mt-0.5">
-										{{ __("Sudah ditinting - belum bisa diretur") }}
+										{{ returnBlockedReason(item) }}
 									</p>
 								</div>
 
@@ -615,8 +622,15 @@
 												])
 											}}
 										</p>
+										<p
+											v-if="returnRowTintingLabel(item)"
+											class="text-xs text-gray-600 mt-1"
+											data-test="return-row-job"
+										>
+											{{ returnRowTintingLabel(item) }}
+										</p>
 										<p v-if="isTinted(item)" class="text-xs text-red-600 mt-1">
-											{{ __("Sudah ditinting - belum bisa diretur") }}
+											{{ returnBlockedReason(item) }}
 										</p>
 									</div>
 								</div>
@@ -1221,6 +1235,7 @@ import {
 	roundCurrency,
 } from "@/utils/currency";
 import { getInvoiceStatusColor } from "@/utils/invoice";
+import { returnBlockedReason, returnRowTintingLabel } from "@/utils/tintingLabel";
 import { Button, Dialog, FeatherIcon, createResource } from "frappe-ui";
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 

@@ -14,7 +14,7 @@
 					<input
 						v-model="job"
 						type="text"
-						class="h-9 border border-gray-300 rounded px-2"
+						class="h-9 border border-gray-300 rounded px-2 m-input"
 						:placeholder="hint?.contoh_no_job || ''"
 						data-test="tinting-job"
 						@input="error = ''"
@@ -35,7 +35,7 @@
 						type="text"
 						inputmode="decimal"
 						:readonly="!canEditRate"
-						class="h-9 text-end font-semibold border border-gray-300 rounded px-2"
+						class="h-9 text-end font-semibold border border-gray-300 rounded px-2 m-input"
 						:class="canEditRate ? 'bg-white' : 'bg-gray-100 cursor-not-allowed'"
 						data-test="tinting-rate"
 						@input="setRate"
@@ -51,7 +51,7 @@
 						:value="hpp"
 						type="text"
 						inputmode="decimal"
-						class="h-9 text-end font-semibold border border-gray-300 rounded px-2"
+						class="h-9 text-end font-semibold border border-gray-300 rounded px-2 m-input"
 						data-test="tinting-hpp"
 						@input="setHpp"
 					/>
@@ -77,7 +77,7 @@
 				</Button>
 				<div class="flex gap-2 ms-auto">
 					<Button variant="subtle" @click="show = false">{{ __("Cancel") }}</Button>
-					<Button theme="blue" variant="solid" @click="save">{{ __("Save") }}</Button>
+					<Button theme="blue" variant="solid" class="m-primary" @click="save">{{ __("Save") }}</Button>
 				</div>
 			</div>
 		</template>

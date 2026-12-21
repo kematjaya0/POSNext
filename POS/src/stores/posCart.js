@@ -19,6 +19,7 @@ import { offlineState } from "@/utils/offline/offlineState";
 import { useToast } from "@/composables/useToast";
 import { useStockStore } from "@/stores/stock";
 import { itemHasPpn } from "@/utils/ppn";
+import { isTintable } from "@/utils/itemAddons";
 import { call } from "@/utils/apiWrapper";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, toRaw, watch } from "vue";
@@ -127,6 +128,10 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		formatItemsForSubmission,
 		setItemAddons,
 		setItemTinting,
+		findLine,
+		findPlainLine,
+		tintedLinesOf,
+		ensureLineIds,
 		posOrder,
 		posOrderApprovalState,
 		posOrderSalesPerson,
@@ -403,9 +408,41 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	);
 
 	// Actions
-	function addItem(item, qty = 1, _autoAdd = false, _currentProfile = null) {
+
+	// A tintable base added while every line of it is tinted: the cashier says
+	// whether this can is the same colour (join that line) or another (new line).
+	// { item, qty } until answered through resolveTintChoice.
+	const pendingTintChoice = ref(null);
+
+	function needsTintChoice(item) {
+		const uom = item.uom || item.stock_uom;
+		if (findPlainLine(item.item_code, uom)) return false;
+		if (!tintedLinesOf(item.item_code, uom).length) return false;
+		return isTintable(item);
+	}
+
+	/**
+	 * Add to the cart. `options.into`: "new" always starts a new line, "tinted" joins
+	 * the last tinted line of the item. Without it a tinted base that is only in the
+	 * cart tinted waits for the cashier's answer (pendingTintChoice), otherwise the
+	 * can joins the plain line of the item.
+	 * @returns {Object|null} the line it went to, null while waiting for the answer
+	 */
+	function addItem(item, qty = 1, _autoAdd = false, _currentProfile = null, options = {}) {
 		// No stock check: a basket above the stock is locked to a Sales Order
-		addItemToInvoice(item, qty);
+		if (!options.into && needsTintChoice(item)) {
+			pendingTintChoice.value = { item, qty };
+			return null;
+		}
+		return addItemToInvoice(item, qty, options);
+	}
+
+	/** Answer of the cashier: "tinted" (same colour), "new" (another colour), null (cancel). */
+	function resolveTintChoice(into) {
+		const pending = pendingTintChoice.value;
+		pendingTintChoice.value = null;
+		if (!pending || !into) return null;
+		return addItemToInvoice(pending.item, pending.qty, { into });
 	}
 
 	/**
@@ -417,6 +454,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	}
 
 	function clearCart() {
+		pendingTintChoice.value = null;
 		// Cancel any pending offer processing
 		debouncedProcessOffers.cancel();
 		offerQueue.cancel();
@@ -2326,9 +2364,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	 * @returns {Object|undefined} Cart item or undefined
 	 */
 	function findCartItem(itemCode, uom = null) {
-		return invoiceItems.value.find(
-			(item) => item.item_code === itemCode && (!uom || item.uom === uom)
-		);
+		return findLine(itemCode, uom);
 	}
 
 	/**
@@ -2339,8 +2375,14 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	 * @returns {Object|undefined} Existing item or undefined
 	 */
 	function findItemWithUom(itemCode, targetUom, excludeItem = null) {
+		// A tinted line (own job, HPP, price) is never merged into another line
+		if (excludeItem?.tinting) return undefined;
 		return invoiceItems.value.find(
-			(item) => item.item_code === itemCode && item.uom === targetUom && item !== excludeItem
+			(item) =>
+				item.item_code === itemCode &&
+				item.uom === targetUom &&
+				item !== excludeItem &&
+				!item.tinting
 		);
 	}
 
@@ -2405,7 +2447,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			if (!cartItem || cartItem.uom === newUom) return;
 
 			// Check for existing item to merge with
-			const existingItem = findItemWithUom(itemCode, newUom, cartItem);
+			const existingItem = findItemWithUom(cartItem.item_code, newUom, cartItem);
 			if (existingItem) {
 				const totalQty = mergeItems(cartItem, existingItem, cartItem.quantity);
 				showSuccess(__("Merged into {0} (Total: {1})", [newUom, totalQty]));
@@ -2438,7 +2480,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 			// Handle UOM change with potential merge
 			if (updates.uom && updates.uom !== cartItem.uom) {
-				const existingItem = findItemWithUom(itemCode, updates.uom, cartItem);
+				const existingItem = findItemWithUom(cartItem.item_code, updates.uom, cartItem);
 				if (existingItem) {
 					const qtyToMerge = updates.quantity ?? cartItem.quantity;
 					const totalQty = mergeItems(cartItem, existingItem, qtyToMerge);
@@ -3036,6 +3078,11 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 		// Actions
 		addItem,
+		pendingTintChoice,
+		resolveTintChoice,
+		findLine,
+		findPlainLine,
+		ensureLineIds,
 		removeItem,
 		updateItemQuantity,
 		clearCart,

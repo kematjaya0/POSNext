@@ -433,3 +433,64 @@ describe("transferByCompany", () => {
 		]);
 	});
 });
+
+describe("two cart lines of one item (a tinted mix and plain cans)", () => {
+	const lines = () => [
+		row({ line_id: "L1", quantity: 15, amount: 1500, tinting: { job: "J1", hpp_tinta: 1 } }),
+		row({ line_id: "L2", quantity: 10, amount: 1000 }),
+	];
+
+	it("keys each line by its own id, so neither overwrites the other", () => {
+		expect(saleRowKey(lines()[0])).not.toBe(saleRowKey(lines()[1]));
+		expect(saleRowKey({ item_code: "A", uom: "PCS" })).toBe("A|PCS|0");
+	});
+
+	it("draws the item's stock once across lines: total allocated = cart qty", () => {
+		// stock A: MJP 20, BISC 10 - the lines take 15 + 10 = 25
+		const split = previewSaleSplit(lines(), scope, stockOf);
+		const [one, two] = lines().map((line) => split.rows.get(saleRowKey(line)));
+		expect(one.map((c) => [c.warehouse, c.qty])).toEqual([["UTAMA - MJP", 15]]);
+		expect(two.map((c) => [c.warehouse, c.qty])).toEqual([
+			["UTAMA - MJP", 5],
+			["UTAMA - BISC", 5],
+		]);
+		const perWarehouse = {};
+		for (const chunks of split.rows.values())
+			for (const c of chunks) perWarehouse[c.warehouse] = (perWarehouse[c.warehouse] || 0) + c.qty;
+		expect(perWarehouse).toEqual({ "UTAMA - MJP": 20, "UTAMA - BISC": 5 });
+		expect(split.groups.map((g) => [g.company, g.amount])).toEqual([
+			["MJP PT", 1500 + 500],
+			["BISC CV", 500],
+		]);
+	});
+
+	it("tells the server the summed qty per item and warehouse", () => {
+		const split = previewSaleSplit(lines(), scope, stockOf);
+		const expected = expectedAllocation(lines(), split);
+		expect(expected).toEqual([
+			["A", "UTAMA - MJP", 15],
+			["A", "UTAMA - MJP", 5],
+			["A", "UTAMA - BISC", 5],
+		]);
+	});
+
+	it("keeps each tinted line's job on its first submission row when the lines split over companies", () => {
+		const cartLines = [
+			row({ line_id: "L1", quantity: 15, amount: 1500 }),
+			row({ line_id: "L2", quantity: 10, amount: 1000 }),
+		];
+		const split = previewSaleSplit(cartLines, scope, stockOf);
+		const submitted = [
+			{ line_id: "L1", item_code: "A", uom: "PCS", qty: 15, warehouse: "UTAMA - MJP", custom_tinting_job: "J1" },
+			{ line_id: "L2", item_code: "A", uom: "PCS", qty: 10, warehouse: "UTAMA - MJP", custom_tinting_job: "J2" },
+		];
+		const groups = splitSubmissionItems(submitted, split);
+		const pt = groups.find((g) => g.company === "MJP PT").items;
+		const cv = groups.find((g) => g.company === "BISC CV").items;
+		expect(pt.map((r) => [r.line_id, r.qty, r.custom_tinting_job])).toEqual([
+			["L1", 15, "J1"],
+			["L2", 5, "J2"],
+		]);
+		expect(cv.map((r) => [r.line_id, r.qty])).toEqual([["L2", 5]]);
+	});
+});

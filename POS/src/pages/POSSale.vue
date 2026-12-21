@@ -1362,6 +1362,11 @@
 				@save="handleAddonsSaved"
 			/>
 
+			<TintChoiceDialog
+				:pending="cartStore.pendingTintChoice"
+				@answer="handleTintChoice"
+			/>
+
 			<TintingDialog
 				v-model="showTintingDialog"
 				:item="tintingDialogItem"
@@ -1879,6 +1884,7 @@ import ShiftHistoryDialog from "@/components/sale/ShiftHistoryDialog.vue";
 import ItemSelectionDialog from "@/components/sale/ItemSelectionDialog.vue";
 import ItemAddonDialog from "@/components/sale/ItemAddonDialog.vue";
 import TintingDialog from "@/components/sale/TintingDialog.vue";
+import TintChoiceDialog from "@/components/sale/TintChoiceDialog.vue";
 import { loadCachedAddonCatalog } from "@/utils/itemAddons";
 import ItemsSelector from "@/components/sale/ItemsSelector.vue";
 import OffersDialog from "@/components/sale/OffersDialog.vue";
@@ -2386,7 +2392,13 @@ function openAddonDialog(item) {
 function handleAddonsSaved(addons) {
 	const item = addonDialogItem.value;
 	if (!item) return;
-	cartStore.setItemAddons(item.item_code, item.uom, addons);
+	cartStore.setItemAddons(item.line_id || item.item_code, item.uom, addons);
+}
+
+// Same colour again or another colour (posCart.pendingTintChoice, TintChoiceDialog)
+function handleTintChoice(choice) {
+	const line = cartStore.resolveTintChoice(choice);
+	if (line) showCartSuccess(__("{0} added to cart", [line.item_name]));
 }
 
 // Tinting dialog (base + tinta mixed by the machine - see utils/itemAddons)
@@ -2401,13 +2413,18 @@ function openTintingDialog(item) {
 async function handleTintingSaved(tinting, rate = null) {
 	const item = tintingDialogItem.value;
 	if (!item) return;
-	cartStore.setItemTinting(item.item_code, item.uom, tinting);
+	const lineRef = item.line_id || item.item_code;
+	const result = cartStore.setItemTinting(lineRef, item.uom, tinting);
+	if (result && !result.ok) {
+		showError(result.reason);
+		return;
+	}
 	if (rate === null) return;
 	// Open price set in the tinta dialog: tracked like an edit from EditItemDialog
 	const priceListRate = item.price_list_rate || item.rate;
 	const edited = rate !== priceListRate;
 	await cartStore.updateItemDetails(
-		item.item_code,
+		lineRef,
 		{
 			rate,
 			price_list_rate: priceListRate,
@@ -3745,9 +3762,8 @@ async function handleShiftClosed() {
 function addItemToSessionWarehouse(item, qty, autoAdd, warehouse = null, manual = false) {
 	const factor = Number(item.conversion_factor) || 1;
 	const uom = item.uom || item.stock_uom;
-	const existing = cartStore.invoiceItems.find(
-		(i) => i.item_code === item.item_code && i.uom === uom
-	);
+	// Plain cans join the plain line; a tinted line has its own warehouse pick
+	const existing = cartStore.findPlainLine(item.item_code, uom);
 	const keepPinned = !manual && existing?.warehouse_manual;
 	const target =
 		(keepPinned && existing.warehouse) ||
@@ -3769,16 +3785,14 @@ function addItemToSessionWarehouse(item, qty, autoAdd, warehouse = null, manual 
 		? { ...item, actual_qty: (item.actual_qty || 0) + (item.outside_qty || 0) }
 		: item;
 
-	cartStore.addItem(
-		{ ...stockItem, warehouse: target },
+	const row = cartStore.addItem(
+		{ ...stockItem, warehouse: target, ...(manual ? { warehouse_manual: true } : {}) },
 		qty,
 		autoAdd,
 		shiftStore.currentProfile
 	);
 
-	const row = cartStore.invoiceItems.find(
-		(i) => i.item_code === item.item_code && i.uom === uom
-	);
+	// null: the cashier is asked "same colour or another" first (the dialog adds it)
 	if (row && target) row.warehouse = target;
 	if (row && manual) row.warehouse_manual = true;
 }
@@ -4112,6 +4126,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 		keterangan: row.custom_keterangan,
 		hpp_tinta: row.custom_hpp_tinta,
 		tinting_job: row.custom_tinting_job,
+		tanpa_tinta: row.custom_tanpa_tinta,
 	}));
 
 	savingSpgOrder.value = true;
@@ -4741,6 +4756,8 @@ async function handleLoadDraft(draft) {
 
 		const draftData = await draftsStore.loadDraft(draft);
 		cartStore.invoiceItems = draftData.items;
+		// Drafts saved before cart lines had an id get one
+		cartStore.ensureLineIds();
 		cartStore.setCustomer(draftData.customer);
 		cartStore.currentDraftId = draft.draft_id; // Set current draft ID
 
@@ -4968,18 +4985,20 @@ async function handleEditOfflineInvoice(invoice) {
 				if (item.custom_addon_parent_key) continue;
 				// Use autoAdd=true to skip stock validation when loading saved invoices
 				// Check both quantity and qty fields since items are stored with 'quantity'
-				cartStore.addItem(
+				// Every saved row is its own line (a tinted can has its own job)
+				const line = cartStore.addItem(
 					item,
 					item.quantity || item.qty || 1,
 					true,
-					shiftStore.currentProfile
+					shiftStore.currentProfile,
+					{ into: "new" }
 				);
 				const addons = addonsByKey[item.custom_addon_key];
 				if (addons) {
-					cartStore.setItemAddons(item.item_code, item.uom || item.stock_uom, addons);
+					cartStore.setItemAddons(line.line_id, item.uom || item.stock_uom, addons);
 				}
 				if (item.custom_tinting_job) {
-					cartStore.setItemTinting(item.item_code, item.uom || item.stock_uom, {
+					cartStore.setItemTinting(line.line_id, item.uom || item.stock_uom, {
 						job: item.custom_tinting_job,
 						hpp_tinta: item.custom_hpp_tinta,
 					});

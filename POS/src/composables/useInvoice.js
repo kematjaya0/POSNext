@@ -13,6 +13,45 @@ import { localIso } from "@/utils/tanggal";
 
 const log = logger.create("Invoice");
 
+let lineCounter = 0;
+/** Id of a cart line: a line is no longer told apart by item_code + uom (see addItem). */
+export function newLineId() {
+	try {
+		if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+	} catch {
+		// insecure context: fall back to the counter
+	}
+	lineCounter += 1;
+	return `L${Date.now().toString(36)}-${lineCounter}`;
+}
+
+/** A line the same item may be added onto: not tinted, no typed (open) price. */
+export function isPlainLine(line) {
+	return !line.tinting && line.is_rate_manually_edited !== 1;
+}
+
+/** Same line key of two rows of one item: item + UOM. */
+function sameItemUom(line, itemCode, uom) {
+	return line.item_code === itemCode && (line.uom || line.stock_uom) === uom;
+}
+
+const REASON_TINTING =
+	"No. job mesin dan HPP tinta (lebih dari 0) wajib diisi sebelum baris tinta dipakai.";
+
+/**
+ * Indonesian reason when a tinted line has no job number or no HPP, else "".
+ * Such a line would reach the matching of the machine file with no cost.
+ */
+export function invalidTintingReason(items) {
+	for (const item of items || []) {
+		if (!item.tinting || item.is_free_item) continue;
+		const job = String(item.tinting.job || "").trim();
+		const hpp = Number.parseFloat(item.tinting.hpp_tinta) || 0;
+		if (!job || !(hpp > 0)) return `${item.item_name || item.item_code}: ${REASON_TINTING}`;
+	}
+	return "";
+}
+
 // Shared mutex for invoice submission across all useInvoice instances
 // This prevents duplicate invoice creation from rapid clicks or concurrent submissions
 const submitMutex = new CoalescingMutex({
@@ -259,20 +298,70 @@ export function useInvoice() {
 		return current ? `${current}; ${note}` : note;
 	}
 
-	function addItem(item, quantity = 1) {
-		const itemUom = item.uom || item.stock_uom;
-		const existingItem = invoiceItems.value.find(
-			(i) => i.item_code === item.item_code && i.uom === itemUom
+	/** Lines of the item + UOM that carry a tinting job (one machine job each). */
+	function tintedLinesOf(itemCode, uom) {
+		return invoiceItems.value.filter(
+			(i) => !i.is_free_item && i.tinting && i.item_code === itemCode && i.uom === uom
 		);
+	}
+
+	/** The line plain cans of the item + UOM are added onto, if there is one. */
+	function findPlainLine(itemCode, uom) {
+		return invoiceItems.value.find(
+			(i) => i.item_code === itemCode && i.uom === uom && isPlainLine(i)
+		);
+	}
+
+	/**
+	 * Find the line a cart action means. `ref` is a line_id, or an item_code (old
+	 * callers, drafts from before line ids): then the first line of the item
+	 * (and UOM) answers.
+	 */
+	function findLine(ref, uom = null, { paid = false } = {}) {
+		if (ref && typeof ref === "object") ref = ref.line_id || ref.item_code;
+		if (!ref) return undefined;
+		const byId = invoiceItems.value.find((i) => i.line_id && i.line_id === ref);
+		if (byId) return byId;
+		return invoiceItems.value.find(
+			(i) => i.item_code === ref && (!uom || i.uom === uom) && !(paid && i.is_free_item)
+		);
+	}
+
+	/** Give every line without an id one (carts and drafts saved before line ids). */
+	function ensureLineIds() {
+		for (const line of invoiceItems.value) {
+			if (!line.line_id) line.line_id = newLineId();
+		}
+	}
+
+	/**
+	 * Add `quantity` of an item. One line per item + UOM, except that a tinted can
+	 * (own machine job, HPP tinta and price) never shares a line with plain cans or
+	 * with another job. `options.into`: "tinted" adds onto the last tinted line of
+	 * the item (same colour again); "new" always starts a new line (loading saved
+	 * invoices, "another colour").
+	 * @returns {Object} the line the quantity went to
+	 */
+	function addItem(item, quantity = 1, options = {}) {
+		const itemUom = item.uom || item.stock_uom;
+		let existingItem;
+		if (options.into === "tinted") {
+			existingItem = tintedLinesOf(item.item_code, itemUom).at(-1);
+		} else if (options.into !== "new") {
+			existingItem = invoiceItems.value.find(
+				(i) => i.item_code === item.item_code && i.uom === itemUom && isPlainLine(i)
+			);
+		}
 
 		if (existingItem) {
-			// Store old values before update for incremental cache adjustment
-			// Use price_list_rate for subtotal calculations (before discount)
-			// IMPORTANT: Calculate oldAmount using same rounding as cache to ensure consistency
-			const oldPriceListRate = existingItem.price_list_rate || existingItem.rate;
-			const oldAmount = roundCurrency(
-				existingItem.quantity * roundCurrency(oldPriceListRate)
-			);
+			// Store old values before update for incremental cache adjustment.
+			// Same rate as the cache uses elsewhere: the typed price on a line whose
+			// price was edited (a tinted can), otherwise price_list_rate.
+			const effectiveRate =
+				existingItem.is_rate_manually_edited === 1
+					? existingItem.rate
+					: existingItem.price_list_rate || existingItem.rate;
+			const oldAmount = roundCurrency(existingItem.quantity * roundCurrency(effectiveRate));
 			const oldTax = existingItem.tax_amount || 0;
 			const oldDiscount = existingItem.discount_amount || 0;
 
@@ -294,77 +383,82 @@ export function useInvoice() {
 			recalculateItem(existingItem);
 
 			// Update cache incrementally (new values - old values)
-			// Use rounded price_list_rate for subtotal to match ERPNext
-			const priceListRate = existingItem.price_list_rate || existingItem.rate;
 			_cachedSubtotal.value +=
-				roundCurrency(existingItem.quantity * roundCurrency(priceListRate)) - oldAmount;
+				roundCurrency(existingItem.quantity * roundCurrency(effectiveRate)) - oldAmount;
 			_cachedTotalTax.value += (existingItem.tax_amount || 0) - oldTax;
 			_cachedTotalDiscount.value += (existingItem.discount_amount || 0) - oldDiscount;
-		} else {
-			const newItem = {
-				item_code: item.item_code,
-				item_name: item.item_name,
-				custom_selling_price_list: item.custom_selling_price_list || null,
-				rate: item.rate || item.price_list_rate || 0,
-				price_list_rate: item.price_list_rate || item.rate || 0,
-				quantity: quantity,
-				discount_amount: 0,
-				discount_percentage: 0,
-				tax_amount: 0,
-				amount: quantity * (item.rate || item.price_list_rate || 0),
-				stock_qty: item.stock_qty || 0,
-				image: item.image,
-				uom: item.uom || item.stock_uom,
-				stock_uom: item.stock_uom,
-				conversion_factor: item.conversion_factor || 1,
-				warehouse: item.warehouse,
-				keterangan: mergeKeterangan("", item.keterangan),
-				actual_batch_qty: item.actual_batch_qty || 0,
-				has_batch_no: item.has_batch_no || 0,
-				has_serial_no: item.has_serial_no || 0,
-				batch_no: item.batch_no,
-				serial_no: item.serial_no,
-				item_uoms: item.item_uoms || [], // Available UOMs for this item
-				// Add item_group and brand for offer eligibility checking
-				item_group: item.item_group,
-				brand: item.brand,
-				// Resolved barcode flag - prevents editing qty/uom/rate for weighted/priced barcodes
-				is_resolved_barcode: item.is_resolved_barcode || false,
-				// Stock validation fields — needed for qty increase checks in cart
-				actual_qty: item.actual_qty ?? 0,
-				outside_qty: item.outside_qty ?? 0,
-				is_stock_item: item.is_stock_item ?? 1,
-				is_bundle: item.is_bundle || false,
-				allow_negative_stock: item.allow_negative_stock || 0,
-				is_already_discounted: item.is_already_discounted || 0,
-				discount_source: item.discount_source || "",
-			};
-			invoiceItems.value.push(newItem);
-			// Recalculate the newly added item to apply taxes
-			recalculateItem(newItem);
-
-			// Update cache incrementally (add new item values)
-			// Use rounded price_list_rate for subtotal to match ERPNext
-			const priceListRate = newItem.price_list_rate || newItem.rate;
-			_cachedSubtotal.value += roundCurrency(
-				newItem.quantity * roundCurrency(priceListRate)
-			);
-			_cachedTotalTax.value += newItem.tax_amount || 0;
-			_cachedTotalDiscount.value += newItem.discount_amount || 0;
+			return existingItem;
 		}
+		const newItem = {
+			line_id: item.line_id || newLineId(),
+			item_code: item.item_code,
+			item_name: item.item_name,
+			custom_selling_price_list: item.custom_selling_price_list || null,
+			rate: item.rate || item.price_list_rate || 0,
+			price_list_rate: item.price_list_rate || item.rate || 0,
+			quantity: quantity,
+			discount_amount: 0,
+			discount_percentage: 0,
+			tax_amount: 0,
+			amount: quantity * (item.rate || item.price_list_rate || 0),
+			stock_qty: item.stock_qty || 0,
+			image: item.image,
+			uom: item.uom || item.stock_uom,
+			stock_uom: item.stock_uom,
+			conversion_factor: item.conversion_factor || 1,
+			warehouse: item.warehouse,
+			keterangan: mergeKeterangan("", item.keterangan),
+			actual_batch_qty: item.actual_batch_qty || 0,
+			has_batch_no: item.has_batch_no || 0,
+			has_serial_no: item.has_serial_no || 0,
+			batch_no: item.batch_no,
+			serial_no: item.serial_no,
+			item_uoms: item.item_uoms || [], // Available UOMs for this item
+			// Add item_group and brand for offer eligibility checking
+			item_group: item.item_group,
+			brand: item.brand,
+			// Resolved barcode flag - prevents editing qty/uom/rate for weighted/priced barcodes
+			is_resolved_barcode: item.is_resolved_barcode || false,
+			// Stock validation fields — needed for qty increase checks in cart
+			actual_qty: item.actual_qty ?? 0,
+			outside_qty: item.outside_qty ?? 0,
+			is_stock_item: item.is_stock_item ?? 1,
+			is_bundle: item.is_bundle || false,
+			allow_negative_stock: item.allow_negative_stock || 0,
+			is_already_discounted: item.is_already_discounted || 0,
+			discount_source: item.discount_source || "",
+		};
+		if (item.warehouse_manual) newItem.warehouse_manual = true;
+		invoiceItems.value.push(newItem);
+		// Recalculate the newly added item to apply taxes
+		recalculateItem(newItem);
+
+		// Update cache incrementally (add new item values)
+		// Use rounded price_list_rate for subtotal to match ERPNext
+		const priceListRate = newItem.price_list_rate || newItem.rate;
+		_cachedSubtotal.value += roundCurrency(
+			newItem.quantity * roundCurrency(priceListRate)
+		);
+		_cachedTotalTax.value += newItem.tax_amount || 0;
+		_cachedTotalDiscount.value += newItem.discount_amount || 0;
+		// The reactive proxy, so a caller changing the line is seen by the cart
+		return invoiceItems.value[invoiceItems.value.length - 1];
 	}
 
 	/**
-	 * Removes an item from the invoice
-	 * @param {string} itemCode - The item code to remove
-	 * @param {string|null} uom - Optional UOM to match when same item exists with different UOMs.
-	 *                            If provided, only removes the item with matching item_code AND uom.
-	 *                            If null, removes the first item matching item_code.
+	 * Removes a line from the invoice
+	 * @param {string} itemCode - The line_id of the line (or an item code, for old callers)
+	 * @param {string|null} uom - Optional UOM to match an item code when the same item
+	 *                            exists with different UOMs. Ignored for a line_id.
+	 *                            With an item code and no UOM, the first line of the item goes.
 	 */
 	function removeItem(itemCode, uom = null) {
 		if (posOrderApprovalState.value) return;
+		const byLineId = invoiceItems.value.find((i) => i.line_id && i.line_id === itemCode);
 		let itemToRemove;
-		if (uom) {
+		if (byLineId) {
+			itemToRemove = byLineId;
+		} else if (uom) {
 			itemToRemove = invoiceItems.value.find(
 				(i) => i.item_code === itemCode && i.uom === uom
 			);
@@ -390,11 +484,13 @@ export function useInvoice() {
 
 			// Return serial numbers back to cache if item has serials
 			if (itemToRemove.serial_no && itemToRemove.has_serial_no) {
-				serialStore.returnSerials(itemCode, itemToRemove.serial_no);
+				serialStore.returnSerials(itemToRemove.item_code, itemToRemove.serial_no);
 			}
 		}
 
-		if (uom) {
+		if (byLineId) {
+			invoiceItems.value = invoiceItems.value.filter((i) => i.line_id !== itemCode);
+		} else if (uom) {
 			invoiceItems.value = invoiceItems.value.filter(
 				(i) => !(i.item_code === itemCode && i.uom === uom)
 			);
@@ -404,20 +500,15 @@ export function useInvoice() {
 	}
 
 	/**
-	 * Updates the quantity of an item in the invoice
-	 * @param {string} itemCode - The item code to update
+	 * Updates the quantity of a line in the invoice
+	 * @param {string} itemCode - The line_id to update (or an item code, for old callers)
 	 * @param {number} quantity - The new quantity value
 	 * @param {string|null} uom - Optional UOM to match when same item exists with different UOMs.
 	 *                            If provided, only updates the item with matching item_code AND uom.
 	 *                            If null, updates the first item matching item_code.
 	 */
 	function updateItemQuantity(itemCode, quantity, uom = null) {
-		let item;
-		if (uom) {
-			item = invoiceItems.value.find((i) => i.item_code === itemCode && i.uom === uom);
-		} else {
-			item = invoiceItems.value.find((i) => i.item_code === itemCode);
-		}
+		const item = findLine(itemCode, uom);
 
 		if (item) {
 			// Store old values before update for incremental cache adjustment
@@ -462,7 +553,7 @@ export function useInvoice() {
 	}
 
 	function updateItemRate(itemCode, rate, isManualEdit = false) {
-		const item = invoiceItems.value.find((i) => i.item_code === itemCode);
+		const item = findLine(itemCode);
 		if (item) {
 			// Store old values before update for incremental cache adjustment
 			// Use effective rate (manually edited rate or price_list_rate)
@@ -504,7 +595,7 @@ export function useInvoice() {
 	}
 
 	function updateItemDiscount(itemCode, discountPercentage) {
-		const item = invoiceItems.value.find((i) => i.item_code === itemCode);
+		const item = findLine(itemCode);
 		if (item) {
 			// Validate discount percentage (0-100)
 			let validDiscount = Number.parseFloat(discountPercentage) || 0;
@@ -819,14 +910,12 @@ export function useInvoice() {
 	}
 
 	/**
-	 * Replace the add ons of the line matching item_code + uom.
+	 * Replace the add ons of a line (its line_id, or item_code + uom).
 	 * @param {Array} addons - [{ item_code, addon_group, item_name, amount }]
 	 *   Amounts of 0 are dropped.
 	 */
 	function setItemAddons(itemCode, uom, addons) {
-		const item = invoiceItems.value.find(
-			(i) => i.item_code === itemCode && i.uom === uom && !i.is_free_item
-		);
+		const item = findLine(itemCode, uom, { paid: true });
 		if (!item) return;
 
 		const before = addonTotals(item);
@@ -871,19 +960,21 @@ export function useInvoice() {
 	}
 
 	/**
-	 * Mark the line matching item_code + uom as tinted, or clear it with null.
+	 * Mark a line (its line_id, or item_code + uom) as tinted, or clear it with null.
 	 * The HPP tinta is a cost for Sales Approval, not part of the price.
 	 * @param {{ job: string, hpp_tinta: number } | null} tinting one total HPP
 	 *   tinta; the per tinta detail comes from the machine file.
+	 * @returns {{ ok: boolean, reason: string }} an incomplete tinting (no job or
+	 *   no HPP) clears the line and says why in Indonesian
 	 */
 	function setItemTinting(itemCode, uom, tinting) {
-		const item = invoiceItems.value.find(
-			(i) => i.item_code === itemCode && i.uom === uom && !i.is_free_item
-		);
-		if (!item) return;
+		const item = findLine(itemCode, uom, { paid: true });
+		if (!item) return { ok: false, reason: "Baris tidak ditemukan di keranjang." };
 		const hpp = roundCurrency(Number.parseFloat(tinting?.hpp_tinta) || 0);
 		const job = String(tinting?.job || "").trim();
 		item.tinting = hpp > 0 && job ? { job, hpp_tinta: hpp } : null;
+		if (tinting && !item.tinting) return { ok: false, reason: REASON_TINTING };
+		return { ok: true, reason: "" };
 	}
 
 	function rebuildIncrementalCache() {
@@ -1073,7 +1164,18 @@ export function useInvoice() {
 	 * @returns {Array} Items formatted for ERPNext Sales Invoice
 	 */
 	function formatItemsForSubmission(items) {
+		// A plain can of an item that is also sold tinted on this nota is marked: its
+		// row has no job, but it is no split chunk of the tinted row above it
+		// (nextend.tinting_import.matching reads custom_tanpa_tinta).
+		const tintedCodes = new Set(
+			items.filter((i) => i.tinting && !i.is_free_item).map((i) => i.item_code)
+		);
 		const mapRow = (item, qtyOverride = null) => ({
+			// Ties the row to its cart line (PT/CV preview, saleSplit.js); never saved
+			...(item.line_id ? { line_id: item.line_id } : {}),
+			...(!item.tinting && !item.is_free_item && tintedCodes.has(item.item_code)
+				? { custom_tanpa_tinta: 1 }
+				: {}),
 			item_code: item.item_code,
 			item_name: item.item_name,
 			custom_selling_price_list: item.custom_selling_price_list || null,
@@ -1325,6 +1427,8 @@ export function useInvoice() {
 		 */
 		// Use toRaw() to ensure we get current, non-reactive values (prevents stale cached quantities)
 		const rawItems = toRaw(invoiceItems.value);
+		const tintingReason = invalidTintingReason(rawItems);
+		if (tintingReason) throw new Error(tintingReason);
 		const rawPayments = toRaw(payments.value);
 		const { invoicePayments } = buildCustomerCreditPayload(rawPayments);
 
@@ -1383,6 +1487,9 @@ export function useInvoice() {
 				log.warn("Invoice submission already in progress, skipping duplicate request");
 				return null;
 			}
+
+			const tintingReason = invalidTintingReason(toRaw(invoiceItems.value));
+			if (tintingReason) throw new Error(tintingReason);
 
 			isSubmitting.value = true;
 
@@ -1647,15 +1754,28 @@ export function useInvoice() {
 		}
 
 		// The order splits a line over warehouses (stock toko first); the cart
-		// keeps one line per item + UOM and pos_order_chunks the split, shown
-		// in the cart and submitted as is (formatItemsForSubmission). An edited
-		// order drops the split: its qty can change, so it is allocated again
+		// keeps one line per item + UOM + machine job and pos_order_chunks the
+		// split, shown in the cart and submitted as is (formatItemsForSubmission).
+		// A row with a job starts that job's line; a row without one is a split
+		// chunk of the tinted line above it, unless it is marked `tanpa_tinta`
+		// (a plain can of an item also sold tinted). An edited order drops the
+		// split: its qty can change, so it is allocated again
 		const lines = new Map();
+		const lastTinted = new Map();
 		for (const row of order.items) {
 			if (row.addon_parent_key || (editable && row.is_free_item)) continue;
 			const qty = Number.parseFloat(row.qty) || 0;
 			const discount = Number.parseFloat(row.discount_amount) || 0;
-			const key = `${saleRowKey(row)}|${row.batch_no || ""}|${row.serial_no || ""}`;
+			const base = `${saleRowKey(row)}|${row.batch_no || ""}|${row.serial_no || ""}`;
+			let key = base;
+			if (row.tinting_job) {
+				key = `${base}|job:${row.tinting_job}`;
+				lastTinted.set(base, key);
+			} else if (Number(row.tanpa_tinta)) {
+				key = `${base}|plain`;
+			} else if (lastTinted.has(base)) {
+				key = lastTinted.get(base);
+			}
 			const line = lines.get(key);
 			if (line) {
 				line.qty += qty;
@@ -1679,6 +1799,7 @@ export function useInvoice() {
 			const priceListRate = Number.parseFloat(row.price_list_rate) || row.rate || 0;
 			const dropDiscount = editable && Boolean(row.pricing_rules);
 			const item = {
+				line_id: newLineId(),
 				item_code: row.item_code,
 				item_name: row.item_name || row.item_code,
 				custom_selling_price_list: row.custom_selling_price_list || null,
@@ -1891,6 +2012,10 @@ export function useInvoice() {
 
 		// Actions
 		addItem,
+		findLine,
+		findPlainLine,
+		tintedLinesOf,
+		ensureLineIds,
 		removeItem,
 		updateItemQuantity,
 		updateItemRate,

@@ -16,9 +16,16 @@
  * @property {Object<string, {company: string, abbr: string}>} companyByWarehouse - Branch warehouses
  */
 
-/** Cart line key - one row per item + UOM, plus its free-item row. */
+/**
+ * Cart line key. A line carries its own `line_id` (two lines may hold the same
+ * item + UOM: plain cans and each tinted mix); a row without one (free-item
+ * rows, carts from before line ids) is keyed by item + UOM and its free flag.
+ * Rows of the same line (an SPG order line split over warehouses) share the key.
+ */
 export function saleRowKey(row) {
-	return `${row.item_code}|${row.uom || row.stock_uom || ""}|${row.is_free_item ? 1 : 0}`;
+	const free = row.is_free_item ? 1 : 0;
+	if (row.line_id) return `${row.line_id}|${free}`;
+	return `${row.item_code}|${row.uom || row.stock_uom || ""}|${free}`;
 }
 
 /**

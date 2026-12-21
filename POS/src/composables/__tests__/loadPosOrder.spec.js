@@ -95,3 +95,85 @@ describe("loadPosOrder", () => {
 		expect(invoice.posOrderDelivery.value).toBe(null);
 	});
 });
+
+describe("loadPosOrder: one line per machine job", () => {
+	let invoice;
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		invoice = useInvoice();
+	});
+
+	// Cream (J1) split over two warehouses, grey (J2), and a plain can of the same
+	// base marked tanpa_tinta (also split): scenarios 1 + 3 saved by an SPG.
+	const ORDER_BASE = {
+		name: "SPO-1",
+		items: [
+			{ item_code: "BASE", qty: 1, uom: "Nos", warehouse: "W1", price_list_rate: 150000, rate: 185000,
+				is_rate_manually_edited: 1, tinting_job: "J1", hpp_tinta: 12000 },
+			{ item_code: "BASE", qty: 1, uom: "Nos", warehouse: "W2", price_list_rate: 150000, rate: 185000,
+				is_rate_manually_edited: 1 },
+			{ item_code: "BASE", qty: 1, uom: "Nos", warehouse: "W1", price_list_rate: 150000, rate: 210000,
+				is_rate_manually_edited: 1, tinting_job: "J2", hpp_tinta: 31000 },
+			{ item_code: "BASE", qty: 2, uom: "Nos", warehouse: "W1", price_list_rate: 150000, rate: 150000,
+				tanpa_tinta: 1 },
+			{ item_code: "BASE", qty: 1, uom: "Nos", warehouse: "W2", price_list_rate: 150000, rate: 150000,
+				tanpa_tinta: 1 },
+		],
+	};
+
+	it("cashier: three lines, both jobs and HPPs kept, the plain line without job", () => {
+		invoice.loadPosOrder(ORDER_BASE);
+		const lines = invoice.invoiceItems.value;
+		expect(lines).toHaveLength(3);
+		expect(new Set(lines.map((l) => l.line_id)).size).toBe(3);
+		expect(lines.map((l) => [l.quantity, l.tinting?.job, l.tinting?.hpp_tinta, l.rate])).toEqual([
+			[2, "J1", 12000, 185000],
+			[1, "J2", 31000, 210000],
+			[3, undefined, undefined, 150000],
+		]);
+		expect(lines[0].pos_order_chunks).toEqual([
+			{ warehouse: "W1", qty: 1 },
+			{ warehouse: "W2", qty: 1 },
+		]);
+		expect(lines[2].pos_order_chunks).toEqual([
+			{ warehouse: "W1", qty: 2 },
+			{ warehouse: "W2", qty: 1 },
+		]);
+		const rows = invoice.formatItemsForSubmission(lines);
+		expect(rows.map((r) => [r.warehouse, r.qty, r.custom_tinting_job, r.custom_tanpa_tinta])).toEqual([
+			["W1", 1, "J1", undefined],
+			["W2", 1, undefined, undefined],
+			["W1", 1, "J2", undefined],
+			["W1", 2, undefined, 1],
+			["W2", 1, undefined, 1],
+		]);
+	});
+
+	it("SPG edit keeps the same three lines editable", () => {
+		invoice.loadPosOrder(ORDER_BASE, { editable: true });
+		const lines = invoice.invoiceItems.value;
+		expect(lines).toHaveLength(3);
+		expect(lines.some((l) => l.pos_order_row)).toBe(false);
+		expect(lines.map((l) => l.tinting?.job)).toEqual(["J1", "J2", undefined]);
+	});
+
+	it("an order of an item with one tinted line and its chunk still loads as one line", () => {
+		invoice.loadPosOrder({ ...ORDER_BASE, items: ORDER_BASE.items.slice(0, 2) });
+		expect(invoice.invoiceItems.value).toHaveLength(1);
+		expect(invoice.invoiceItems.value[0].quantity).toBe(2);
+	});
+
+	it("never drops a second job: same item, two jobs, no marker", () => {
+		invoice.loadPosOrder({
+			name: "SPO-2",
+			items: [
+				{ item_code: "BASE", qty: 1, uom: "Nos", warehouse: "W1", price_list_rate: 100, rate: 100, tinting_job: "J7", hpp_tinta: 5 },
+				{ item_code: "BASE", qty: 1, uom: "Nos", warehouse: "W1", price_list_rate: 100, rate: 100, tinting_job: "J8", hpp_tinta: 6 },
+			],
+		});
+		expect(invoice.invoiceItems.value.map((l) => [l.tinting.job, l.tinting.hpp_tinta])).toEqual([
+			["J7", 5],
+			["J8", 6],
+		]);
+	});
+});

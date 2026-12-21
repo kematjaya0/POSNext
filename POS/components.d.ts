@@ -130,6 +130,7 @@ declare module 'vue' {
     TintaPage: typeof import('./src/components/mobile/tinta/TintaPage.vue')['default']
     TintaRiwayat: typeof import('./src/components/mobile/tinta/TintaRiwayat.vue')['default']
     TintaUnggah: typeof import('./src/components/mobile/tinta/TintaUnggah.vue')['default']
+    TintChoiceDialog: typeof import('./src/components/sale/TintChoiceDialog.vue')['default']
     TintingDialog: typeof import('./src/components/sale/TintingDialog.vue')['default']
     Toast: typeof import('./src/components/common/Toast.vue')['default']
     ToggleSwitch: typeof import('./src/components/sale/ToggleSwitch.vue')['default']

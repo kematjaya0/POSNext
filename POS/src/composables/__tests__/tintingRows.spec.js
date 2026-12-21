@@ -8,7 +8,7 @@ vi.mock("@/utils/offline/db", () => ({ db: {} }));
 vi.mock("@/utils/itemAddons", () => ({ getAddonCarrierItem: () => "ADDON-TINTING" }));
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
-import { useInvoice } from "@/composables/useInvoice";
+import { invalidTintingReason, useInvoice } from "@/composables/useInvoice";
 
 const BASE = {
 	item_code: "BASE",
@@ -110,5 +110,85 @@ describe("per-item price list payload", () => {
 			"Special Any Name",
 			"Special Any Name",
 		]);
+	});
+});
+
+describe("several lines of one base", () => {
+	let invoice;
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		invoice = useInvoice();
+	});
+
+	const cart = (...lines) => {
+		for (const line of lines) {
+			const added = invoice.addItem({ ...BASE, ...line.item }, line.qty ?? 1, { into: "new" });
+			if (line.tinting) invoice.setItemTinting(added.line_id, "Nos", line.tinting);
+		}
+		return invoice.invoiceItems.value;
+	};
+
+	it("gives every line its own id and keeps two colours as two rows with their own job, HPP and rate", () => {
+		cart(
+			{ item: { rate: 185000, price_list_rate: 185000 }, tinting: { job: "J1", hpp_tinta: 12000 } },
+			{ item: { rate: 210000, price_list_rate: 210000 }, tinting: { job: "J2", hpp_tinta: 31000 } }
+		);
+		const lines = invoice.invoiceItems.value;
+		expect(new Set(lines.map((l) => l.line_id)).size).toBe(2);
+		const rows = invoice.formatItemsForSubmission(lines);
+		expect(rows.map((r) => [r.qty, r.custom_tinting_job, r.custom_hpp_tinta, r.rate])).toEqual([
+			[1, "J1", 12000, 185000],
+			[1, "J2", 31000, 210000],
+		]);
+	});
+
+	it("a plain can next to tinted ones is marked, and is not when the item is never tinted", () => {
+		cart(
+			{ tinting: { job: "J3", hpp_tinta: 15000 } },
+			{ qty: 2 },
+			{ item: { item_code: "OTHER" } }
+		);
+		const rows = invoice.formatItemsForSubmission(invoice.invoiceItems.value);
+		expect(rows.map((r) => r.custom_tanpa_tinta)).toEqual([undefined, 1, undefined]);
+		expect(rows.map((r) => r.custom_tinting_job)).toEqual(["J3", undefined, undefined]);
+	});
+
+	it("an SPG line split over warehouses puts its job on its first row only, line by line", () => {
+		const lines = cart(
+			{ qty: 2, tinting: { job: "J1", hpp_tinta: 24000 } },
+			{ qty: 2, tinting: { job: "J2", hpp_tinta: 26000 } }
+		);
+		lines[0].pos_order_chunks = [
+			{ warehouse: "W1", qty: 1 },
+			{ warehouse: "W2", qty: 1 },
+		];
+		const rows = invoice.formatItemsForSubmission(lines);
+		expect(rows.map((r) => [r.warehouse, r.qty, r.custom_tinting_job])).toEqual([
+			["W1", 1, "J1"],
+			["W2", 1, undefined],
+			["W1", 2, "J2"],
+		]);
+	});
+
+	it("removes by line id, one line only", () => {
+		const lines = cart({ tinting: { job: "J1", hpp_tinta: 1 } }, { tinting: { job: "J2", hpp_tinta: 1 } });
+		const [first, second] = [...lines];
+		invoice.removeItem(second.line_id, "Nos");
+		expect(invoice.invoiceItems.value.map((l) => l.line_id)).toEqual([first.line_id]);
+	});
+
+	it("reports the first tinted line that has no job or no HPP, in Indonesian", () => {
+		const lines = cart({ tinting: { job: "J1", hpp_tinta: 1 } });
+		lines[0].tinting = { job: "J1", hpp_tinta: 0 };
+		expect(invalidTintingReason(lines)).toMatch(/^Base: No\. job mesin dan HPP tinta/);
+		lines[0].tinting = { job: "J1", hpp_tinta: 5 };
+		expect(invalidTintingReason(lines)).toBe("");
+	});
+
+	it("refuses to save a draft or submit with such a line", async () => {
+		const lines = cart({ tinting: { job: "J1", hpp_tinta: 1 } });
+		lines[0].tinting = { job: "", hpp_tinta: 5 };
+		await expect(invoice.saveDraft()).rejects.toThrow(/No\. job mesin dan HPP tinta/);
+		await expect(invoice.submitInvoice()).rejects.toThrow(/No\. job mesin dan HPP tinta/);
 	});
 });

@@ -419,6 +419,64 @@ class TestAllocateRows(unittest.TestCase):
 		self.assertEqual(self.allocate(rows, store_first=True), [("TOKO", 2), ("GUDANG", 2), ("TOKO", 1)])
 
 
+class TestAllocateTintedLines(unittest.TestCase):
+	"""Two cart lines of one base (each its own machine job) share the item's
+	stock: nothing is drawn twice and each job stays on its line's first row."""
+
+	allocate = TestAllocateRows.allocate
+	row = TestAllocateRows.row
+
+	def lines(self, **second):
+		return [
+			self.row(qty=3, custom_tinting_job="J1", custom_hpp_tinta=12000),
+			self.row(qty=2, custom_tinting_job="J2", custom_hpp_tinta=31000, **second),
+		]
+
+	def test_stock_is_drawn_once_across_lines(self):
+		rows = self.lines()
+		# TOKO 2 / GUDANG 10, store first: line 1 takes TOKO 2 + GUDANG 1, line 2 GUDANG 2
+		got = self.allocate(rows, store_first=True)
+		self.assertEqual(got, [("TOKO", 2), ("GUDANG", 1), ("GUDANG", 2)])
+		self.assertEqual(sum(qty for _, qty in got), 5)
+
+	def test_each_job_stays_on_its_lines_first_row(self):
+		rows = self.lines()
+		self.allocate(rows, store_first=True)
+		self.assertEqual(
+			[(r["custom_tinting_job"] if "custom_tinting_job" in r else None) for r in rows],
+			["J1", None, "J2"],
+		)
+		self.assertEqual(
+			[r.get("custom_hpp_tinta") for r in rows],
+			[12000, None, 31000],
+		)
+
+	def test_plain_line_marker_is_kept_on_every_chunk(self):
+		rows = [
+			self.row(qty=3, custom_tanpa_tinta=1),
+			self.row(qty=2, custom_tinting_job="J1", custom_hpp_tinta=12000),
+		]
+		self.allocate(rows, store_first=True)
+		# the plain line splits TOKO 2 + GUDANG 1: both chunks keep the marker
+		self.assertEqual(
+			[(r["warehouse"], r.get("custom_tanpa_tinta")) for r in rows],
+			[("TOKO", 1), ("GUDANG", 1), ("GUDANG", None)],
+		)
+		self.assertEqual(rows[2]["custom_tinting_job"], "J1")
+
+	def test_total_allocated_qty_is_the_cart_qty_even_when_stock_is_short(self):
+		rows = self.lines()
+		got = self.allocate(rows, store_first=True, stock={"TOKO": 1, "GUDANG": 1})
+		self.assertEqual(sum(qty for _, qty in got), 5)
+
+	def test_check_allocation_sums_lines_per_item_and_warehouse(self):
+		rows = self.lines()
+		self.allocate(rows, store_first=True)
+		check_allocation(rows, [["SABUN", "TOKO", 2], ["SABUN", "GUDANG", 3]])
+		with self.assertRaises(split_invoice.frappe.ValidationError):
+			check_allocation(rows, [["SABUN", "TOKO", 2], ["SABUN", "GUDANG", 2]])
+
+
 class TestCheckAllocation(unittest.TestCase):
 	rows = (
 		{"item_code": "SABUN", "qty": 2, "conversion_factor": 1, "warehouse": "TOKO"},

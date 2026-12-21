@@ -3916,6 +3916,32 @@ def _evaluate_transaction_offers(
 	}
 
 
+def _merge_duplicate_pricing_rows(pricing_items):
+	"""Collapse rows of the same item, UOM, price and warehouse into one engine row.
+
+	Returns ``(rows, group_of)``: the merged rows (qty and stock_qty summed) and,
+	for each input row, the index of the merged row it went into.
+	"""
+	merged, group_of, seen = [], [], {}
+	for row in pricing_items:
+		key = (
+			row.item_code,
+			row.uom,
+			flt(row.conversion_factor),
+			flt(row.price_list_rate),
+			row.warehouse,
+		)
+		if key in seen:
+			target = merged[seen[key]]
+			target.qty = flt(target.qty) + flt(row.qty)
+			target.stock_qty = flt(target.stock_qty) + flt(row.stock_qty)
+		else:
+			seen[key] = len(merged)
+			merged.append(frappe._dict(row))
+		group_of.append(seen[key])
+	return merged, group_of
+
+
 @frappe.whitelist()
 def apply_offers(invoice_data, selected_offers=None):
 	"""Calculate and apply promotional offers using ERPNext Pricing Rules.
@@ -4111,7 +4137,14 @@ def apply_offers(invoice_data, selected_offers=None):
 		# needs to see ALL items (1 Book + 1 Camera) to know total qty=2, not just each item's qty=1
 		#
 		# See: erpnext/accounts/doctype/pricing_rule/utils.py -> get_qty_and_rate_for_mixed_conditions()
+		# Cart lines of one item (a tinted can has its own line next to the plain
+		# cans) count together for quantity thresholds, so the engine sees them as
+		# one row. Its answer is per unit / percentage, so every line takes it.
+		pricing_args["items"], row_group = _merge_duplicate_pricing_rows(pricing_items)
 		pricing_results = erpnext_apply_pricing_rule(pricing_args, doc=pricing_args) or []
+		pricing_results = [
+			pricing_results[group] if group < len(pricing_results) else None for group in row_group
+		]
 
 		if not pricing_results and not selected_offer_names:
 			return {"items": items}

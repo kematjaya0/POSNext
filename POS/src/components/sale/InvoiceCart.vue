@@ -1111,10 +1111,11 @@
 				<div
 					v-for="(item, index) in displayCartItems"
 					:key="
+						item.line_id ||
 						item.item_code +
-						'-' +
-						(item.uom || '') +
-						(item.is_free_item ? '-free' : '')
+							'-' +
+							(item.uom || '') +
+							(item.is_free_item ? '-free' : '')
 					"
 					@click="openEditDialog(item)"
 					:class="[
@@ -1228,7 +1229,7 @@
 								<button
 									v-if="!item.pos_order_terms_locked"
 									type="button"
-									@click.stop="$emit('remove-item', item.item_code, item.uom)"
+									@click.stop="$emit('remove-item', lineRef(item), item.uom)"
 									class="cart-remove text-gray-400 hover:text-red-600 active:text-red-700 transition-colors flex-shrink-0 p-0.5 -m-0.5 touch-manipulation active:scale-90"
 									:aria-label="__('Remove {0}', [item.item_name])"
 									:title="__('Remove item')"
@@ -1382,7 +1383,7 @@
 									<div class="cart-uom relative group/uom" @click.stop>
 										<button
 											type="button"
-											@click="toggleUomDropdown(item.item_code, item.uom)"
+											@click="toggleUomDropdown(lineRef(item), item.uom)"
 											:disabled="
 												item.is_resolved_barcode ||
 												!item.item_uoms ||
@@ -1413,7 +1414,7 @@
 										<svg
 											:class="[
 												'absolute end-1.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 pointer-events-none transition-transform',
-												openUomDropdown === `${item.item_code}-${item.uom}`
+												openUomDropdown === `${lineRef(item)}-${item.uom}`
 													? 'rotate-180'
 													: '',
 												item.is_resolved_barcode
@@ -1436,7 +1437,7 @@
 										<div
 											v-if="
 												openUomDropdown ===
-													`${item.item_code}-${item.uom}` &&
+													`${lineRef(item)}-${item.uom}` &&
 												item.item_uoms &&
 												item.item_uoms.length > 0
 											"
@@ -1633,7 +1634,9 @@
 								v-if="item.tinting"
 								class="flex items-center justify-between ps-3 mt-0.5 text-[11px] sm:text-xs text-gray-600"
 							>
-								<span class="truncate">{{ __("Tinta · job {0}", [item.tinting.job]) }}</span>
+								<span class="truncate" data-test="cart-tinting-badge">{{
+									__("Bertinta · job {0}", [item.tinting.job])
+								}}</span>
 								<span class="text-gray-500">{{
 									__("HPP {0}", [formatCurrency(item.tinting.hpp_tinta)])
 								}}</span>
@@ -2174,10 +2177,10 @@ function effectiveItemPrice(item) {
 }
 function syncPriceReference(item, option) {
 	if (!cartStore.posOrder && item.custom_selling_price_list !== option.price_list)
-		cartStore.updateItemDetails(item.item_code, {custom_selling_price_list: option.price_list}, item.uom);
+		cartStore.updateItemDetails(lineRef(item), {custom_selling_price_list: option.price_list}, item.uom);
 }
 function syncPriceContext(item, context) {
-	cartStore.updateItemDetails(item.item_code, {pricing_context: context, pricing_territory: context.territory}, item.uom);
+	cartStore.updateItemDetails(lineRef(item), {pricing_context: context, pricing_territory: context.territory}, item.uom);
 }
 
 const approvalPreview = useSalesApprovalPreview(props, (items) =>
@@ -2241,6 +2244,11 @@ function cartLineKey(item) {
 	return `${item.item_code}\0${item.uom || item.stock_uom || ""}`;
 }
 
+/** What the cart store looks a line up by: its line_id (old lines: the item code). */
+function lineRef(item) {
+	return item.line_id || item.item_code;
+}
+
 const displayCartItems = computed(() => {
 	const items = sortedItems.value;
 	const freeQtyByKey = new Map();
@@ -2259,9 +2267,13 @@ const displayCartItems = computed(() => {
 	}
 
 	const merged = [];
+	// Two lines of one item share its free qty: it shows on the first only
+	const freeShown = new Set();
 	for (const item of items) {
 		if (item.is_free_item) continue;
-		const bundledFreeQty = freeQtyByKey.get(cartLineKey(item)) || 0;
+		const lineKey = cartLineKey(item);
+		const bundledFreeQty = freeShown.has(lineKey) ? 0 : freeQtyByKey.get(lineKey) || 0;
+		freeShown.add(lineKey);
 		merged.push(
 			bundledFreeQty > 0 ? { ...item, _bundledFreeQty: bundledFreeQty } : item
 		);
@@ -2864,7 +2876,7 @@ function incrementQuantity(item) {
 
 	const step = getSmartStep(getDisplayQuantity(item));
 	const newPaidQty = Math.round((item.quantity + step) * 10000) / 10000;
-	emit("update-quantity", item.item_code, newPaidQty, item.uom);
+	emit("update-quantity", lineRef(item), newPaidQty, item.uom);
 }
 
 /**
@@ -2882,9 +2894,9 @@ function decrementQuantity(item) {
 
 	if (newPaidQty <= 0) {
 		// If quantity would be 0 or negative, remove the item
-		emit("remove-item", item.item_code, item.uom);
+		emit("remove-item", lineRef(item), item.uom);
 	} else {
-		emit("update-quantity", item.item_code, newPaidQty, item.uom);
+		emit("update-quantity", lineRef(item), newPaidQty, item.uom);
 	}
 }
 
@@ -2908,10 +2920,10 @@ function updateQuantity(item, value) {
 	const paidQty = resolvePaidQuantityFromDisplay(item, displayQty);
 
 	// If quantity is zero or negative, remove the item from the cart
-	if (paidQty <= 0) return emit("remove-item", item.item_code, item.uom);
+	if (paidQty <= 0) return emit("remove-item", lineRef(item), item.uom);
 
 	// For positive numbers, update paid quantity (free row stays separate in data)
-	emit("update-quantity", item.item_code, paidQty, item.uom);
+	emit("update-quantity", lineRef(item), paidQty, item.uom);
 }
 
 /**
@@ -2926,12 +2938,12 @@ function handleQuantityBlur(item) {
 	// When user leaves the input field, round and validate
 	if (!item.quantity || item.quantity <= 0) {
 		// If quantity is 0 or invalid, remove the item
-		emit("remove-item", item.item_code, item.uom);
+		emit("remove-item", lineRef(item), item.uom);
 	} else {
 		// Round to 4 decimal places for consistency
 		const roundedQty = Math.round(item.quantity * 10000) / 10000;
 		if (roundedQty !== item.quantity) {
-			emit("update-quantity", item.item_code, roundedQty, item.uom);
+			emit("update-quantity", lineRef(item), roundedQty, item.uom);
 		}
 	}
 }
@@ -2960,9 +2972,9 @@ async function selectUom(item, newUom) {
 	}
 
 	const currentUom = item.uom || item.stock_uom;
-	await cartStore.changeItemUOM(item.item_code, newUom, currentUom);
+	await cartStore.changeItemUOM(lineRef(item), newUom, currentUom);
 	openUomDropdown.value = null;
-	emit("update-uom", item.item_code, newUom);
+	emit("update-uom", lineRef(item), newUom);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2993,7 +3005,7 @@ async function handleUpdateItem(updatedItem) {
 	// Get the original UOM from selectedItem (before any changes)
 	const originalUom = selectedItem.value?.uom || selectedItem.value?.stock_uom;
 	// Use store method to update item, passing original UOM to identify correct item
-	await cartStore.updateItemDetails(updatedItem.item_code, updatedItem, originalUom);
+	await cartStore.updateItemDetails(lineRef(updatedItem), updatedItem, originalUom);
 	// Also emit for parent component compatibility
 	emit("edit-item", updatedItem);
 }

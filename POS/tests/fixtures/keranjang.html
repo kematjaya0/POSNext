@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keranjang beberapa baris fixture</title>
+<div id="app" style="height:100vh"></div>
+<script type="module">
+import { createApp } from "vue";
+import { createPinia } from "pinia";
+import "/src/index.css";
+import { setConfig, frappeRequest } from "frappe-ui";
+setConfig("resourceFetcher", frappeRequest);
+window.__ = (text, args = []) => String(text).replace(/\{(\d+)\}/g, (_, i) => args[i]);
+window.csrf_token = "mock-browser-token";
+window.frappe = { csrf_token: "mock-browser-token" };
+const { default: KeranjangFixture } = await import("./KeranjangFixture.vue");
+const app = createApp(KeranjangFixture);
+app.use(createPinia());
+app.config.globalProperties.__ = window.__;
+app.mount("#app");
+</script>
+</html>

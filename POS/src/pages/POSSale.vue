@@ -524,11 +524,11 @@
 			>
 				<template #header>
 					<button
-						v-if="['tinta', 'status-kiriman', 'stok-gudang'].includes(mobileTab)"
+						v-if="['tinta', 'status-kiriman', 'status-pajak', 'stok-gudang'].includes(mobileTab)"
 						type="button"
 						class="-ms-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#36414C]"
 						:aria-label="__('Kembali')"
-						:data-test="mobileTab === 'tinta' ? 'mobile-back-tinta' : mobileTab === 'stok-gudang' ? 'mobile-back-stok' : 'mobile-back-kiriman'"
+						:data-test="mobileTab === 'tinta' ? 'mobile-back-tinta' : mobileTab === 'stok-gudang' ? 'mobile-back-stok' : mobileTab === 'status-pajak' ? 'mobile-back-pajak' : 'mobile-back-kiriman'"
 						@click="mobileTab === 'tinta' ? tintaBack() : mobileTab === 'stok-gudang' ? stokBack() : goMobileTab('lainnya')"
 					>
 						<FeatherIcon name="chevron-left" class="h-6 w-6" />
@@ -717,6 +717,10 @@
 				/>
 				<BranchDeliveryStatus
 					v-else-if="mobileTab === 'status-kiriman'"
+					:pos-profile="shiftStore.profileName"
+				/>
+				<BranchTaxStatus
+					v-else-if="mobileTab === 'status-pajak' && taxStatusAllowed"
 					:pos-profile="shiftStore.profileName"
 				/>
 				<MobileMenuList
@@ -1179,6 +1183,7 @@
 				v-if="operationsContext && operationsOpened"
 				v-model="showOperations"
 				:context="operationsContext"
+				:initial-tab="operationsInitialTab"
 				:offline="offlineStore.isOffline"
 				:locked="isSessionLocked"
 				:default-warehouse="shiftStore.profileWarehouse || ''"
@@ -1828,6 +1833,7 @@ import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import KtHomePage from "@/components/mobile/KtHomePage.vue";
 import BranchDeliveryStatus from "@/components/mobile/BranchDeliveryStatus.vue";
+import BranchTaxStatus from "@/components/mobile/BranchTaxStatus.vue";
 import MobileMenuList from "@/components/mobile/MobileMenuList.vue";
 import MobileInstallSheet from "@/components/mobile/MobileInstallSheet.vue";
 import MobileShell from "@/components/mobile/MobileShell.vue";
@@ -2508,12 +2514,20 @@ const { isOpen: showOperations, cleanup: cleanupOperationsDialog } = useDialog("
 onUnmounted(cleanupOperationsDialog);
 const operationsOpened = ref(false);
 const operationsContext = ref(null);
+const operationsInitialTab = ref("");
 watch(showOperations, (open) => { if (open) operationsOpened.value = true; });
 async function loadOperationsContext() {
 	if (offlineStore.isOffline) return;
 	try {
-		const context = await call("nextend.purchasing.api.get_context");
-		operationsContext.value = context?.capabilities?.requests || context?.capabilities?.check_receipts ? context : null;
+		const [base, supplierReturns] = await Promise.allSettled([
+			call("nextend.purchasing.api.get_context"),
+			call("nextend.purchasing.supplier_returns_pos.get_context"),
+		]);
+		const context = base.status === "fulfilled" && base.value ? base.value : { capabilities: {} };
+		const returns = supplierReturns.status === "fulfilled" ? supplierReturns.value : null;
+		context.capabilities.supplier_return_requests = Boolean(returns?.allowed);
+		context.supplier_return_warehouses = returns?.warehouses || [];
+		operationsContext.value = context.capabilities.requests || context.capabilities.check_receipts || context.capabilities.supplier_return_requests ? context : null;
 	} catch {
 		// Server authorization remains authoritative. No menu without a context.
 	}
@@ -2610,6 +2624,14 @@ const showKasKecilDialog = ref(false);
 // nextend.kas_kecil: menu hanya untuk kepala toko/wakil cabang (kapasitas),
 // tanpa shift kasir, online saja.
 const kasKecil = ref({ allowed: false });
+const taxStatusAllowed = ref(false);
+async function loadTaxStatusContext() {
+	try {
+		taxStatusAllowed.value = Boolean((await call("nextend.tax_status.get_context"))?.allowed);
+	} catch {
+		taxStatusAllowed.value = false;
+	}
+}
 // Phone layout (components/mobile): only SPG and Kepala Toko; null = today's layout
 // (desktop, tablet and cashiers on a phone).
 const mobileRole = computed(() =>
@@ -2680,7 +2702,7 @@ onUnmounted(() => setMobileUiOwner(false));
 
 // Kepala Toko selling ("Bantu jual") lives under Lainnya in the nav
 const mobileActiveTab = computed(() =>
-	(mobileRole.value === "kt" && mobileTab.value === "jual") || ["tinta", "status-kiriman", "stok-gudang"].includes(mobileTab.value)
+	(mobileRole.value === "kt" && mobileTab.value === "jual") || ["tinta", "status-kiriman", "status-pajak", "stok-gudang"].includes(mobileTab.value)
 		? "lainnya"
 		: mobileTab.value
 );
@@ -2694,6 +2716,7 @@ const MOBILE_TITLES = {
 	omset: "Omset",
 	lainnya: "Lainnya",
 	"status-kiriman": "Status Kiriman",
+	"status-pajak": "Status Pajak",
 	beranda: "Beranda",
 	kaskecil: "Kas Kecil",
 	setujui: "Perlu Persetujuan",
@@ -2756,7 +2779,9 @@ const mobileMenuGroups = computed(() => {
 					{ key: "pelanggan", label: __("Pelanggan baru"), icon: "user-plus" },
 					{ key: "stok", label: __("Cek stok cabang lain"), icon: "search" },
 					{ key: "status-kiriman", label: __("Status Kiriman"), icon: "truck" },
+				{ key: "status-pajak", label: __("Status Pajak"), icon: "file-text", show: taxStatusAllowed.value },
 					{ key: "operasional", label: __("Operasional · Permintaan / Cek barang"), icon: "clipboard", show: Boolean(operationsContext.value) },
+					{ key: "retur-supplier", label: __("Retur Supplier"), icon: "corner-up-left", show: Boolean(operationsContext.value?.capabilities?.supplier_return_requests) },
 				],
 			},
 			{
@@ -2784,6 +2809,7 @@ const mobileMenuGroups = computed(() => {
 				},
 				{ key: "riwayat-nota", label: __("Riwayat nota cabang"), icon: "file-text", show: shift },
 				{ key: "operasional", label: __("Operasional · Permintaan / Cek barang"), icon: "clipboard", show: Boolean(operationsContext.value) },
+				{ key: "retur-supplier", label: __("Retur Supplier"), icon: "corner-up-left", show: Boolean(operationsContext.value?.capabilities?.supplier_return_requests) },
 			],
 		},
 		{
@@ -2792,6 +2818,7 @@ const mobileMenuGroups = computed(() => {
 				{ key: "status-tinta", label: __("Status tinta cabang"), icon: "droplet", show: tinta },
 				{ key: "stok-gudang", label: __("Stok gudang"), icon: "box" },
 				{ key: "status-kiriman", label: __("Status Kiriman"), icon: "truck" },
+				{ key: "status-pajak", label: __("Status Pajak"), icon: "file-text", show: taxStatusAllowed.value },
 				{ key: "kasus-audit", label: __("Ringkasan kasus audit"), icon: "shield" },
 				{ key: "dana-batal", label: __("Dana batal & transfer"), icon: "wallet" },
 			],
@@ -2828,6 +2855,10 @@ function goMobileTab(key) {
 
 function handleMobileMenu(key) {
 	switch (key) {
+		case "status-pajak":
+			if (!taxStatusAllowed.value) break;
+			goMobileTab(key);
+			break;
 		case "status-kiriman":
 		case "stok-gudang":
 			goMobileTab(key);
@@ -2845,7 +2876,13 @@ function handleMobileMenu(key) {
 		case "stok":
 			showStockLookup.value = true;
 			break;
+		case "retur-supplier":
+			if (!operationsContext.value?.capabilities?.supplier_return_requests) break;
+			operationsInitialTab.value = "supplierReturns";
+			showOperations.value = true;
+			break;
 		case "operasional":
+			operationsInitialTab.value = "";
 			showOperations.value = true;
 			break;
 		case "panduan":
@@ -3151,6 +3188,7 @@ onMounted(async () => {
 	loadTintaUsageContext();
 	loadOperationsContext();
 	loadKasKecilContext();
+	loadTaxStatusContext();
 
 	// Window resize listeners (passive for better performance)
 	const handleResize = () => {

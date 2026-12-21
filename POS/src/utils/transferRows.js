@@ -2,8 +2,8 @@
  * Transfer rows of the payment dialog: one row per physical transfer, each naming
  * the company that owns the receiving account. The server shares the money over
  * the invoices (pos_next split_invoice._explicit_transfers): an amount beyond the
- * row's own company settles the other invoice, what is left is cash change
- * (ticked per row) or customer credit.
+ * row's own company is change from that company's drawer, paid as cash into the
+ * other invoice; what still remains is always cash change to the customer.
  */
 
 const round = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -21,7 +21,6 @@ export function newRow(company, mode, amount = 0, defaults = {}) {
 		tanggal: defaults.tanggal || "",
 		bukti: "",
 		uploading: false,
-		kembalian: false,
 	};
 }
 
@@ -84,20 +83,12 @@ function merge(rows, id, amount, to) {
 }
 
 /**
- * Money beyond the sale: what was tendered minus the grand total. Only a transfer
- * can be ticked as cash change here; cash overpaid is ordinary change.
+ * Money beyond the sale: what was tendered minus the grand total, limited to what
+ * transfers hold; cash overpaid is ordinary change.
  */
 export function transferExcess(rows, totalPaid, grandTotal) {
 	const transfer = rows.reduce((sum, row) => sum + row.amount, 0);
 	return round(Math.min(transfer, Math.max(0, totalPaid - grandTotal)));
-}
-
-/** The walk-in customer has no balance to keep an excess in, so it must be ticked. */
-export function excessProblem(rows, { excess, walkIn }) {
-	if (excess <= 0) return null;
-	if (rows.some((row) => row.kembalian)) return null;
-	if (!walkIn) return null;
-	return "walk-in-excess";
 }
 
 /** Rows as the server reads them (`nextend_transfer_per_tujuan`). */
@@ -112,7 +103,6 @@ export function entriesPayload(rows, { fallbackSender = "", today = "" } = {}) {
 			pengirim: (row.pengirim || "").trim() || fallbackSender,
 			tanggal: row.tanggal || today,
 			bukti: row.bukti || null,
-			kembalian_tunai: Boolean(row.kembalian),
 		}));
 }
 

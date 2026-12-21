@@ -188,7 +188,7 @@ const alasan = (r) =>
 
 const terkunci = (r) => gantiTerkunci(r, formatCurrency);
 const batalText = (r) => {
-	if (jenisOf(r) === "pesanan") return __("Batalkan pesanan ini? Pesanan dan DP draftnya dihapus.");
+	if (jenisOf(r) === "pesanan") return __("Batalkan pesanan ini? Pesanan draftnya dihapus.");
 	if (jenisOf(r) === "pelunasan") return __("Batalkan pembayaran ini? Tagihannya kembali belum dibayar.");
 	if (jenisOf(r) === "pengiriman")
 		return __("Batalkan pengiriman ini? Nota draft dan pembayarannya dihapus; barangnya tetap disisihkan untuk pesanan.");

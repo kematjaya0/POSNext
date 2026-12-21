@@ -22,6 +22,13 @@ const SETUP = {
 		},
 	},
 };
+// QRIS and debit have a company account too: they ride the same rows as a transfer.
+const SETUP_RUTE = {
+	...SETUP,
+	rute_modes: ["QRIS", "Kartu Debit"],
+	rute_company: { QRIS: ["CV Contoh"], "Kartu Debit": ["PT Contoh", "CV Contoh"] },
+	rekening_mode: { ...SETUP.rekening_mode, QRIS: { "CV Contoh": null }, "Kartu Debit": {} },
+};
 const BILLS = [
 	{ company: "PT Contoh", amount: 1665000 },
 	{ company: "CV Contoh", amount: 335000 },
@@ -62,9 +69,9 @@ const typeAmount = async (w, index, value) => {
 	await flushPromises();
 };
 
-async function open({ named = true, props = {}, split = true } = {}) {
+async function open({ named = true, props = {}, split = true, setup = SETUP } = {}) {
 	call.mockImplementation(async (method) => {
-		if (method.endsWith("get_kasir_setup")) return SETUP;
+		if (method.endsWith("get_kasir_setup")) return setup;
 		if (method.endsWith("info_faktur")) {
 			return { pkp: true, pkp_companies: ["PT Contoh"], customer: { umum: !named } };
 		}
@@ -180,28 +187,32 @@ describe("Bayar step: rows", () => {
 		expect(t(w, "pay-paid").text()).toBe("Rp1.000.000");
 	});
 
-	it("C13: deleting the CV transfer moves it to the PT transfer and the CV nota is paid through PT", async () => {
+	it("excess of the PT transfer: change out of the PT drawer is paid as cash into the CV nota", async () => {
 		const w = await open();
 		await add(w, "transfer");
 		await w.findAll("[data-test='pay-remove']")[1].trigger("click");
 		await flushPromises();
 		expect(amounts(w)).toEqual(["2.000.000"]);
-		expect(t(w, "pay-rows").text()).toContain("Termasuk nota CV Contoh Rp335.000");
-		expect(w.findAll("[data-test='pay-nota']")[1].text()).toContain("lewat rekening PT Contoh");
+		expect(t(w, "pay-rows").text()).toMatch(/Kembalian .* Rp335\.000 → tunai nota CV Contoh/);
+		expect(t(w, "pay-rows").text()).not.toContain("hutang");
+		expect(w.findAll("[data-test='pay-nota']")[1].text()).toContain("tunai dari kembalian rekening PT Contoh");
+		expect(t(w, "pay-pindah").text()).toContain("tunai nota CV Contoh");
+		expect(t(w, "pay-pindah").text()).toContain("Rp335.000");
 	});
 
-	it("C14 + C13: an excess on the PT transfer asks for the cash change tick", async () => {
+	it("C14 + C13: an excess on the PT transfer is always cash change, with no tick", async () => {
 		const w = await open();
 		await add(w, "transfer");
 		await w.findAll("[data-test='pay-remove']")[1].trigger("click");
 		await typeAmount(w, 0, "2050000");
-		expect(t(w, "pay-kembali").text()).toContain("Rp50.000");
-		await t(w, "pay-kembali").find("input").setValue(true);
+		expect(t(w, "pay-kembali").exists()).toBe(false);
+		expect(w.text()).toContain("Kembalian ke pelanggan Rp50.000");
 		expect(t(w, "pay-kembalian").text()).toBe("Rp50.000");
 		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
 		const [entry] = JSON.parse(w.emitted("payment-completed")[0][0].transfer.nextend_transfer_per_tujuan);
-		expect(entry).toMatchObject({ company: "PT Contoh", amount: 2050000, kembalian_tunai: true });
+		expect(entry).toMatchObject({ company: "PT Contoh", amount: 2050000 });
+		expect(entry).not.toHaveProperty("kembalian_tunai");
 	});
 
 	it("two transfers to the same account", async () => {
@@ -295,5 +306,41 @@ describe("Bayar step: the pay button says why it waits", () => {
 		expect(w.emitted("payment-completed")[0][0].payments).toEqual([
 			expect.objectContaining({ mode_of_payment: "Tunai", amount: 87000 }),
 		]);
+	});
+});
+
+describe("Bayar step: QRIS and debit rows tied to a company", () => {
+	it("a QRIS row goes to the only company that has a QRIS account and pays everything owed", async () => {
+		const w = await open({ setup: SETUP_RUTE });
+		await add(w, "qris");
+		expect(rows(w)).toHaveLength(1);
+		expect(amounts(w)).toEqual(["2.000.000"]);
+		expect(t(w, "pay-plain-text").text()).toContain("CV Contoh");
+		expect(t(w, "pay-rows").text()).toMatch(/Kembalian CV Rp1\.665\.000 → tunai nota PT Contoh/);
+		expect(t(w, "pay-proof").exists()).toBe(false);
+	});
+
+	it("QRIS is not held for treasury while a flagged transfer is", async () => {
+		const w = await open({ setup: SETUP_RUTE });
+		await add(w, "qris");
+		await t(w, "pay-complete").trigger("click");
+		await flushPromises();
+		const [entry] = JSON.parse(w.emitted("payment-completed")[0][0].transfer.nextend_transfer_per_tujuan);
+		expect(entry).toMatchObject({ company: "CV Contoh", mode: "QRIS", amount: 2000000 });
+		expect(w.find("[data-test='pay-cek']").exists()).toBe(false);
+	});
+
+	it("a debit row is added per nota with its own company when the mode has an account in both", async () => {
+		const w = await open({ setup: SETUP_RUTE });
+		await add(w, "debit");
+		expect(rows(w)).toHaveLength(2);
+		expect(amounts(w)).toEqual(["1.665.000", "335.000"]);
+	});
+
+	it("an old cached setup without rute_modes keeps QRIS as a plain row", async () => {
+		const w = await open();
+		await add(w, "qris");
+		expect(t(w, "pay-plain-text").exists()).toBe(false);
+		expect(w.find("[data-test='pay-cash-text']").exists()).toBe(true);
 	});
 });

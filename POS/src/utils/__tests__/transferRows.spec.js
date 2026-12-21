@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	cashChange,
 	entriesPayload,
-	excessProblem,
 	newRow,
 	removeRow,
 	seedRows,
@@ -19,13 +18,11 @@ describe("transfer rows", () => {
 		expect(rows.map((r) => [r.company, r.amount])).toEqual([["PT", 1665000], ["CV", 335000]]);
 	});
 
-	it("keeps proof and tick of a row that survives a new proposal", () => {
+	it("keeps the proof of a row that survives a new proposal", () => {
 		const [first] = seedRows([dest("PT", 100)]);
 		first.bukti = "/private/files/a.jpg";
-		first.kembalian = true;
 		const [again] = seedRows([dest("PT", 150)], [first]);
 		expect(again.bukti).toBe("/private/files/a.jpg");
-		expect(again.kembalian).toBe(true);
 		expect(again.amount).toBe(150);
 		expect(again.id).not.toBe(first.id);
 	});
@@ -94,19 +91,15 @@ describe("transfer rows", () => {
 			expect(cashChange(1700000, 1665000, [newRow("PT", "BCA", 1700000)])).toBe(0);
 		});
 
-		it("a walk-in must tick the excess; a named customer may leave it as credit", () => {
-			const rows = [newRow("PT", "BCA", 1680000)];
-			expect(excessProblem(rows, { excess: 15000, walkIn: true })).toBe("walk-in-excess");
-			expect(excessProblem(rows, { excess: 15000, walkIn: false })).toBeNull();
-			rows[0].kembalian = true;
-			expect(excessProblem(rows, { excess: 15000, walkIn: true })).toBeNull();
-			expect(excessProblem(rows, { excess: 0, walkIn: true })).toBeNull();
+		it("has no tick any more: rows carry no kembalian flag and the payload does not send one", () => {
+			const [row] = [newRow("PT", "BCA", 1680000)];
+			expect(row).not.toHaveProperty("kembalian");
+			expect(entriesPayload([row])[0]).not.toHaveProperty("kembalian_tunai");
 		});
 	});
 
 	it("builds the entries the server reads, without a time or reference", () => {
 		const row = newRow("PT", "BCA", 2000000, { tanggal: "2026-12-18" });
-		row.kembalian = true;
 		const [entry] = entriesPayload([row, newRow("CV", "BCA", 0)], { fallbackSender: "Budi", today: "2026-12-17" });
 		expect(entry).toEqual({
 			id: row.id,
@@ -116,7 +109,6 @@ describe("transfer rows", () => {
 			pengirim: "Budi",
 			tanggal: "2026-12-18",
 			bukti: null,
-			kembalian_tunai: true,
 		});
 		expect(entry).not.toHaveProperty("jam");
 		expect(entry).not.toHaveProperty("referensi");

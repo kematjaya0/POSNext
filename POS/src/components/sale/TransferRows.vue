@@ -82,25 +82,13 @@
 					:disabled="isOffline"
 					@pick="$emit('proof', row.id, $event)"
 				/>
-				<div
+				<p
 					v-if="excess > 0"
-					class="flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
+					class="m-0 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
 					data-test="transfer-kembalian"
 				>
-					<ToggleSwitch
-						:checked="Boolean(row.kembalian)"
-						@change="$emit('field', row.id, 'kembalian', $event)"
-					>
-						{{ __("Kasir memberi kembalian tunai {0} dari laci", [formatCurrencyId(excess, currency)]) }}
-					</ToggleSwitch>
-					<small class="text-xs text-amber-900">
-						{{
-							walkIn
-								? __("Wajib dinyalakan untuk pelanggan umum: kelebihan transfer tidak bisa disimpan sebagai saldo.")
-								: __("Bila tidak dinyalakan, kelebihan transfer menjadi saldo kredit customer.")
-						}}
-					</small>
-				</div>
+					{{ __("Kelebihan {0} dikembalikan ke pelanggan sebagai kembalian tunai dari laci.", [formatCurrencyId(excess, currency)]) }}
+				</p>
 			</div>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
@@ -115,16 +103,12 @@
 				{{ __("+ Tambah transfer ke {0}", [company]) }}
 			</button>
 		</div>
-		<p v-if="problem" class="rounded-md border border-red-300 bg-red-50 p-2 text-sm font-medium text-red-800" data-test="transfer-problem">
-			{{ problem }}
-		</p>
 	</section>
 </template>
 
 <script setup>
 import { ref } from "vue";
 import TransferDestination from "@/components/sale/TransferDestination.vue";
-import ToggleSwitch from "@/components/sale/ToggleSwitch.vue";
 import TransferProofInput from "@/components/sale/TransferProofInput.vue";
 import { formatCurrencyId } from "@/utils/currency";
 
@@ -135,11 +119,9 @@ const props = defineProps({
 	addable: { type: Array, default: () => [] },
 	currency: String,
 	excess: { type: Number, default: 0 },
-	walkIn: Boolean,
 	isOffline: Boolean,
 	cashFirst: Boolean,
 	senderLabel: { type: String, default: "" },
-	problem: { type: String, default: "" },
 });
 defineEmits(["amount", "remove", "add", "proof", "field"]);
 

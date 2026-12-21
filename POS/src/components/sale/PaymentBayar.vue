@@ -17,7 +17,7 @@
 					<div :class="['pay-nota__status', nota.kurang > 0 ? 'text-bad' : 'text-ok']">
 						{{ nota.kurang > 0 ? __("Kurang {0}", [money(nota.kurang)]) : __("Lunas") }}
 						<template v-if="nota.via > 0">
-							· {{ __("{0} lewat rekening {1}", [money(nota.via), nota.viaName]) }}
+							· {{ __("{0} tunai dari kembalian rekening {1}", [money(nota.via), nota.viaName]) }}
 						</template>
 					</div>
 				</div>
@@ -85,7 +85,13 @@
 				<div v-for="row in rows" :key="row.id" class="pay-line" data-test="pay-row" :data-kind="row.kind">
 					<div class="pay-line__kind">{{ __(row.label) }}</div>
 					<div class="pay-line__dest">
-						<template v-if="row.kind === 'transfer'">
+						<template v-if="row.kind === 'transfer' && row.plain">
+							<b class="pay-line__who">{{ row.toName }}</b>
+							<div class="pay-line__sub" data-test="pay-plain-text">
+								{{ __("Masuk ke rekening {0}", [row.toName]) }}
+							</div>
+						</template>
+						<template v-else-if="row.kind === 'transfer'">
 							<b class="pay-line__who">{{ row.toName }}</b>
 							<div v-if="row.account" class="pay-line__no">
 								{{ row.account.bank }} {{ row.account.nomor }}
@@ -127,7 +133,7 @@
 					</div>
 					<div class="pay-line__act">
 						<label
-							v-if="row.kind === 'transfer'"
+							v-if="row.kind === 'transfer' && !row.plain"
 							:class="['pay-proof', row.bukti ? 'pay-proof--done' : '']"
 							data-test="pay-proof"
 						>
@@ -166,15 +172,6 @@
 					<div v-if="row.tags.length" class="pay-line__full">
 						<div v-for="(tag, i) in row.tags" :key="i" :class="['pay-tag', `pay-tag--${tag.tone}`]">
 							<span>{{ tag.text }}</span>
-							<ToggleSwitch
-								v-if="tag.check"
-								:checked="Boolean(row.kembali)"
-								data-test="pay-kembali"
-								@change="$emit('kembali', row.id, $event)"
-							>
-								{{ tag.check.label }}
-							</ToggleSwitch>
-							<span v-if="tag.check?.hint" class="pay-tag__sub">{{ tag.check.hint }}</span>
 						</div>
 					</div>
 				</div>
@@ -202,9 +199,9 @@
 					<div class="pay-tot__label">{{ __("Kembalian tunai dari laci") }}</div>
 					<div class="pay-tot__big text-ok" data-test="pay-kembalian">{{ money(panel.kembalian) }}</div>
 				</template>
-				<div v-if="panel.saldo > 0" class="pay-tot__row" data-test="pay-saldo">
-					<span>{{ __("Jadi saldo pelanggan") }}</span>
-					<b>{{ money(panel.saldo) }}</b>
+				<div v-for="(item, i) in panel.pindah" :key="`pindah-${i}`" class="pay-tot__row" data-test="pay-pindah">
+					<span>{{ __("Kembalian {0} → tunai nota {1}", [item.dari, item.ke]) }}</span>
+					<b>{{ money(item.amount) }}</b>
 				</div>
 			</div>
 
@@ -234,7 +231,7 @@
 				</div>
 			</div>
 
-			<p class="pay-hint">{{ __("Kembalian dari transfer lebih hanya diberikan kalau kasir menyalakan tombol kembalian di baris transfer. Bila tidak dinyalakan, kelebihan menjadi saldo pelanggan.") }}</p>
+			<p class="pay-hint">{{ __("Kelebihan transfer atau cara bayar non-tunai di satu company otomatis jadi kembalian yang dibayarkan tunai ke nota company lain. Sisa yang masih lebih setelah semua nota lunas dikembalikan ke pelanggan sebagai kembalian tunai dari laci.") }}</p>
 			</div>
 			<div class="pay-aside__foot">
 			<ToggleSwitch
@@ -291,7 +288,6 @@ const emit = defineEmits([
 	"add",
 	"amount",
 	"remove",
-	"kembali",
 	"proof",
 	"quick",
 	"pay",

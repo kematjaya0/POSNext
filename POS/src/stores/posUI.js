@@ -50,6 +50,9 @@ export const usePOSUIStore = defineStore("posUI", () => {
 	const lastDoctype = ref("Sales Invoice");
 	/** nextend group code that ties the orders of one basket together */
 	const lastKodeGrup = ref("");
+	/** Sales Order result numbers: change to the customer, cash moved between companies */
+	const lastKembalian = ref(0);
+	const lastPindahTunai = ref([]);
 	/** Full receipt payload for invoices not yet on the server (offline queue) */
 	const lastOfflinePrintDoc = ref(null);
 
@@ -116,7 +119,9 @@ export const usePOSUIStore = defineStore("posUI", () => {
 		showErrorDialog.value = false;
 	}
 
-	function showSuccess(invoiceName, total, paidAmount = null, { doctype, kodeGrup } = {}) {
+	function showSuccess(invoiceName, total, paidAmount = null, { doctype, kodeGrup, kembalian, pindahTunai } = {}) {
+		lastKembalian.value = Number(kembalian) || 0;
+		lastPindahTunai.value = Array.isArray(pindahTunai) ? pindahTunai : [];
 		lastDoctype.value = doctype || "Sales Invoice";
 		lastKodeGrup.value = kodeGrup || "";
 		lastInvoiceNames.value = Array.isArray(invoiceName) ? invoiceName : [invoiceName];
@@ -224,6 +229,8 @@ export const usePOSUIStore = defineStore("posUI", () => {
 		lastPaidAmount,
 		lastDoctype,
 		lastKodeGrup,
+		lastKembalian,
+		lastPindahTunai,
 		lastOfflinePrintDoc,
 		initialCustomerName,
 		mobileActiveTab,

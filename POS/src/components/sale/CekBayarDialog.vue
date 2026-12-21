@@ -25,13 +25,18 @@
 								<span class="text-gray-500">{{ __("Customer") }}</span>
 								<span class="font-medium text-gray-900 text-end">{{ data.customer_name }}</span>
 							</div>
-							<div class="flex justify-between gap-4">
+							<div v-if="jenis !== 'pesanan'" class="flex justify-between gap-4">
 								<span class="text-gray-500">{{ __(jenisInfo.total) }}</span>
 								<span class="font-medium text-gray-900">{{ formatCurrency(data.grand_total) }}</span>
 							</div>
-							<div v-if="jenis === 'pesanan'" class="flex justify-between gap-4" data-test="cek-dp">
-								<span class="text-gray-500">{{ __("DP") }}</span>
-								<span class="font-medium text-gray-900">{{ formatCurrency(data.dibayar) }}</span>
+							<div
+								v-for="b in barisPesanan"
+								:key="b.kunci"
+								class="flex justify-between gap-4"
+								:data-test="`cek-${b.kunci}`"
+							>
+								<span class="text-gray-500">{{ __(b.label) }}</span>
+								<span class="whitespace-nowrap font-medium text-gray-900">{{ b.nilai }}</span>
 							</div>
 							<div v-if="tagihanText" class="flex justify-between gap-4" data-test="cek-tagihan">
 								<span class="text-gray-500">{{ __("Untuk") }}</span>
@@ -119,9 +124,6 @@
 										class="h-10 w-40 rounded border border-gray-300 px-2 text-sm"
 										:placeholder="__('Nama pengirim')"
 									/>
-									<ToggleSwitch :checked="row.kembalian" @change="row.kembalian = $event">
-										{{ __("Kembalian tunai") }}
-									</ToggleSwitch>
 								</template>
 								<button
 									type="button"
@@ -313,7 +315,6 @@
  * cashier replaces the payment or cancels. Gagal terbit: treasury accepted but the
  * nota could not be submitted (e.g. stock sold meanwhile); the cashier retries.
  */
-import ToggleSwitch from "@/components/sale/ToggleSwitch.vue";
 import TransferDestination from "@/components/sale/TransferDestination.vue";
 import { useCekBayar } from "@/composables/useCekBayar";
 import { useToast } from "@/composables/useToast";
@@ -338,6 +339,7 @@ import {
 	lamaMenunggu,
 } from "@/utils/cekBayar";
 import { formatRupiah } from "@/utils/angkaId";
+import { hasilPesananBaris } from "@/utils/hasilPesanan";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { computed, onUnmounted, ref, watch } from "vue";
 
@@ -382,6 +384,9 @@ const adaGantiBaris = computed(() => (data.value.cek || []).some((c) => bisaGant
 const keadaan = computed(() => keadaanOf(data.value));
 // Nota, pesanan (Sales Order + DP), or pelunasan (payment of open bills / extra DP).
 const jenis = computed(() => jenisOf(data.value));
+const barisPesanan = computed(() =>
+	jenis.value === "pesanan" ? hasilPesananBaris(data.value, formatCurrency) : []
+);
 const jenisInfo = computed(() => JENIS[jenis.value] || JENIS.nota);
 const doctype = computed(() => doctypeOf(data.value));
 const cetak = computed(() => cetakan(data.value));
@@ -417,7 +422,7 @@ const tampilan = computed(() => {
 const headline = computed(() => {
 	if (keadaan.value === "terbit") {
 		const nama = names.value.join(" + ");
-		if (jenis.value === "pesanan") return __("Pesanan {0} dan DP-nya sudah terbit. Cetak tanda terimanya untuk customer.", [nama]);
+		if (jenis.value === "pesanan") return __("Pesanan {0} sudah terbit. Cetak tanda terimanya untuk customer.", [nama]);
 		if (jenis.value === "pelunasan") return __("Pembayaran {0} sudah tercatat.", [nama]);
 		return __("Nota {0} sudah terbit. Cetak struknya, lalu barang boleh dibawa customer.", [nama]);
 	}
@@ -427,7 +432,7 @@ const headline = computed(() => {
 const batalText = computed(() => {
 	const nama = names.value.join(" + ");
 	let teks;
-	if (jenis.value === "pesanan") teks = __("Batalkan pesanan {0}? Pesanan dan DP draftnya dihapus.", [nama]);
+	if (jenis.value === "pesanan") teks = __("Batalkan pesanan {0}? Pesanan draftnya dihapus.", [nama]);
 	else if (jenis.value === "pelunasan") teks = __("Batalkan pembayaran {0}? Tagihannya kembali belum dibayar.", [nama]);
 	else teks = __("Batalkan transaksi {0}? Nota draftnya dihapus dan barang tidak jadi dijual.", [nama]);
 	// Accepted money gets its own exact sentence (batalDiterima) instead of this general one.
@@ -452,7 +457,7 @@ const catatan = computed(() => {
 		default:
 			if (jenis.value === "pesanan") {
 				return __(
-					"Pesanan dan DP-nya tersimpan sebagai draft: tanda terima DP belum bisa dicetak. Pesanan terbit otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup untuk melayani customer lain; transaksinya tetap ada di daftar transaksi menunggu."
+					"Pesanan tersimpan sebagai draft: tanda terima pesanan belum bisa dicetak. Pesanan terbit otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup untuk melayani customer lain; transaksinya tetap ada di daftar transaksi menunggu."
 				);
 			}
 			if (jenis.value === "pelunasan") {
@@ -602,7 +607,7 @@ async function bukaGantiBaris(cek) {
 	if (!info) return;
 	baris.value = {
 		info,
-		rows: [{ kind: "tunai", amount: info.kurang, company: info.company, pengirim: "", kembalian: false }],
+		rows: [{ kind: "tunai", amount: info.kurang, company: info.company, pengirim: "" }],
 	};
 }
 
@@ -613,7 +618,6 @@ function tambahBaris(kind) {
 		amount: sisa,
 		company: baris.value.info.company,
 		pengirim: "",
-		kembalian: false,
 	});
 }
 
@@ -642,7 +646,6 @@ async function kirimGantiBaris() {
 			mode: info.mode,
 			amount: Number(r.amount),
 			pengirim: r.pengirim || "",
-			kembalian_tunai: r.kembalian ? 1 : 0,
 		}));
 	const result = await gantiBaris(data.value.name, info.transfer, payments, transfers, doctype.value);
 	if (!result) return;

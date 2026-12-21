@@ -26,15 +26,28 @@ export function transferDestinations(rows, accounts) {
 	return [...destinations.values()];
 }
 
-/** Apply a delivery's one payment in the same invoice order used at checkout. */
-export function allocateDeliveryTransfer(bills, mode, amount) {
-	let remaining = Math.round(amount * 100);
-	const rows = [];
-	for (const bill of bills) {
-		const paid = Math.min(remaining, Math.max(0, Math.round(bill.amount * 100)));
-		if (paid) rows.push({ company: bill.company, mode, amount: paid / 100 });
-		remaining -= paid;
-		if (remaining <= 0) break;
-	}
-	return rows;
+/** Companies a mode of payment can be paid to: the setup's route list, else the accounts it has. */
+export function modeCompanies(setup, mode) {
+	const known = setup?.rute_company?.[mode];
+	if (known?.length) return known;
+	const accounts = setup?.rekening_mode?.[mode] || {};
+	return Object.keys(accounts).filter((company) => accounts[company]);
+}
+
+/**
+ * A delivery's non-cash payment goes to ONE company account, whole (the server pays that
+ * company's bill first, then pays the other bill in cash from the change). The default
+ * company is the first bill's; a mode with an account in one company only goes there.
+ * @param {Array<{company: string}>} bills in payment order
+ * @param {Object<string, number>} amounts per mode of payment
+ */
+export function deliveryTransferRows(bills, amounts, setup) {
+	const companies = [...new Set((bills || []).map((bill) => bill.company))];
+	return Object.entries(amounts)
+		.filter(([, amount]) => amount > 0)
+		.map(([mode, amount]) => {
+			const fits = modeCompanies(setup, mode);
+			const company = companies.find((c) => !fits.length || fits.includes(c)) || fits[0] || companies[0];
+			return { company, mode, amount: Math.round(amount * 100) / 100 };
+		});
 }

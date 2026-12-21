@@ -262,8 +262,9 @@ describe("CekBayarDialog", () => {
 		expect(text).toContain("Pesanan");
 		expect(text).toContain("SO-PT-1 + SO-CV-1");
 		expect(text).toContain("Total pesanan");
-		expect(wrapper.find("[data-test=cek-dp]").text()).toContain("Rp 1.400.000");
-		expect(text).toContain("tanda terima DP belum bisa dicetak");
+		expect(wrapper.find("[data-test=cek-dibayar]").text()).toContain("Rp 1.400.000");
+		expect(text).not.toContain("DP");
+		expect(text).toContain("tanda terima pesanan belum bisa dicetak");
 		expect(button(wrapper, "Cetak pesanan")).toBeUndefined();
 	});
 

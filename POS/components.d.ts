@@ -49,6 +49,7 @@ declare module 'vue' {
     ItemPriceListPicker: typeof import('./src/components/sale/ItemPriceListPicker.vue')['default']
     ItemSelectionDialog: typeof import('./src/components/sale/ItemSelectionDialog.vue')['default']
     ItemsSelector: typeof import('./src/components/sale/ItemsSelector.vue')['default']
+    KartuRingkasan: typeof import('./src/components/shift/KartuRingkasan.vue')['default']
     KasKecilAjukanForm: typeof import('./src/components/sale/KasKecilAjukanForm.vue')['default']
     KasKecilCatatSheet: typeof import('./src/components/mobile/kaskecil/KasKecilCatatSheet.vue')['default']
     KasKecilDialog: typeof import('./src/components/sale/KasKecilDialog.vue')['default']

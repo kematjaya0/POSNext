@@ -183,7 +183,13 @@
 											{{ formatCurrency(row.total) }}
 										</td>
 										<td class="px-3 py-3 text-end tabular-nums font-semibold text-gray-900">
-											{{ formatCurrency(row.sisa) }}
+											<span
+												v-if="Number(row.sisa) <= 0"
+												data-test="lunas-grup"
+												class="inline-flex rounded-full bg-[#E3F4E8] px-2.5 py-0.5 text-xs font-semibold text-[#1F6B3A]"
+												>{{ __("Lunas") }}</span
+											>
+											<template v-else>{{ formatCurrency(row.sisa) }}</template>
 										</td>
 										<td class="px-1 text-gray-400 group-hover:text-blue-600">
 											<FeatherIcon name="chevron-right" class="h-4 w-4" aria-hidden="true" />
@@ -401,7 +407,13 @@
 								</div>
 								<span class="text-sm text-gray-600">
 									{{ __("Sisa") }}
-									<b class="ms-1 text-base font-semibold tabular-nums text-gray-900">{{
+									<span
+										v-if="Number(order.sisa) <= 0"
+										data-test="lunas-order"
+										class="ms-1 inline-flex rounded-full bg-[#E3F4E8] px-2.5 py-0.5 text-xs font-semibold text-[#1F6B3A]"
+										>{{ __("Lunas") }}</span
+									>
+									<b v-else class="ms-1 text-base font-semibold tabular-nums text-gray-900">{{
 										formatCurrency(order.sisa)
 									}}</b>
 								</span>
@@ -412,6 +424,7 @@
 										<th class="text-start font-medium px-3 py-2">{{ __("Barang") }}</th>
 										<th class="text-end font-medium px-3 py-2">{{ __("Sisa") }}</th>
 										<th class="text-end font-medium px-3 py-2">{{ __("Harga") }}</th>
+										<th class="text-start font-medium px-3 py-2">{{ __("Gudang asal") }}</th>
 										<th class="text-end font-medium px-3 py-2">{{ __("Kirim") }}</th>
 									</tr>
 								</thead>
@@ -428,12 +441,62 @@
 										<td class="px-3 py-2 text-end tabular-nums text-gray-600">
 											{{ formatCurrency(item.rate) }}
 										</td>
+										<td class="px-3 py-2 align-top" :data-test="`gudang-${item.so_detail}`">
+											<template v-if="infoGudang(item)">
+												<div
+													v-if="infoGudang(item).alokasi.length"
+													class="flex flex-wrap gap-1"
+												>
+													<span
+														v-for="a in infoGudang(item).alokasi"
+														:key="a.warehouse"
+														data-test="chip-gudang"
+														class="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-800"
+														>{{ a.warehouse }}: {{ a.qty }}</span
+													>
+												</div>
+												<p
+													v-if="tanpaStok(item)"
+													data-test="stok-kosong"
+													class="max-w-[16rem] text-xs font-medium text-red-600"
+												>
+													{{ infoGudang(item).alasan }}
+												</p>
+												<ul class="mt-1 text-xs text-gray-500" data-test="stok-gudang">
+													<li v-for="g in infoGudang(item).gudang" :key="g.warehouse">
+														{{ g.warehouse }}: {{ __("stok") }}
+														<b class="tabular-nums" :class="g.stok > 0 ? 'text-gray-800' : 'text-red-600'">{{
+															g.stok
+														}}</b>
+													</li>
+												</ul>
+												<select
+													v-if="infoGudang(item).gudang.length > 1 && !tanpaStok(item)"
+													:data-test="`pilih-gudang-${item.so_detail}`"
+													class="mt-1 h-8 w-full rounded-md border border-gray-300 bg-white px-1 text-xs"
+													:value="pilihGudang[item.so_detail] || ''"
+													:disabled="saving"
+													@change="setGudang(item, $event.target.value)"
+												>
+													<option value="">{{ __("Gudang otomatis") }}</option>
+													<option
+														v-for="g in infoGudang(item).gudang"
+														:key="g.warehouse"
+														:value="g.warehouse"
+														:disabled="g.stok <= 0"
+													>
+														{{ g.warehouse }} ({{ __("stok") }} {{ g.stok }})
+													</option>
+												</select>
+											</template>
+											<span v-else class="text-xs text-gray-400">-</span>
+										</td>
 										<td class="px-3 py-2 text-end align-top">
 											<input
 												:data-test="`kirim-${item.so_detail}`"
 												type="number"
 												min="0"
-												:max="item.sisa_qty"
+												:max="maksKirim(item)"
 												step="any"
 												inputmode="decimal"
 												class="h-10 w-24 rounded-lg border bg-white px-2 text-end text-sm font-semibold tabular-nums focus:outline-none focus:ring-2"
@@ -443,7 +506,7 @@
 														: 'border-gray-300 focus:border-blue-500 focus:ring-blue-200'
 												"
 												:value="kirimQty[item.so_detail]"
-												:disabled="saving"
+												:disabled="saving || tanpaStok(item)"
 												@input="setQty(item, $event.target.value)"
 											/>
 											<div v-if="qtyError(item)" class="mt-0.5 text-xs text-red-600">
@@ -731,6 +794,11 @@ const catatan = ref("");
 const bayarDiTempat = ref(false);
 const pratinjau = ref(null);
 const errorPratinjau = ref("");
+// Stock per branch warehouse for this delivery (nextend gudang_kirim): the server splits
+// each line over the warehouses; pilihGudang = {so_detail: warehouse} picked by the cashier.
+const stokGudang = ref(null);
+const errorStok = ref("");
+const pilihGudang = ref({});
 const daftar = ref([]);
 const loadingDaftar = ref(false);
 const errorDaftar = ref("");
@@ -775,6 +843,10 @@ const pengirimanPayload = computed(() =>
 			}
 		: null
 );
+// Only the warehouses the cashier picked by hand; null = all automatic.
+const gudangPayload = computed(() =>
+	Object.keys(pilihGudang.value).length ? JSON.stringify(pilihGudang.value) : null
+);
 const totalTagihan = computed(() => Number(pratinjau.value?.total_tagihan || 0));
 const uangMukaKirim = computed(() =>
 	(pratinjau.value?.notas || []).reduce((sum, nota) => sum + Number(nota.uang_muka || 0), 0)
@@ -789,6 +861,9 @@ const bolehTanpaBayar = computed(
 // Why this delivery cannot be saved yet, said next to the buttons (plan 2026-11-29 D17)
 const blockReason = computed(() => {
 	if (grup.value?.dibekukan) return grup.value.pesan_beku;
+	if (errorStok.value) return errorStok.value;
+	if (!stokGudang.value) return __("Mengecek stok gudang...");
+	if (stokGudang.value.bisa_kirim === false) return stokGudang.value.alasan;
 	if (allItems.value.some((item) => qtyError(item)))
 		return __("Perbaiki qty kirim yang melebihi sisa.");
 	if (!Object.keys(pilihan.value).length) return __("Isi qty barang yang dikirim.");
@@ -879,14 +954,85 @@ function resetKirim() {
 	bayarDiTempat.value = false;
 	pratinjau.value = null;
 	errorPratinjau.value = "";
+	stokGudang.value = null;
+	errorStok.value = "";
+	pilihGudang.value = {};
 }
+
+const infoGudang = (item) => stokGudang.value?.rows?.[item.so_detail] || null;
+// A stock line with nothing in any warehouse of its company: the qty cannot be entered.
+const tanpaStok = (item) => {
+	const info = infoGudang(item);
+	return Boolean(info) && Number(info.maks_qty) <= 0;
+};
+const maksKirim = (item) => {
+	const info = infoGudang(item);
+	return info ? Math.min(Number(item.sisa_qty), Number(info.maks_qty)) : Number(item.sisa_qty);
+};
 
 function qtyError(item) {
 	const qty = Number(kirimQty.value[item.so_detail] || 0);
 	if (qty < 0) return __("Tidak boleh minus");
 	if (qty > Number(item.sisa_qty)) return __("Melebihi sisa {0}", [item.sisa_qty]);
+	const info = infoGudang(item);
+	if (info && qty > Number(info.maks_qty)) {
+		return Number(info.maks_qty) <= 0
+			? info.alasan
+			: __("Stok gudang hanya cukup {0}; sisanya tetap di pesanan", [info.maks_qty]);
+	}
 	return "";
 }
+
+function setGudang(item, warehouse) {
+	const next = { ...pilihGudang.value };
+	if (warehouse) next[item.so_detail] = warehouse;
+	else delete next[item.so_detail];
+	pilihGudang.value = next;
+}
+
+// Stock per warehouse and the automatic split, refreshed when the qty or a warehouse pick changes.
+// The first answer also caps the default qty (all remaining) to the stock; the rest stays on the order.
+let stokTimer = null;
+let stokToken = 0;
+function muatStok(awal = false) {
+	clearTimeout(stokTimer);
+	if (!grup.value || grup.value.dibekukan) return;
+	const token = ++stokToken;
+	stokTimer = setTimeout(
+		async () => {
+			try {
+				const result = await call(`${METHOD}.stok_gudang_pengiriman`, {
+					kode_grup: grup.value.kode_grup,
+					pos_profile: props.posProfile,
+					qty: awal ? null : JSON.stringify(pilihan.value),
+					gudang: JSON.stringify(pilihGudang.value),
+				});
+				if (token !== stokToken) return;
+				errorStok.value = "";
+				if (awal) {
+					kirimQty.value = Object.fromEntries(
+						allItems.value.map((item) => {
+							const info = result?.rows?.[item.so_detail];
+							const maks = info ? Math.min(Number(item.sisa_qty), Number(info.maks_qty)) : item.sisa_qty;
+							return [item.so_detail, maks];
+						})
+					);
+				}
+				stokGudang.value = result || { rows: {}, bisa_kirim: true };
+			} catch (err) {
+				if (token === stokToken)
+					errorStok.value = err.message || __("Stok gudang tidak dapat dimuat.");
+			}
+		},
+		awal ? 0 : 300
+	);
+}
+watch(
+	() => JSON.stringify([grup.value?.kode_grup, pilihan.value, pilihGudang.value]),
+	() => {
+		if (stokGudang.value) muatStok();
+	}
+);
 
 function setQty(item, value) {
 	kirimQty.value = { ...kirimQty.value, [item.so_detail]: value === "" ? 0 : Number(value) };
@@ -902,12 +1048,15 @@ watch(
 			pilihan.value,
 			dikirim.value,
 			bayarDiTempat.value,
+			pilihGudang.value,
+			Boolean(stokGudang.value),
 		]),
 	() => {
 		clearTimeout(pratinjauTimer);
 		pratinjau.value = null;
 		errorPratinjau.value = "";
 		if (!grup.value || grup.value.dibekukan || !Object.keys(pilihan.value).length) return;
+		if (!stokGudang.value || stokGudang.value.bisa_kirim === false) return;
 		if (allItems.value.some((item) => qtyError(item))) return;
 		const token = ++pratinjauToken;
 		pratinjauTimer = setTimeout(async () => {
@@ -919,6 +1068,7 @@ watch(
 						? JSON.stringify(pengirimanPayload.value)
 						: null,
 					pos_profile: props.posProfile,
+					...(gudangPayload.value ? { gudang: gudangPayload.value } : {}),
 				});
 				if (token === pratinjauToken) pratinjau.value = result;
 			} catch (err) {
@@ -939,6 +1089,7 @@ async function cari() {
 	try {
 		grup.value = await call(`${METHOD}.get_pesanan_grup`, { kode_grup: kodeGrup });
 		resetKirim();
+		muatStok(true);
 	} catch (err) {
 		error.value = err.message || __("Kode grup tidak ditemukan.");
 		showError(error.value);
@@ -1044,6 +1195,7 @@ async function simpan(payments, transfer = null) {
 			payments,
 			pos_profile: props.posProfile,
 			qty: JSON.stringify(pilihan.value),
+			...(gudangPayload.value ? { gudang: gudangPayload.value } : {}),
 			pengiriman: pengirimanPayload.value ? JSON.stringify(pengirimanPayload.value) : null,
 			transfer: transfer ? JSON.stringify(transfer) : null,
 		});

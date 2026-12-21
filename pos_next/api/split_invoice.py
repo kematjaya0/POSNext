@@ -25,9 +25,9 @@ ships from and bills each company on its own invoice:
 
 Explicit transfers (``nextend_transfer_per_tujuan`` as a list, one entry per
 physical transfer, each naming the company that owns the receiving account)
-pay their own company's invoice first. What exceeds it settles the other
-invoices still owed (the ``pos_next_split_check_settlement`` hook may refuse it)
-and the rest is cash change (``kembalian_tunai`` ticked) or customer credit.
+pay their own company's invoice first. What exceeds it is handed back as change and paid in cash into the other
+invoices still owed (the ``pos_next_split_check_settlement`` hook may refuse the
+leftover) and what still remains is always cash change to the customer (no tick any more, no customer credit).
 Customer credit (``customer_credit_dict``) is shared per invoice, the invoice's
 own company first, and saved on each draft by ``pos_next_split_credit``.
 
@@ -311,6 +311,12 @@ def _warehouse_order(item_code, branch, native):
 	return ([native] if native in branch else []) + others
 
 
+def warehouse_order(item_code, branch, native):
+	"""Public wrapper of ``_warehouse_order``: session warehouse first, then the
+	branch's others in restock order. Used by apps that split a delivery the same way."""
+	return _warehouse_order(item_code, branch, native)
+
+
 def _split_row(row, warehouses, remaining, whole_uoms):
 	"""One row per warehouse that supplies part of `row`, in `warehouses` order."""
 	factor = flt(row.get("conversion_factor")) or 1.0
@@ -506,10 +512,12 @@ def _explicit_transfers(invoice, groups, totals):
 	"""Entries of ``nextend_transfer_per_tujuan`` given as a list, with how every
 	transfer is shared (``bagian``), or None for the older per-mode payload.
 
-	Returns ``{"entries", "own", "pairs", "leftover", "kembalian"}``; ``own`` is
-	the transfer total per invoice, ``pairs`` what one invoice's excess settles of
-	another, ``leftover`` what stays over, ``kembalian`` the cash change handed
-	back per invoice (only where a transfer there was ticked ``kembalian_tunai``).
+	Returns ``{"entries", "own", "pindah", "leftover", "saldo", "kembalian"}``; ``own`` is
+	the transfer total per invoice, ``pindah`` the excess of one invoice's transfer that is
+	paid as cash into the other invoice (change out of the first drawer), ``leftover`` what
+	stays over per invoice, ``saldo`` (always zero now), ``kembalian`` the cash change
+	handed back per invoice (the moved excess plus what stays over). ``pairs`` is kept empty: there is no
+	intercompany payable/receivable any more.
 	"""
 	entries = _parse_list(invoice.get("nextend_transfer_per_tujuan"))
 	if not entries:
@@ -525,7 +533,8 @@ def _explicit_transfers(invoice, groups, totals):
 				_("Transfer account of {0} does not belong to this sale.").format(entry.get("company")),
 				title=_("Split Sale"),
 			)
-		clean.append(dict(entry, amount=amount))
+		# What stays over is always cash change (2026-12-20): stored as ticked, whatever the client sent.
+		clean.append(dict(entry, amount=amount, kembalian_tunai=True))
 	if not clean:
 		return None
 	count = len(groups)
@@ -539,7 +548,9 @@ def _explicit_transfers(invoice, groups, totals):
 		"excess": excess,
 		"index_of": index_of,
 		"pairs": [],
+		"pindah": [],
 		"leftover": [0.0] * count,
+		"saldo": [0.0] * count,
 		"kembalian": [0.0] * count,
 	}
 
@@ -547,7 +558,7 @@ def _explicit_transfers(invoice, groups, totals):
 def _explicit_payments(invoice, groups, totals, explicit, change):
 	"""Payment rows per invoice: explicit transfers on their own invoice, the other
 	tenders (cash...) over what each invoice still owes, then the transfer excess
-	settles what is still owed elsewhere."""
+	becomes change that is paid as cash into the invoice still owed elsewhere."""
 	count = len(groups)
 	entries = explicit["entries"]
 	modes = {entry.get("mode") for entry in entries}
@@ -579,37 +590,68 @@ def _explicit_payments(invoice, groups, totals, explicit, change):
 
 	paid = [flt(sum(r["amount"] for r in rows[i]), 2) for i in range(count)]
 	owed = [max(0.0, flt(totals[i] - paid[i], 2)) for i in range(count)]
-	excess = list(explicit["excess"])
-	room = [list() for _ in range(count)]  # per source invoice: [target, amount left]
-	for source in range(count):
-		for target in range(count):
-			if source == target or excess[source] <= 0 or owed[target] <= 0:
-				continue
-			used = flt(min(excess[source], owed[target]), 2)
-			excess[source] = flt(excess[source] - used, 2)
-			owed[target] = flt(owed[target] - used, 2)
-			explicit["pairs"].append(
-				{"from": groups[source]["company"], "to": groups[target]["company"], "amount": used}
-			)
-			room[source].append([target, used])
-	explicit["leftover"] = excess
+	cash_mode = _cash_mode(invoice)
 	need = list(totals)
-	for entry in explicit["entries"]:
+	leftover = [0.0] * count
+	saldo = [0.0] * count
+	for entry in entries:
 		i = explicit["index_of"][entry["company"]]
 		own_part = flt(min(entry["amount"], need[i]), 2)
 		need[i] = flt(need[i] - own_part, 2)
 		spare = flt(entry["amount"] - own_part, 2)
 		entry["bagian"] = [{"company": entry["company"], "amount": own_part}]
-		for slot in room[i]:
-			take = flt(min(spare, slot[1]), 2)
-			if take > 0:
-				entry["bagian"].append({"company": groups[slot[0]]["company"], "amount": take})
-				slot[1] = flt(slot[1] - take, 2)
-				spare = flt(spare - take, 2)
 		entry["lebih"] = spare
-		if entry.get("kembalian_tunai") and spare > 0:
+		entry.pop("pindah", None)
+		if spare <= 0:
+			continue
+		# The excess leaves the account owner's drawer as change and is paid in cash into
+		# the invoice of the other company that is still owed: no intercompany payable.
+		target = next((j for j in range(count) if j != i and owed[j] > 0), None)
+		if target is not None and cash_mode:
+			j = target
+			cover = flt(min(spare, owed[j]), 2)
+			owed[j] = flt(owed[j] - cover, 2)
+			left = flt(spare - cover, 2)
+			entry["bagian"].append({"company": groups[j]["company"], "amount": spare, "tunai": 1})
+			entry["pindah"] = {"company": groups[j]["company"], "amount": spare}
+			entry["lebih"] = left
+			explicit["pindah"].append({"from": entry["company"], "to": groups[j]["company"], "amount": spare})
 			explicit["kembalian"][i] = flt(explicit["kembalian"][i] + spare, 2)
+			_add_cash(rows[j], cash_mode, spare)
+			spare, i = left, j
+		if spare <= 0:
+			continue
+		leftover[i] = flt(leftover[i] + spare, 2)
+		explicit["kembalian"][i] = flt(explicit["kembalian"][i] + spare, 2)
+	explicit["leftover"] = leftover
+	explicit["saldo"] = saldo
 	return rows
+
+
+def _cash_mode(invoice):
+	"""Cash mode of payment used when change of a transfer is paid into another invoice."""
+	for pay in invoice.get("payments") or []:
+		if pay.get("type") == "Cash" and pay.get("mode_of_payment"):
+			return pay["mode_of_payment"]
+	profile = invoice.get("pos_profile")
+	if profile:
+		mode = frappe.db.get_value("POS Profile", profile, "posa_cash_mode_of_payment")
+		if mode:
+			return mode
+		for row in frappe.get_all(
+			"POS Payment Method", filters={"parent": profile}, pluck="mode_of_payment", order_by="idx"
+		):
+			if frappe.get_cached_value("Mode of Payment", row, "type") == "Cash":
+				return row
+	return frappe.db.get_value("Mode of Payment", {"type": "Cash", "enabled": 1}, "name")
+
+
+def _add_cash(rows, mode, amount):
+	row = next((r for r in rows if r.get("mode_of_payment") == mode), None)
+	if row:
+		row["amount"] = flt(row["amount"] + amount, 2)
+	else:
+		rows.append({"mode_of_payment": mode, "amount": flt(amount, 2), "type": "Cash"})
 
 
 def _basket_total(invoice, plan):

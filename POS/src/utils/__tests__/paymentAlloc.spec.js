@@ -19,34 +19,84 @@ describe("allocate", () => {
 		expect(a.totalKurang).toBe(0);
 		expect(a.via).toEqual({ PT: 0, CV: 0 });
 		expect(a.change).toBe(0);
-		expect(a.saldo).toBe(0);
+		expect(a.kembaliTransfer).toBe(0);
 		expect(a.lines.map((l) => [l.own, l.other])).toEqual([[1665000, 0], [335000, 0]]);
 	});
 
-	it("C13: all to the PT account pays the CV nota through the PT account", () => {
+	it("excess of the PT transfer is change, paid as cash into the CV nota", () => {
 		const a = run([t(1, "PT", 2000000)]);
 		expect(a.totalKurang).toBe(0);
 		expect(a.via.CV).toBe(335000);
 		expect(a.lines[0].own).toBe(1665000);
 		expect(a.lines[0].other).toBe(335000);
+		expect(a.lines[0].pindah).toBe(335000);
+		expect(a.lines[0].pindahKe).toBe("CV");
+		expect(a.lines[0].left).toBe(0);
 	});
 
-	it("C14: CV transfer too high leaves an excess that becomes customer credit unless ticked", () => {
-		const rows = [t(1, "PT", 1665000), t(2, "CV", 350000)];
-		const plain = run(rows);
-		expect(plain.saldo).toBe(15000);
-		expect(plain.kembaliTransfer).toBe(0);
-		const ticked = run([rows[0], { ...rows[1], kembali: true }]);
-		expect(ticked.saldo).toBe(0);
-		expect(ticked.kembaliTransfer).toBe(15000);
+	it("the whole excess moves to the other nota; what stays over belongs to the receiving company", () => {
+		const two = [
+			{ id: "PT", total: 200000 },
+			{ id: "CV", total: 50000 },
+		];
+		const a = allocate({ notas: two, rows: [t(1, "PT", 400000)] });
+		expect(a.lines[0].pindah).toBe(200000);
+		expect(a.lines[0].other).toBe(50000);
+		expect(a.lines[0].left).toBe(150000);
+		expect(a.lines[0].leftAt).toBe("CV");
+		expect(a.kembaliTransfer).toBe(150000);
+		expect(a).not.toHaveProperty("saldo");
 	});
 
-	it("C13 + C14: one PT transfer pays both and the excess is change when ticked", () => {
-		const a = run([t(1, "PT", 2050000, { kembali: true })]);
+	it("reverse direction: CV transfer pays PT in cash and the leftover stays with PT", () => {
+		const two = [
+			{ id: "PT", total: 200000 },
+			{ id: "CV", total: 50000 },
+		];
+		const a = allocate({ notas: two, rows: [t(1, "CV", 400000)] });
+		expect(a.lines[0].pindah).toBe(350000);
+		expect(a.lines[0].pindahKe).toBe("PT");
+		expect(a.lines[0].left).toBe(150000);
+		expect(a.lines[0].leftAt).toBe("PT");
+	});
+
+	it("any non-cash row that names a company follows the same rule (QRIS combined with a transfer)", () => {
+		const two = [
+			{ id: "PT", total: 200000 },
+			{ id: "CV", total: 50000 },
+		];
+		const a = allocate({
+			notas: two,
+			rows: [t(1, "PT", 150000), { id: 2, kind: "qris", to: "CV", amount: 150000 }],
+		});
+		expect(a.totalKurang).toBe(0);
+		expect(a.lines[1].pindah).toBe(100000);
+		expect(a.lines[1].pindahKe).toBe("PT");
+		expect(a.lines[1].left).toBe(50000);
+		expect(a.kembaliTransfer).toBe(50000);
+	});
+
+	it("both companies with excess: no chain, each keeps its own excess", () => {
+		const two = [
+			{ id: "PT", total: 200000 },
+			{ id: "CV", total: 50000 },
+		];
+		const a = allocate({ notas: two, rows: [t(1, "PT", 300000), t(2, "CV", 80000)] });
+		expect(a.lines.map((l) => l.pindah)).toEqual([0, 0]);
+		expect(a.lines.map((l) => l.left)).toEqual([100000, 30000]);
+	});
+
+	it("C14: CV transfer too high leaves an excess that is always cash change to the customer", () => {
+		const a = run([t(1, "PT", 1665000), t(2, "CV", 350000)]);
+		expect(a.kembaliTransfer).toBe(15000);
+		expect(a.lines[1].left).toBe(15000);
+	});
+
+	it("PT transfer pays both and the final excess is cash change", () => {
+		const a = run([t(1, "PT", 2050000)]);
 		expect(a.totalKurang).toBe(0);
 		expect(a.lines[0].other).toBe(335000);
 		expect(a.kembaliTransfer).toBe(50000);
-		expect(a.saldo).toBe(0);
 	});
 
 	it("two transfers to the same account", () => {
@@ -95,7 +145,7 @@ describe("allocate", () => {
 			notas: [{ id: "PT", total: 87000 }],
 			rows: [t(1, "PT", 90000)],
 		});
-		expect(a.saldo).toBe(3000);
+		expect(a.kembaliTransfer).toBe(3000);
 	});
 });
 

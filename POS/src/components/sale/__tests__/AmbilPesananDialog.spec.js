@@ -679,3 +679,167 @@ describe("AmbilPesananDialog", () => {
 		expect(call).not.toHaveBeenCalledWith(expect.stringMatching(/daftar/), expect.anything());
 	});
 });
+
+// -- Lunas pill and the warehouse for each line (plan 2026-12-20) -------------------
+
+const stokResp = (over = {}) => ({
+	kode_grup: "SOG5",
+	bisa_kirim: true,
+	alasan: null,
+	rows: {
+		"SOD-PT": {
+			item_code: "PAIL",
+			uom: "Nos",
+			butuh_stok: true,
+			maks_qty: 9,
+			gudang: [
+				{ warehouse: "UTAMA - MJP", stok: 6 },
+				{ warehouse: "KERTAJAYA - MJP", stok: 3 },
+			],
+			alokasi: [
+				{ warehouse: "UTAMA - MJP", qty: 6 },
+				{ warehouse: "KERTAJAYA - MJP", qty: 3 },
+			],
+			alasan: null,
+		},
+		"SOD-CV": {
+			item_code: "PAIL",
+			uom: "Nos",
+			butuh_stok: true,
+			maks_qty: 0,
+			gudang: [{ warehouse: "UTAMA - BISC", stok: 0 }],
+			alokasi: [],
+			alasan: "Stok Pail kosong di semua gudang cabang BUANA INDAH SENTOSA, CV (UTAMA - BISC).",
+		},
+	},
+	...over,
+});
+
+function mockStok(resp) {
+	call.mockImplementation(async (method) => {
+		if (method.endsWith("get_pesanan_grup")) return GRUP;
+		if (method.endsWith("stok_gudang_pengiriman")) return typeof resp === "function" ? resp() : resp;
+		if (method.endsWith("pratinjau_pengiriman")) return preview;
+		if (method.endsWith("buat_nota_dari_grup")) return NOTA;
+	});
+}
+
+describe("AmbilPesananDialog - Lunas", () => {
+	it("memberi label Lunas hijau di daftar dan di pesanan saat sisa tagihan 0", async () => {
+		const lunas = { ...GRUP, orders: [{ ...GRUP.orders[0], sisa: 0 }, GRUP.orders[1]] };
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("daftar_pesanan_aktif"))
+				return [{ ...DAFTAR[0], sisa: 0 }, DAFTAR[1]];
+			if (method.endsWith("get_pesanan_grup")) return lunas;
+		});
+		const wrapper = await open();
+		const pil = wrapper.findAll('[data-test="lunas-grup"]');
+		expect(pil).toHaveLength(1);
+		expect(pil[0].text()).toBe("Lunas");
+		expect(pil[0].classes()).toEqual(expect.arrayContaining(["bg-[#E3F4E8]", "text-[#1F6B3A]"]));
+		const barisLunas = wrapper.findAll("tbody tr")[0];
+		expect(barisLunas.text()).not.toContain("Rp 0");
+		expect(wrapper.findAll("tbody tr")[1].text()).toContain("200.000");
+
+		await wrapper.findAll("tbody tr")[0].trigger("click");
+		await flushPromises();
+		const order = wrapper.find('[data-test="lunas-order"]');
+		expect(order.exists()).toBe(true);
+		expect(order.text()).toBe("Lunas");
+		expect(wrapper.findAll('[data-test="lunas-order"]')).toHaveLength(1);
+	});
+});
+
+describe("AmbilPesananDialog - gudang asal", () => {
+	it("menampilkan pembagian gudang dan stok tiap gudang, qty dipotong ke stok", async () => {
+		mockStok(stokResp());
+		const wrapper = await open();
+		await cari(wrapper);
+
+		const pt = wrapper.find('[data-test="gudang-SOD-PT"]');
+		expect(pt.findAll('[data-test="chip-gudang"]').map((c) => c.text())).toEqual([
+			"UTAMA - MJP: 6",
+			"KERTAJAYA - MJP: 3",
+		]);
+		expect(pt.find('[data-test="stok-gudang"]').text()).toContain("UTAMA - MJP: stok 6");
+		expect(pt.find('[data-test="stok-gudang"]').text()).toContain("KERTAJAYA - MJP: stok 3");
+		// Sisa pesanan 15 tapi stok hanya 9: qty awal dipotong, sisanya tetap di pesanan.
+		expect(wrapper.find('[data-test="kirim-SOD-PT"]').element.value).toBe("9");
+		expect(wrapper.find('[data-test="kirim-SOD-PT"]').attributes("max")).toBe("9");
+	});
+
+	it("baris tanpa stok di gudang manapun: qty dikunci dengan alasan, yang lain tetap bisa diproses", async () => {
+		mockStok(stokResp());
+		const wrapper = await open();
+		await cari(wrapper);
+
+		const cv = wrapper.find('[data-test="gudang-SOD-CV"]');
+		expect(cv.find('[data-test="stok-kosong"]').text()).toContain("kosong di semua gudang cabang");
+		expect(wrapper.find('[data-test="kirim-SOD-CV"]').attributes("disabled")).toBeDefined();
+		expect(wrapper.find('[data-test="kirim-SOD-CV"]').element.value).toBe("0");
+		// Baris PT masih punya stok, jadi tombol Bayar tidak terkunci oleh baris CV.
+		expect(wrapper.find('[data-test="kirim-blok"]').exists()).toBe(false);
+	});
+
+	it("tombol proses terkunci dengan alasan bila tidak ada stok sama sekali", async () => {
+		mockStok(
+			stokResp({
+				bisa_kirim: false,
+				alasan: "Tidak ada stok di gudang manapun untuk barang pesanan ini, jadi belum bisa diproses.",
+				rows: {
+					"SOD-PT": { ...stokResp().rows["SOD-PT"], maks_qty: 0, alokasi: [], alasan: "Stok Pail kosong." },
+					"SOD-CV": stokResp().rows["SOD-CV"],
+				},
+			})
+		);
+		const wrapper = await open();
+		await cari(wrapper);
+
+		expect(wrapper.find('[data-test="kirim-blok"]').text()).toContain("Tidak ada stok di gudang manapun");
+		const bayar = wrapper.findAll("button").find((b) => b.text() === "Bayar");
+		expect(bayar.attributes("disabled")).toBeDefined();
+		expect(call.mock.calls.some(([m]) => m.endsWith("pratinjau_pengiriman"))).toBe(false);
+	});
+
+	it("kasir mengganti gudang: pilihan dikirim ke stok, pratinjau, dan nota", async () => {
+		mockStok(stokResp());
+		const wrapper = await open();
+		await cari(wrapper);
+
+		await wrapper.find('[data-test="pilih-gudang-SOD-PT"]').setValue("KERTAJAYA - MJP");
+		await flushPromises();
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+
+		const gudang = JSON.stringify({ "SOD-PT": "KERTAJAYA - MJP" });
+		const stokCall = call.mock.calls.filter(([m]) => m.endsWith("stok_gudang_pengiriman")).at(-1);
+		expect(stokCall[1].gudang).toBe(gudang);
+		expect(JSON.parse(stokCall[1].qty)).toEqual({ "SOD-PT": 9 });
+		const preCall = call.mock.calls.filter(([m]) => m.endsWith("pratinjau_pengiriman")).at(-1);
+		expect(preCall[1].gudang).toBe(gudang);
+
+		await wrapper
+			.findAll("button")
+			.find((b) => b.text() === "Bayar")
+			.trigger("click");
+		await flushPromises();
+		await wrapper
+			.findAll(".stub-payment button")
+			.find((b) => b.text().includes("Selesaikan"))
+			.trigger("click");
+		await flushPromises();
+		const nota = call.mock.calls.find(([m]) => m.endsWith("buat_nota_dari_grup"));
+		expect(nota[1].gudang).toBe(gudang);
+		expect(nota[1].qty).toBe(JSON.stringify({ "SOD-PT": 9 }));
+	});
+
+	it("qty di atas stok ditolak dengan alasan di dekat kolom", async () => {
+		mockStok(stokResp());
+		const wrapper = await open();
+		await cari(wrapper);
+		await wrapper.find('[data-test="kirim-SOD-PT"]').setValue("12");
+		await flushPromises();
+		expect(wrapper.text()).toContain("Stok gudang hanya cukup 9; sisanya tetap di pesanan");
+		expect(wrapper.find('[data-test="kirim-blok"]').text()).toContain("Perbaiki qty kirim");
+	});
+});

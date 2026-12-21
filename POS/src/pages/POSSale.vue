@@ -615,6 +615,9 @@
 								:items="cartStore.invoiceItems"
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
+								:so-aktif-count="soAktifCount"
+								:so-aktif-enabled="posSettingsStore.allowSelectSalesOrder"
+								@show-so-aktif="showAmbilPesananDialog = true"
 								:spg-faktur="currentSpgFaktur"
 								:spg-faktur-available="spgFakturAvailable"
 								@edit-spg-faktur="showSpgFaktur = true"
@@ -918,6 +921,9 @@
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
 								:spg-orders-count="spgOrdersCount"
+								:so-aktif-count="soAktifCount"
+								:so-aktif-enabled="posSettingsStore.allowSelectSalesOrder"
+								@show-so-aktif="showAmbilPesananDialog = true"
 								:spg-faktur="currentSpgFaktur"
 								:spg-faktur-available="spgFakturAvailable"
 								@edit-spg-faktur="showSpgFaktur = true"
@@ -1697,12 +1703,23 @@
 								uiStore.lastKodeGrup
 							}}</span>
 						</div>
-						<p class="mt-2 text-sm text-gray-500">
-							{{
-								successIsOrder
-									? __("Dibayar: {0}", [formatCurrency(uiStore.lastPaidAmount)])
-									: __("Paid: {0}", [formatCurrency(uiStore.lastPaidAmount)])
-							}}
+						<div
+							v-if="successIsOrder"
+							class="mx-auto mt-3 max-w-sm space-y-1 rounded-lg bg-gray-50 p-3 text-start text-sm"
+							data-test="hasil-pesanan"
+						>
+							<div
+								v-for="b in successOrderRows"
+								:key="b.kunci"
+								class="flex justify-between gap-4"
+								:data-test="`hasil-${b.kunci}`"
+							>
+								<span class="text-gray-600">{{ __(b.label) }}</span>
+								<span class="whitespace-nowrap font-medium text-gray-900">{{ b.nilai }}</span>
+							</div>
+						</div>
+						<p v-else class="mt-2 text-sm text-gray-500">
+							{{ __("Paid: {0}", [formatCurrency(uiStore.lastPaidAmount)]) }}
 						</p>
 					</div>
 				</template>
@@ -1850,6 +1867,7 @@ import SoSiapKirimDialog from "@/components/sale/SoSiapKirimDialog.vue";
 import { EVENT as SIAP_KIRIM_EVENT, kabarBaru as kabarSiapKirim } from "@/utils/soSiapKirim";
 import { useCekBayar } from "@/composables/useCekBayar";
 import { TRANSFER_DITERIMA_EVENT, invoiceNames } from "@/utils/cekBayar";
+import { hasilPesananBaris } from "@/utils/hasilPesanan";
 import BatchSerialDialog from "@/components/sale/BatchSerialDialog.vue";
 import CouponDialog from "@/components/sale/CouponDialog.vue";
 import CreateCustomerDialog from "@/components/sale/CreateCustomerDialog.vue";
@@ -2103,7 +2121,11 @@ function handleSiapKirimRealtime(payload) {
 onMounted(() => {
 	window.frappe?.realtime?.on(SIAP_KIRIM_EVENT, handleSiapKirimRealtime);
 	loadSiapKirim();
-	siapKirimTimer = setInterval(() => loadSiapKirim({ kabari: true }), SIAP_KIRIM_POLL_MS);
+	loadSoAktif();
+	siapKirimTimer = setInterval(() => {
+		loadSiapKirim({ kabari: true });
+		loadSoAktif();
+	}, SIAP_KIRIM_POLL_MS);
 });
 
 onUnmounted(() => {
@@ -2187,8 +2209,15 @@ async function handleApprovalStatus(status) {
 		const orders = status.orders;
 		const names = orders.map((order) => order.name);
 		const total = orders.reduce((sum, o) => sum + (o.rounded_total || o.grand_total || 0), 0);
-		const paid = orders.reduce((sum, o) => sum + (o.advance_paid || 0), 0);
-		uiStore.showSuccess(names, total, paid, { doctype, kodeGrup: orders[0].nextend_kode_grup || "" });
+		// Uang yang diterima dari pelanggan, bukan jumlah uang muka tiap SO (kelebihan PT yang
+		// dibayarkan tunai ke SO CV akan terhitung dua kali).
+		const paid = transaction?.dibayar ?? orders.reduce((sum, o) => sum + (o.advance_paid || 0), 0);
+		uiStore.showSuccess(names, total, paid, {
+			doctype,
+			kodeGrup: orders[0].nextend_kode_grup || "",
+			kembalian: transaction?.kembalian,
+			pindahTunai: transaction?.pindah_tunai,
+		});
 		showSuccess(__("Approval selesai. Sales Order {0} terbit.", [names.join(" + ")]));
 		return;
 	}
@@ -2266,7 +2295,11 @@ watch(
 
 watch(
 	() => [shiftStore.hasOpenShift, cartStore.posProfile],
-	([open]) => open && loadSiapKirim()
+	([open]) => {
+		if (!open) return;
+		loadSiapKirim();
+		loadSoAktif();
+	}
 );
 
 // Real-time stock updates
@@ -2883,7 +2916,22 @@ watch(showAmbilPesananDialog, (open) => {
 	if (open) return;
 	ambilKode.value = "";
 	loadSiapKirim();
+	loadSoAktif();
 });
+
+// Badge on the empty-cart "Sales Order Aktif" card: active orders (one per order group).
+const soAktifCount = ref(0);
+async function loadSoAktif() {
+	if (!shiftStore.hasOpenShift || offlineStore.isOffline || !cartStore.posProfile || shiftStore.isSpgMode) return;
+	try {
+		const jumlah = await call("nextend.penjualan_grup.api.hitung_pesanan_aktif", {
+			pos_profile: cartStore.posProfile,
+		});
+		soAktifCount.value = Number(jumlah) || 0;
+	} catch {
+		// Offline, atau cabang tanpa Warehouse Group: kartu tampil tanpa angka.
+	}
+}
 
 const showTerimaTransferDialog = ref(false);
 // ...and merging several sales paid by one transfer into one for treasury
@@ -4411,7 +4459,11 @@ async function handlePaymentCompleted(paymentData) {
 					0
 				);
 				// ?? not ||: a Bayar di Tempat sale may be paid nothing at the till
-				const paidAmount = paymentData.paid_amount ?? invoiceTotal;
+				const isOrderResult = successMeta.doctype === "Sales Order";
+				const paidAmount =
+					(isOrderResult ? result.dibayar : null) ?? paymentData.paid_amount ?? invoiceTotal;
+				successMeta.kembalian = result.kembalian ?? paymentData.change_amount;
+				successMeta.pindahTunai = result.pindah_tunai;
 
 				uiStore.showPaymentDialog = false;
 				cartStore.clearCart();
@@ -4484,6 +4536,9 @@ async function handlePaymentCompleted(paymentData) {
 		} else {
 			showWarning(errorContext.message);
 		}
+	} finally {
+		// A sale may have created a Sales Order: refresh the badge.
+		loadSoAktif();
 	}
 }
 
@@ -5208,6 +5263,17 @@ function handleViewInvoice(invoice) {
 
 const printingInvoices = ref(false);
 const successIsOrder = computed(() => uiStore.lastDoctype === "Sales Order");
+const successOrderRows = computed(() =>
+	hasilPesananBaris(
+		{
+			grand_total: uiStore.lastInvoiceTotal,
+			dibayar: uiStore.lastPaidAmount,
+			kembalian: uiStore.lastKembalian,
+			pindah_tunai: uiStore.lastPindahTunai,
+		},
+		formatCurrency
+	)
+);
 
 async function printInvoices(names, { throwOnError = false, doctype = "Sales Invoice" } = {}) {
 	if (printingInvoices.value) {

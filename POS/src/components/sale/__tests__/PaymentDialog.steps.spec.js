@@ -184,32 +184,27 @@ describe("PaymentDialog transfer rows", () => {
 		expect(w.vm.totalPaid).toBe(87000);
 	});
 
-	it("C14: a named customer may leave the excess as credit, the tick sends cash change", async () => {
+	it("C14: a named customer's excess is cash change; there is no tick and no customer credit", async () => {
 		const w = await open({ named: true });
 		await add(w, "transfer");
 		await setAmount(w, 0, "100000");
-		expect(t(w, "pay-kembali").exists()).toBe(true);
-		expect(t(w, "pay-saldo").text()).toContain("13.000");
-		expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
-		await t(w, "pay-kembali").find("input").setValue(true);
+		expect(t(w, "pay-kembali").exists()).toBe(false);
 		expect(t(w, "pay-saldo").exists()).toBe(false);
+		expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
 		expect(t(w, "pay-kembalian").text()).toContain("13.000");
 		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
 		const [entry] = JSON.parse(w.emitted("payment-completed")[0][0].transfer.nextend_transfer_per_tujuan);
-		expect(entry).toMatchObject({ company: "PT Contoh", amount: 100000, kembalian_tunai: true });
+		expect(entry).toMatchObject({ company: "PT Contoh", amount: 100000 });
 	});
 
-	it("C14: a walk-in customer cannot pay until the change is ticked", async () => {
+	it("C14: a walk-in customer can pay with an excess too: it is cash change", async () => {
 		const w = await open();
 		await add(w, "transfer");
 		await setAmount(w, 0, "100000");
-		expect(t(w, "pay-messages").text()).toContain("Pelanggan umum tidak punya saldo");
-		expect(t(w, "pay-complete").attributes("disabled")).toBeDefined();
-		await t(w, "pay-kembali").find("input").setValue(true);
-		await flushPromises();
 		expect(t(w, "pay-messages").text()).not.toContain("Pelanggan umum tidak punya saldo");
 		expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
+		expect(t(w, "pay-kembalian").text()).toContain("13.000");
 	});
 
 	it("deleting the transfer moves its amount to the cash row", async () => {

@@ -154,7 +154,7 @@ describe("TransaksiMenungguDialog", () => {
 		expect(payment.find("[data-test=menunggu-jenis]").text()).toBe("Pembayaran");
 
 		await button(order, "Batalkan").trigger("click");
-		expect(order.text()).toContain("Pesanan dan DP draftnya dihapus");
+		expect(order.text()).toContain("Pesanan draftnya dihapus");
 		await button(order, "Ya, batalkan").trigger("click");
 		await flushPromises();
 		expect(call).toHaveBeenCalledWith("nextend.cek_bayar.batalkan", { draft: "SO-PT-1", doctype: "Sales Order" });

@@ -10,6 +10,7 @@
  */
 import { computed, ref } from "vue";
 import { allocate, planRemove, shrinkAfterCredit } from "@/utils/paymentAlloc";
+import { modeCompanies } from "@/utils/transfer";
 import { newRow, setRowAmount } from "@/utils/transferRows";
 
 const round = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -95,7 +96,13 @@ export function usePayRows(c) {
 	});
 
 	// -- the kind of a mode of payment ---------------------------------------------------
-	const transferModes = computed(() => new Set(c.transferSetup.value?.modes || []));
+	// Real transfers (checked by treasury when flagged) and every other non-cash mode with a
+	// company account: both are rows tied to a company and share the same split of paid amount and change.
+	const realTransferModes = computed(() => new Set(c.transferSetup.value?.modes || []));
+	const transferModes = computed(
+		() => new Set([...(c.transferSetup.value?.modes || []), ...(c.transferSetup.value?.rute_modes || [])])
+	);
+	const routeCompanies = (mode) => modeCompanies(c.transferSetup.value, mode);
 	function kindOf(mode) {
 		const method = c.paymentMethods.value.find((m) => m.mode_of_payment === mode);
 		if (method && c.isCash(method)) return "tunai";
@@ -138,7 +145,6 @@ export function usePayRows(c) {
 				mode: row.mode,
 				to: row.company,
 				amount: row.amount || 0,
-				kembali: row.kembalian,
 				row,
 			});
 		}
@@ -154,7 +160,7 @@ export function usePayRows(c) {
 	});
 	const allocInput = (list = rows.value) => ({
 		notas: notas.value,
-		rows: list.map(({ id, kind, to, amount, kembali }) => ({ id, kind, to, amount, kembali })),
+		rows: list.map(({ id, kind, to, amount }) => ({ id, kind, to, amount })),
 		credit: creditPool.value,
 		cashOrder: cashOrder.value,
 	});
@@ -170,13 +176,13 @@ export function usePayRows(c) {
 		const list = [];
 		const cash = usable.value.find((m) => c.isCash(m));
 		if (cash) list.push({ key: "tunai", label: "Tunai", method: cash });
-		if (transferModes.value.size && !c.hiddenModes.value.some((m) => transferModes.value.has(m))) {
+		if (realTransferModes.value.size && !c.hiddenModes.value.some((m) => realTransferModes.value.has(m))) {
 			list.push({ key: "transfer", label: "Transfer" });
 		}
-		const qris = usable.value.find((m) => /qris/i.test(m.mode_of_payment) && !transferModes.value.has(m.mode_of_payment));
+		const qris = usable.value.find((m) => /qris/i.test(m.mode_of_payment) && !realTransferModes.value.has(m.mode_of_payment));
 		if (qris) list.push({ key: "qris", label: "QRIS", method: qris });
 		const debit = usable.value.find(
-			(m) => /debit|edc/i.test(m.mode_of_payment) && !transferModes.value.has(m.mode_of_payment)
+			(m) => /debit|edc/i.test(m.mode_of_payment) && !realTransferModes.value.has(m.mode_of_payment)
 		);
 		if (debit) list.push({ key: "debit", label: "Kartu debit", method: debit });
 		return list;
@@ -184,7 +190,7 @@ export function usePayRows(c) {
 	const otherMethods = computed(() => {
 		const taken = new Set(buttons.value.map((b) => b.method?.mode_of_payment));
 		return usable.value.filter(
-			(m) => !taken.has(m.mode_of_payment) && !c.isCash(m) && !transferModes.value.has(m.mode_of_payment)
+			(m) => !taken.has(m.mode_of_payment) && !c.isCash(m) && !realTransferModes.value.has(m.mode_of_payment)
 		);
 	});
 	const creditLeft = computed(() => {
@@ -221,6 +227,7 @@ export function usePayRows(c) {
 		if (key === "saldo") return addCredit();
 		if (key === "transfer") return addTransfer();
 		if (!target) return;
+		if (transferModes.value.has(target.mode_of_payment)) return addRouted(target.mode_of_payment);
 		if (refusedByOneMode(target.mode_of_payment)) return;
 		if (total <= 0 && !c.paymentEntries.value.some((e) => e.mode_of_payment === target.mode_of_payment)) {
 			note.value = "Semua nota sudah tertutup. Kecilkan nominal baris lain dulu.";
@@ -241,6 +248,30 @@ export function usePayRows(c) {
 		for (const nota of owed) {
 			rows.push(newRow(nota.id, modeFor(nota.id), alloc.value.kurang[nota.id], c.rowDefaults()));
 		}
+		c.transferRows.value = rows;
+		c.transferManual.value = true;
+		c.applyRowsToPayments();
+	}
+
+	/** A QRIS / debit / other non-cash row tied to a company, like a transfer row. */
+	function addRouted(mode) {
+		const owed = notas.value.filter((n) => alloc.value.kurang[n.id] > 0);
+		if (!owed.length) {
+			note.value = "Semua nota sudah tertutup. Kecilkan nominal baris lain dulu.";
+			return;
+		}
+		if (refusedByOneMode(mode)) return;
+		const companies = routeCompanies(mode);
+		const ids = notas.value.map((n) => n.id);
+		const fits = (id) => !companies.length || companies.includes(id);
+		const home = ids.find(fits) || companies[0] || ids[0];
+		const add = {};
+		for (const nota of owed) {
+			const id = fits(nota.id) ? nota.id : home;
+			add[id] = (add[id] || 0) + alloc.value.kurang[nota.id];
+		}
+		const rows = [...c.transferRows.value];
+		for (const [id, amount] of Object.entries(add)) rows.push(newRow(id, mode, amount, c.rowDefaults()));
 		c.transferRows.value = rows;
 		c.transferManual.value = true;
 		c.applyRowsToPayments();
@@ -301,11 +332,6 @@ export function usePayRows(c) {
 		writeAmount(id, amount);
 	}
 
-	function setKembali(id, value) {
-		const row = rows.value.find((r) => r.id === id);
-		if (row?.row) row.row.kembalian = Boolean(value);
-	}
-
 	function remove(id) {
 		const row = rows.value.find((r) => r.id === id);
 		if (!row) return;
@@ -349,7 +375,8 @@ export function usePayRows(c) {
 			const kind = source.kind;
 			const key = `${kind}|${source.to || source.mode || ""}`;
 			seen[key] = (seen[key] || 0) + 1;
-			const base = kind === "other" ? source.mode : KIND_LABEL[kind];
+			const plain = kind === "transfer" && !realTransferModes.value.has(source.mode);
+			const base = kind === "other" || plain ? source.mode : KIND_LABEL[kind];
 			const view = {
 				id: source.id,
 				kind,
@@ -357,10 +384,10 @@ export function usePayRows(c) {
 				amount: source.amount,
 				to: source.to,
 				toName: source.to ? notaOf(source.to)?.name : "",
-				account: kind === "transfer" ? accountOf(source.mode, source.to) : null,
+				plain,
+				account: kind === "transfer" && !plain ? accountOf(source.mode, source.to) : null,
 				bukti: source.row?.bukti || "",
 				uploading: Boolean(source.row?.uploading),
-				kembali: Boolean(source.kembali),
 				tags: [],
 				text: "",
 				subtext: "",
@@ -368,8 +395,7 @@ export function usePayRows(c) {
 				quick: kind === "tunai",
 				treasury: kind === "transfer" && (c.perluCek?.value || []).includes(source.mode),
 			};
-			const other = source.to ? notas.value.find((n) => n.id !== source.to) : null;
-			if (kind === "tunai") {
+						if (kind === "tunai") {
 				view.text = cashSentence();
 			} else if (kind === "other" || kind === "qris" || kind === "debit") {
 				view.text = cashSentence();
@@ -398,25 +424,19 @@ export function usePayRows(c) {
 				}
 			}
 			if (kind === "transfer") {
-				if (line.other > 0 && other) {
-					const who = notaOf(source.to).name;
+				if (line.pindah > 0 && line.pindahKe) {
+					const who = notaOf(source.to);
+					const tujuan = notaOf(line.pindahKe);
 					view.tags.push({
 						tone: "info",
-						text: `Termasuk nota ${other.name} ${c.money(line.other)}. Uang masuk rekening ${who}, dicatat sebagai hutang ${who} ke ${other.name}.`,
+						text: `Kembalian ${who.short} ${c.money(line.pindah)} → tunai nota ${tujuan.name}. Uang masuk rekening ${who.name}, keluar dari laci ${who.short} dan dibayarkan tunai ke nota ${tujuan.name}.`,
 					});
 				}
 				if (line.left > 0) {
+					const recv = notaOf(line.leftAt || source.to);
 					view.tags.push({
-						tone: source.kembali ? "ok" : "warn",
-						text: `Lebih ${c.money(line.left)} dari tagihan.`,
-						check: {
-							label: `Kasir memberi kembalian tunai ${c.money(line.left)} dari laci`,
-							hint: source.kembali
-								? ""
-								: c.walkIn.value
-									? "Wajib dinyalakan: pelanggan umum tidak punya saldo."
-									: "Kalau tidak dinyalakan, kelebihan jadi saldo pelanggan.",
-						},
+						tone: "ok",
+						text: `Kembalian ke pelanggan ${c.money(line.left)} (tunai dari laci ${recv.short}).`,
 					});
 				}
 			}
@@ -457,7 +477,6 @@ export function usePayRows(c) {
 		note,
 		add,
 		setAmount,
-		setKembali,
 		remove,
 		quickCash,
 		modeFor,

@@ -119,16 +119,12 @@ describe("ToggleSwitch", () => {
 	});
 });
 
-describe("Sales Order: transfer over the order total with the cash change toggle", () => {
-	it("sends the transfers and the toggle exactly like a Sales Invoice does", async () => {
+describe("Sales Order: transfer over the order total is always cash change", () => {
+	it("sends the transfers like a Sales Invoice does, with no toggle", async () => {
 		const w = await open({ props: { targetDoctype: "Sales Order", singleModeOfPayment: true } });
 		await add(w, "transfer");
 		await typeAmount(w, 0, "82500");
-		const toggle = t(w, "pay-kembali");
-		expect(toggle.exists()).toBe(true);
-		expect(toggle.text()).toContain("Kasir memberi kembalian tunai Rp10.000 dari laci");
-		expect(toggle.find("input").attributes("role")).toBe("switch");
-		await toggle.find("input").setValue(true);
+		expect(t(w, "pay-kembali").exists()).toBe(false);
 		expect(t(w, "pay-kembalian").text()).toBe("Rp10.000");
 		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
@@ -136,17 +132,7 @@ describe("Sales Order: transfer over the order total with the cash change toggle
 		expect(sent.change_amount).toBe(10000);
 		expect(sent.payments.map((p) => [p.mode_of_payment, p.amount])).toEqual([["Transfer BCA", 82500]]);
 		const [entry] = JSON.parse(sent.transfer.nextend_transfer_per_tujuan);
-		expect(entry).toMatchObject({ mode: "Transfer BCA", amount: 82500, kembalian_tunai: true });
-	});
-
-	it("keeps the toggle off until the cashier turns it on", async () => {
-		const w = await open({ props: { targetDoctype: "Sales Order", singleModeOfPayment: true } });
-		await add(w, "transfer");
-		await typeAmount(w, 0, "82500");
-		expect(t(w, "pay-kembali").find("input").element.checked).toBe(false);
-		await t(w, "pay-complete").trigger("click");
-		await flushPromises();
-		const [entry] = JSON.parse(w.emitted("payment-completed")[0][0].transfer.nextend_transfer_per_tujuan);
-		expect(entry.kembalian_tunai).toBe(false);
+		expect(entry).toMatchObject({ mode: "Transfer BCA", amount: 82500 });
+		expect(entry).not.toHaveProperty("kembalian_tunai");
 	});
 });

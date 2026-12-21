@@ -919,6 +919,44 @@
 						}}</span>
 					</button>
 
+					<!-- Sales Order Aktif: opens the list of active orders to deliver (badge = orders, not SO docs) -->
+					<button
+						v-if="!spgMode && soAktifEnabled"
+						type="button"
+						data-test="so-aktif-card"
+						@click="$emit('show-so-aktif')"
+						class="relative flex flex-col items-center justify-center p-3 sm:p-4 bg-white border border-gray-200 rounded-lg hover:border-cyan-300 hover:bg-cyan-50 active:bg-cyan-100 transition-colors shadow-sm hover:shadow touch-manipulation group"
+						:title="__('Lihat pesanan yang masih bisa dikirim')"
+					>
+						<span
+							v-if="soAktifCount > 0"
+							data-test="so-aktif-badge"
+							class="absolute top-1.5 end-1.5 min-w-[1.25rem] text-[10px] font-semibold bg-cyan-600 text-white px-1.5 py-0.5 rounded-full"
+						>
+							{{ soAktifCount }}
+						</span>
+						<div
+							class="w-9 h-9 sm:w-10 sm:h-10 bg-cyan-50 rounded-full flex items-center justify-center mb-2 group-hover:bg-cyan-100 transition-colors"
+						>
+							<svg
+								class="w-5 h-5 text-cyan-600"
+								fill="none"
+								stroke="currentColor"
+								viewBox="0 0 24 24"
+							>
+								<path
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									stroke-width="2"
+									d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
+								/>
+							</svg>
+						</div>
+						<span class="text-[11px] sm:text-xs font-semibold text-gray-700">{{
+							__("Sales Order Aktif")
+						}}</span>
+					</button>
+
 					<!-- Invoice History -->
 					<button
 						type="button"
@@ -2062,6 +2100,16 @@ const props = defineProps({
 		type: Number,
 		default: 0,
 	},
+	/** Cashier: number of active Sales Order orders (one per order group) shown as a badge */
+	soAktifCount: {
+		type: Number,
+		default: 0,
+	},
+	/** Cashier: show the "Sales Order Aktif" card (POS Settings allow selecting Sales Orders) */
+	soAktifEnabled: {
+		type: Boolean,
+		default: true,
+	},
 	subtotal: {
 		type: Number,
 		default: 0,
@@ -2163,6 +2211,7 @@ const emit = defineEmits([
 	"view-shift", // () - View current shift details
 	"show-drafts", // () - Show draft/held orders
 	"show-spg-orders", // () - SPG: show own Pending orders
+	"show-so-aktif", // () - Cashier: open the active Sales Order list
 	"show-history", // () - Show invoice history
 	"show-return", // () - Open return invoice dialog
 	"close-shift", // () - Close current shift

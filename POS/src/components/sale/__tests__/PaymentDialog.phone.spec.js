@@ -111,19 +111,18 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 			const summary = t(w, "payment-invoice-summary");
 			expect(summary.text()).toContain("Grand Total");
 			const rows = t(summary, "transfer-form").findAll("[data-test='transfer-destination']");
-			expect(rows.map((row) => t(row, "transfer-account-number").text())).toEqual(["111", "222"]);
+			// One payment, one company account (the first bill's); the other bill is paid in cash from the change.
+			expect(rows.map((row) => t(row, "transfer-account-number").text())).toEqual(["111"]);
 			expect(rows[0].classes()).toContain("bg-blue-50");
-			expect(rows[1].classes()).toContain("bg-emerald-50");
-			expect(rows.map((row) => t(row, "transfer-amount").text())).toEqual([formatCurrencyId(57000, "IDR"), formatCurrencyId(30000, "IDR")]);
-			expect(w.findAll("input[capture='environment']")).toHaveLength(2);
+			expect(rows.map((row) => t(row, "transfer-amount").text())).toEqual([formatCurrencyId(87000, "IDR")]);
+			expect(w.findAll("input[capture='environment']")).toHaveLength(1);
 			expect(w.findAll("input[type='time']")).toHaveLength(0);
 			await t(w, "pay-submit").trigger("click");
 			await flushPromises();
 			const payment = w.emitted("payment-completed")[0][0];
 			const data = JSON.parse(payment.transfer.nextend_transfer_per_tujuan);
-			expect(data.map((entry) => [entry.company, entry.mode, entry.amount, entry.kembalian_tunai])).toEqual([
-				["PT Contoh", "Transfer BCA", 57000, false],
-				["CV Contoh", "Transfer BCA", 30000, false],
+			expect(data.map((entry) => [entry.company, entry.mode, entry.amount])).toEqual([
+				["PT Contoh", "Transfer BCA", 87000],
 			]);
 			expect(data.every((entry) => !("jam" in entry))).toBe(true);
 			w.unmount();

@@ -4,6 +4,7 @@
 """Pure helpers of pos_next.api.split_invoice (no database needed)."""
 
 import json
+from unittest import mock
 import unittest
 from types import SimpleNamespace
 from typing import ClassVar
@@ -447,13 +448,17 @@ def entry(company, amount, **extra):
 def explicit(entries, totals, other=()):
 	invoice = {
 		"payments": [
-			{"mode_of_payment": "BCA", "amount": sum(e["amount"] for e in entries), "type": "Bank"},
+			*(
+				{"mode_of_payment": mode, "amount": sum(e["amount"] for e in entries if e["mode"] == mode), "type": "Bank"}
+				for mode in dict.fromkeys(e["mode"] for e in entries)
+			),
 			*({"mode_of_payment": "Cash", "amount": a, "type": "Cash"} for a in other),
 		],
 		"nextend_transfer_per_tujuan": json.dumps(entries),
 	}
 	info = split_invoice._explicit_transfers(invoice, GROUPS, totals)
-	return info, split_invoice._explicit_payments(invoice, GROUPS, totals, info, 0)
+	with mock.patch.object(split_invoice, "_cash_mode", return_value="Cash"):
+		return info, split_invoice._explicit_payments(invoice, GROUPS, totals, info, 0)
 
 
 class TestExplicitTransfers(unittest.TestCase):
@@ -468,32 +473,60 @@ class TestExplicitTransfers(unittest.TestCase):
 		self.assertEqual(rows[0][0]["amount"], 1_665_000)
 		self.assertEqual(len(info["entries"]), 2)
 
-	def test_transfer_excess_pays_the_other_invoice(self):
+	def test_transfer_excess_is_change_paid_as_cash_into_the_other_invoice(self):
 		info, rows = explicit([entry("PT", 2_000_000)], [1_665_000, 335_000])
-		self.assertEqual(info["pairs"], [{"from": "PT", "to": "CV", "amount": 335_000}])
-		self.assertEqual(rows[1], [])
+		self.assertEqual(info["pairs"], [])
+		self.assertEqual(info["pindah"], [{"from": "PT", "to": "CV", "amount": 335_000}])
+		self.assertEqual(rows[1], [{"mode_of_payment": "Cash", "amount": 335_000, "type": "Cash"}])
+		self.assertEqual(info["kembalian"], [335_000, 0])
+		self.assertEqual(info["entries"][0]["pindah"], {"company": "CV", "amount": 335_000})
 		self.assertEqual(info["entries"][0]["bagian"], [
-			{"company": "PT", "amount": 1_665_000}, {"company": "CV", "amount": 335_000}
+			{"company": "PT", "amount": 1_665_000}, {"company": "CV", "amount": 335_000, "tunai": 1}
 		])
 
 	def test_cash_pays_cv_first_and_the_excess_stays_as_leftover(self):
 		info, rows = explicit([entry("PT", 1_700_000)], [1_665_000, 335_000], other=[335_000])
-		self.assertEqual(info["pairs"], [])
+		self.assertEqual(info["pindah"], [])
 		self.assertEqual(info["leftover"], [35_000, 0])
 
-	def test_ticked_leftover_becomes_cash_change_on_the_owner_invoice(self):
-		info, _ = explicit([entry("PT", 2_050_000, kembalian_tunai=True)], [1_665_000, 335_000])
-		self.assertEqual(info["kembalian"], [50_000, 0])
-		self.assertEqual(info["entries"][0]["lebih"], 50_000)
+	def test_example_whole_excess_moves_and_the_leftover_belongs_to_the_receiving_company(self):
+		info, rows = explicit([entry("PT", 400_000, kembalian_tunai=True)], [200_000, 50_000])
+		self.assertEqual(info["kembalian"], [200_000, 150_000])
+		self.assertEqual(info["leftover"], [0, 150_000])
+		self.assertEqual(info["saldo"], [0, 0])
+		self.assertEqual(rows[1][0]["amount"], 200_000)
 
-	def test_unticked_leftover_has_no_change(self):
-		info, _ = explicit([entry("PT", 2_050_000)], [1_665_000, 335_000])
-		self.assertEqual(info["kembalian"], [0, 0])
-		self.assertEqual(info["leftover"], [50_000, 0])
+	def test_unticked_leftover_is_cash_change_in_the_receiving_company(self):
+		info, _ = explicit([entry("PT", 400_000)], [200_000, 50_000])
+		self.assertEqual(info["kembalian"], [200_000, 150_000])
+		self.assertEqual(info["saldo"], [0, 0])
+		self.assertTrue(info["entries"][0]["kembalian_tunai"])
 
-	def test_cv_account_excess_pays_pt_too(self):
-		info, rows = explicit([entry("CV", 2_000_000)], [1_665_000, 335_000])
-		self.assertEqual(info["pairs"], [{"from": "CV", "to": "PT", "amount": 1_665_000}])
+	def test_exact_amount_needs_no_toggle(self):
+		info, _ = explicit([entry("PT", 250_000)], [200_000, 50_000])
+		self.assertEqual((info["kembalian"], info["saldo"]), ([50_000, 0], [0, 0]))
+
+	def test_cv_account_excess_pays_pt_in_cash_and_the_leftover_is_pt_cash_change(self):
+		info, rows = explicit([entry("CV", 400_000)], [200_000, 50_000])
+		self.assertEqual(info["pindah"], [{"from": "CV", "to": "PT", "amount": 350_000}])
+		self.assertEqual(info["saldo"], [0, 0])
+		self.assertEqual(info["kembalian"], [150_000, 350_000])
+
+	def test_any_non_cash_mode_follows_the_same_rule(self):
+		info, rows = explicit(
+			[entry("PT", 150_000), entry("CV", 150_000, id=2, mode="QRIS", kembalian_tunai=True)],
+			[200_000, 50_000],
+		)
+		self.assertEqual(info["pindah"], [{"from": "CV", "to": "PT", "amount": 100_000}])
+		self.assertEqual(info["kembalian"], [50_000, 100_000])
+
+	def test_both_companies_with_excess_give_their_own_change(self):
+		info, _ = explicit(
+			[entry("PT", 300_000, kembalian_tunai=True), entry("CV", 80_000, id=2, mode="QRIS", kembalian_tunai=True)],
+			[200_000, 50_000],
+		)
+		self.assertEqual(info["pindah"], [])
+		self.assertEqual(info["kembalian"], [100_000, 30_000])
 
 	def test_company_outside_the_sale_is_refused(self):
 		with self.assertRaises(split_invoice.frappe.ValidationError):

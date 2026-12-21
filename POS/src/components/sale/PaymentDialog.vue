@@ -73,7 +73,6 @@
 					@add="onPayAdd"
 					@amount="payRows.setAmount"
 					@remove="payRows.remove"
-					@kembali="payRows.setKembali"
 					@proof="uploadPayProof"
 					@quick="payRows.quickCash"
 					@pay="completePayment()"
@@ -1162,11 +1161,9 @@
 							:addable="transferAddable"
 							:currency="currency"
 							:excess="transferExcessAmount"
-							:walk-in="walkIn"
 							:is-offline="isOffline"
 							:cash-first="transferAllocation.cashFirst"
 							:sender-label="customerLabel"
-							:problem="transferProblemText"
 							@amount="onRowAmount"
 							@remove="onRowRemove"
 							@add="onRowAdd"
@@ -2452,7 +2449,7 @@ import { isMobileUiActive } from "@/composables/useMotion";
 import { usePOSUIStore } from "@/stores/posUI";
 import { rupiah } from "@/components/mobile/paymentKeypad";
 import { mixedTransferCashPriority, transferByCompany } from "@/utils/saleSplit";
-import { allocateDeliveryTransfer, transferDestinations, uploadTransferProof } from "@/utils/transfer";
+import { deliveryTransferRows, transferDestinations, uploadTransferProof } from "@/utils/transfer";
 import TransferRows from "@/components/sale/TransferRows.vue";
 import PaymentStepBar from "@/components/sale/PaymentStepBar.vue";
 import PaymentStepNav from "@/components/sale/PaymentStepNav.vue";
@@ -2460,7 +2457,6 @@ import PaymentBayar from "@/components/sale/PaymentBayar.vue";
 import { usePayRows } from "@/composables/usePayRows";
 import {
 	entriesPayload,
-	excessProblem,
 	newRow,
 	removeRow,
 	seedRows,
@@ -3462,6 +3458,11 @@ function deliveryPayload() {
 // the cashier only changes the sender when the account is someone else's.
 const TRANSFER_SETUP_KEY = "nextend_transfer_setup";
 const transferSetup = ref(readTransferSetup());
+// Modes tied to a company's account: transfers plus every other non-cash mode that has one
+// (QRIS, debit...). They share the split of paid amount and change; only flagged ones wait for treasury.
+const routedModeList = computed(() => [
+	...new Set([...(transferSetup.value?.modes || []), ...(transferSetup.value?.rute_modes || [])]),
+]);
 // A Sales Order must be paid in full: what is still owed, with a reason to read to the customer.
 const lunas = computed(() =>
 	isSalesOrder.value
@@ -3473,7 +3474,7 @@ const customerLabel = computed(
 );
 
 const transferAllocation = computed(() => {
-	const modes = new Set(transferSetup.value?.modes || []);
+	const modes = new Set(routedModeList.value);
 	const entries = paymentEntries.value.filter((entry) => Number(entry.amount) > 0);
 	if (!entries.some((entry) => modes.has(entry.mode_of_payment))) return { destinations: [], cashFirst: false };
 	const amounts = Object.create(null);
@@ -3484,9 +3485,9 @@ const transferAllocation = computed(() => {
 	let rows;
 	let cashPriority;
 	if (props.orderedTransferBills) {
-		// Delivery checkout permits one mode and pays old invoices before new ones.
-		const mode = entries[0].mode_of_payment;
-		rows = allocateDeliveryTransfer(props.orderedTransferBills, mode, amounts[mode]);
+		// Delivery: each non-cash payment goes to one company account; the excess becomes change.
+		const routed = Object.fromEntries(Object.entries(amounts).filter(([mode]) => modes.has(mode)));
+		rows = deliveryTransferRows(props.orderedTransferBills, routed, transferSetup.value);
 	} else {
 		const { groups, company } = cartStore.saleSplit;
 		const groupTotals = groups.length ? groups : [{ company: props.company || company, amount: 0 }];
@@ -3520,7 +3521,7 @@ watch(
 	() => {
 		if (!transferManual.value) return;
 		const totals = totalsByMode(transferRows.value);
-		const modes = new Set(transferSetup.value?.modes || []);
+		const modes = new Set(routedModeList.value);
 		const paid = Object.create(null);
 		for (const entry of paymentEntries.value) {
 			if (modes.has(entry.mode_of_payment) && !entry.is_customer_credit) {
@@ -3541,14 +3542,6 @@ watch(
 const transferExcessAmount = computed(() =>
 	transferExcess(transferRows.value, totalPaid.value, roundCurrency(props.grandTotal))
 );
-const transferProblem = computed(() =>
-	excessProblem(transferRows.value, { excess: transferExcessAmount.value, walkIn: walkIn.value })
-);
-const transferProblemText = computed(() =>
-	transferProblem.value
-		? __("Pelanggan umum tidak punya saldo. Nyalakan kembalian tunai pada transfernya, atau ubah jumlah transfer jadi pas.")
-		: ""
-);
 const transferAddable = computed(() => {
 	const companies = new Set(transferRows.value.map((row) => row.company));
 	return [...companies];
@@ -3562,7 +3555,7 @@ function cashMethod() {
 /** Write the rows' totals back to the payment entries (one entry per mode). */
 function applyRowsToPayments() {
 	const totals = totalsByMode(transferRows.value);
-	for (const mode of transferSetup.value?.modes || []) {
+	for (const mode of routedModeList.value) {
 		const target = totals[mode] || 0;
 		const index = paymentEntries.value.findIndex((e) => e.mode_of_payment === mode && !e.is_customer_credit);
 		if (index >= 0) {
@@ -3786,7 +3779,6 @@ watch(() => props.orderDelivery, resetDelivery, { immediate: true });
 function canCompletePayment(onAccount = false) {
 	if (uploadingBukti.value) return false;
 	// Transfer beyond the total for a walk-in customer needs the cash-change tick
-	if (transferProblem.value) return false;
 	// A walk-in customer gets no discount, coupon or promotion (the server refuses it too)
 	if (walkInDiscountProblem.value) return false;
 	// Delivery date, PO number: the server refuses them (ValidationError)
@@ -4864,13 +4856,6 @@ const payPanel = computed(() => {
 	if (isSalesOrder.value && lunas.value.reason && lunas.value.kurang > 0) {
 		messages.push({ tone: "bad", text: lunas.value.reason });
 	}
-	const walkInOver = walkIn.value && a.saldo > 0;
-	if (walkInOver || transferProblem.value) {
-		messages.push({
-			tone: "bad",
-			text: __("Pelanggan umum tidak punya saldo. Nyalakan kembalian tunai di baris transfer."),
-		});
-	}
 	if (kurang > 0 && !isCodUnpaid.value && !canComplete.value) {
 		messages.push({ tone: "bad", text: __("Masih kurang {0}. Tambah cara bayar atau naikkan nominalnya.", [money(kurang)]) });
 	}
@@ -4909,13 +4894,19 @@ const payPanel = computed(() => {
 		kurang,
 		cod: isCodUnpaid.value,
 		kembalian: roundCurrency(a.change + a.kembaliTransfer),
-		saldo: walkIn.value ? 0 : a.saldo,
+		pindah: a.lines
+			.filter((line) => line.pindah > 0)
+			.map((line) => ({
+				dari: notas.find((n) => n.id === line.row.to)?.short || line.row.to,
+				ke: notas.find((n) => n.id === line.pindahKe)?.name || line.pindahKe,
+				amount: line.pindah,
+			})),
 		cek,
 		fix: fix.value,
 		messages,
 		payLabel: label,
 		busy: props.isSubmitting || uploadingBukti.value,
-		canPay: canComplete.value && !props.isSubmitting && !walkInOver && !blockers.value.length,
+		canPay: canComplete.value && !props.isSubmitting && !blockers.value.length,
 		writeOff: { show: Boolean(canWriteOff.value), on: applyWriteOff.value, amount: remainingAmount.value },
 	};
 });

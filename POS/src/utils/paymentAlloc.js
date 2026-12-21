@@ -5,17 +5,19 @@
  *
  * 1. Customer credit pays the nota of its own company first, then the others.
  * 2. A transfer (or any row that names a company) pays the nota of that company.
- * 3. What is left of such a row pays the other notas (recorded between companies).
+ * 3. What is left of such a row is change out of that company's drawer, paid as cash into the
+ *    nota of the other company that is still owed (no payable/receivable between companies;
+ *    `pindah`). Applies to every non-cash row that names a company (transfer, QRIS, debit).
  * 4. Cash and rows without a company fill what is still owed, `cashOrder` first.
- * 5. Left over: a transfer row's excess is cash change (ticked) or customer credit;
- *    cash left over is plain change.
+ * 5. Left over (`left`, kept in the company that received the cash, `leftAt`): cash change
+ *    to the customer (ticked) or customer credit there; cash left over is plain change.
  */
 
 const round = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const num = (n) => Math.max(0, Number(n) || 0);
 
 /**
- * @typedef {{id: string|number, kind: string, to?: string, amount: number, kembali?: boolean}} PayRow
+ * @typedef {{id: string|number, kind: string, to?: string, amount: number}} PayRow
  * kind: "tunai" | "transfer" | "qris" | "debit" | "other" | "saldo"
  */
 
@@ -44,6 +46,9 @@ export function allocate({ notas, rows, credit = [], cashOrder } = {}) {
 		left: num(row.amount),
 		own: 0,
 		other: 0,
+		pindah: 0,
+		pindahKe: "",
+		leftAt: "",
 		used: {},
 		cross: 0,
 		over: 0,
@@ -80,18 +85,21 @@ export function allocate({ notas, rows, credit = [], cashOrder } = {}) {
 		line.left = round(line.left - use);
 		paid[line.row.to] = round(paid[line.row.to] + use);
 	}
-	// 3. What is left of them pays the other notas.
+	// 3. What is left of them leaves the drawer as change and is paid in cash into the other nota.
 	for (const line of lines) {
 		if (!named(line) || line.left <= 0) continue;
-		for (const nota of notas) {
-			if (nota.id === line.row.to) continue;
-			const use = Math.min(line.left, owed(nota.id));
-			if (use <= 0) continue;
-			line.other = round(line.other + use);
-			line.left = round(line.left - use);
-			paid[nota.id] = round(paid[nota.id] + use);
-			via[nota.id] = round(via[nota.id] + use);
-		}
+		line.leftAt = line.row.to;
+		const target = notas.find((nota) => nota.id !== line.row.to && owed(nota.id) > 0);
+		if (!target) continue;
+		const spare = line.left;
+		const use = Math.min(spare, owed(target.id));
+		line.pindah = spare;
+		line.pindahKe = target.id;
+		line.other = use;
+		line.left = round(spare - use);
+		line.leftAt = target.id;
+		paid[target.id] = round(paid[target.id] + use);
+		via[target.id] = round(via[target.id] + use);
 	}
 	// 4. Cash and rows without a company.
 	let cash = round(
@@ -112,12 +120,8 @@ export function allocate({ notas, rows, credit = [], cashOrder } = {}) {
 	const kurang = {};
 	for (const nota of notas) kurang[nota.id] = Math.max(0, owed(nota.id));
 	const lebih = lines.filter((line) => named(line) && line.left > 0);
-	const kembaliTransfer = round(
-		lebih.filter((line) => line.row.kembali).reduce((sum, line) => sum + line.left, 0)
-	);
-	const saldo = round(
-		lebih.filter((line) => !line.row.kembali).reduce((sum, line) => sum + line.left, 0)
-	);
+	// What stays over after every nota is closed is always cash change to the customer.
+	const kembaliTransfer = round(lebih.reduce((sum, line) => sum + line.left, 0));
 	const totalKurang = round(Object.values(kurang).reduce((sum, v) => sum + v, 0));
 	return {
 		due,
@@ -129,7 +133,6 @@ export function allocate({ notas, rows, credit = [], cashOrder } = {}) {
 		lines,
 		change: cash,
 		kembaliTransfer,
-		saldo,
 		saldoMax,
 	};
 }

@@ -3986,7 +3986,9 @@ async function handlePosOrderScanned(code) {
 			return;
 		}
 		if (!code.payload) {
-			showWarning(__("Sedang offline - scan QR pesanan (bukan nomornya)"));
+			showWarning(
+				__("Pesanan SPG hanya bisa dimuat saat online. Sambungkan POS ke internet lalu scan lagi.")
+			);
 			return;
 		}
 		order = orderFromQrPayload(code.payload);

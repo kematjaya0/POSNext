@@ -11,6 +11,28 @@ const QR =
 	'["TINTED",0,1,"Nos",130000,100000,0,0,1,0,"","","","","",1,15000,"J-77"]],' +
 	'"o":"SPO-260927-0001","sh":"POSA-OS-26-0000004","sp":"SPG A","v":1,"w":["DKB - PT","DKB - CV"]}';
 
+describe("parsePosOrderCode damaged scanner text", () => {
+	it("falls back to the group code when the JSON is broken", () => {
+		const broken = '{"g":"spg-261215-0001","i":[[,"o":"SPO-261215-0002"}'.replace(/"/g, "'");
+		expect(parsePosOrderCode(broken)).toEqual({ name: "SPG-261215-0001", payload: null });
+	});
+
+	it("falls back to the order number when there is no group code", () => {
+		expect(parsePosOrderCode("{'o':'spo-261215-0002'")).toEqual({
+			name: "SPO-261215-0002",
+			payload: null,
+		});
+	});
+
+	it("returns null for broken JSON without any order code", () => {
+		expect(parsePosOrderCode('{"abc":')).toBeNull();
+	});
+
+	it("returns null for an ordinary item barcode", () => {
+		expect(parsePosOrderCode("8991234567890")).toBeNull();
+	});
+});
+
 describe("parsePosOrderCode", () => {
 	it("recognises a typed order number", () => {
 		expect(parsePosOrderCode(" spo-260927-0001 ")).toEqual({

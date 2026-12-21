@@ -56,7 +56,7 @@
 					class="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-3 text-sm text-amber-900"
 				>
 					<FeatherIcon name="wifi-off" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-					{{ __("Sedang offline - scan QR di struk pesanan untuk memprosesnya.") }}
+					{{ __("Sedang offline - pesanan SPG bisa diproses lagi setelah POS tersambung ke internet.") }}
 				</div>
 
 				<div

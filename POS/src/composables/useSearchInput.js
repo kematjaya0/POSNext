@@ -33,6 +33,16 @@ export function useSearchInput({
 	isAnyDialogOpen,
 	onPosOrderScanned,
 }) {
+	const ORDER_PAUSE_MS = 250;
+	// A complete order code: the series always has at least 4 digits, so a code typed by
+	// hand is not loaded halfway
+	const ORDER_CODE = /^(SPG|SPO)-\d{6}-\d{4,}$/i;
+
+	function isOrderText(value) {
+		const text = value.trim();
+		return text.startsWith("{") || ORDER_CODE.test(text);
+	}
+
 	// --- Reactive state (exposed) ---
 	const searchInputRef = ref(null);
 	const scannerEnabled = ref(false);
@@ -112,6 +122,25 @@ export function useSearchInput({
 
 		// Guard: ignore stale empty events after search was already cleared
 		if (!value && !itemStore.searchTerm) {
+			return;
+		}
+
+		// An SPG order QR typed by a scanner (no Enter, any scanner mode): the order code
+		// (SPG-YYMMDD-####), or the whole order as JSON on older slips. Never search items
+		// with it; load the order once typing has paused.
+		if (onPosOrderScanned && isOrderText(value)) {
+			clearAutoSearchTimer();
+			autoSearchTimer = setTimeout(() => {
+				const text = searchInputRef.value?.value?.trim() || value.trim();
+				// JSON is complete only at the closing brace
+				if (text.startsWith("{") && !text.endsWith("}")) return;
+				const code = parsePosOrderCode(text);
+				// Incomplete text stays untouched until the rest arrives (or Enter is pressed)
+				if (!code) return;
+				itemStore.clearSearch();
+				if (searchInputRef.value) searchInputRef.value.value = "";
+				onPosOrderScanned(code);
+			}, ORDER_PAUSE_MS);
 			return;
 		}
 

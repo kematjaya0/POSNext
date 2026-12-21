@@ -1,9 +1,9 @@
 /**
  * Recognise an SPG order (nextend POS Order) in scanned or typed input.
  *
- * The order slip's QR holds the whole order as compact JSON (see
- * nextend.pos_order.build_qr_payload) so an offline cashier can still load
- * it; the order number printed on the slip can be typed in while online.
+ * The order slip's QR holds only the order code, loaded from the server. Slips
+ * printed before that hold the whole order as compact JSON, which is still read
+ * (and loaded offline). A barcode scanner types either into the search field.
  */
 
 const ORDER_NAME = /^SPO-\d{6}-\d+$/i;
@@ -28,7 +28,11 @@ export function parsePosOrderCode(text) {
 			return { name: payload.g || payload.o, payload };
 		}
 	} catch {
-		// Not JSON - an ordinary barcode
+		// Damaged JSON (scanner keyboard layout changed quotes etc.): fall back to the codes inside
+		const group = value.match(/SPG-\d{6}-\d+/i);
+		const order = value.match(/SPO-\d{6}-\d+/i);
+		const code = group || order;
+		if (code) return { name: code[0].toUpperCase(), payload: null };
 	}
 	return null;
 }

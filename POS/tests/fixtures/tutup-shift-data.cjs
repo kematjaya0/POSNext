@@ -29,24 +29,24 @@ const pt = {
 	returns_total: 350000,
 	sales_total: 18450000,
 	sales_count: 14,
-	change_total: 1400000,
+	change_total: 900000,
 	change_count: 7,
-	payment_reconciliation: [pay("Cash", 0, 6350000), pay("Transfer BCA", 0, 7400000), pay("QRIS", 0, 4850000)],
+	payment_reconciliation: [pay("Cash", 500000, 6850000), pay("Transfer BCA", 0, 4050000), pay("QRIS", 0, 1250000)],
 	rincian: [
 		{
 			mode_of_payment: "Cash",
 			is_cash: true,
 			jumlah: 6,
-			total: 5850000,
+			total: 6350000,
 			diterima: 7600000,
-			kembalian: 1400000,
+			kembalian: 900000,
 			baris: [
 				baris("08.12", "SI-PT-08791", "Umum", "Penjualan", 500000, 80000, 420000),
 				baris("09.40", "SI-PT-08795", "Toko Sinar Abadi", "Penjualan", 2000000, 135000, 1865000),
 				baris("11.05", "SI-PT-08802", "Umum", "Penjualan", 1000000, 220000, 780000),
 				baris("13.31", "SI-PT-08809", "CV Karya Mandiri", "DP pesanan", 1500000, 0, 1500000),
 				baris("14.02", "RET-PT-00117", "Umum", "Retur", 0, 0, -350000, { is_return: 1 }),
-				baris("15.30", "SI-PT-08818", "Umum", "Penjualan", 2600000, 965000, 1635000),
+				baris("15.30", "SI-PT-08818", "Umum", "Penjualan", 2600000, 465000, 2135000),
 			],
 		},
 		{
@@ -84,7 +84,7 @@ const cv = {
 	sales_count: 6,
 	change_total: 230000,
 	change_count: 2,
-	payment_reconciliation: [pay("Cash", 0, 2770000), pay("Transfer BCA", 0, 1750000), pay("QRIS", 0, 0)],
+	payment_reconciliation: [pay("Cash", 0, 2570000), pay("Transfer BCA", 0, 1750000), pay("QRIS", 0, 0)],
 	rincian: [
 		{
 			mode_of_payment: "Cash",
@@ -123,7 +123,7 @@ module.exports = {
 	sales_count: 20,
 	returns_total: 350000,
 	returns_count: 1,
-	change_total: 1630000,
+	change_total: 1130000,
 	change_count: 9,
 	companies: [pt, cv],
 }

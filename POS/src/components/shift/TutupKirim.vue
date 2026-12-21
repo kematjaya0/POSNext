@@ -2,37 +2,14 @@
 	<div class="flex flex-col gap-5" data-test="step-kirim">
 		<TutupBlokir :menunggu="menunggu" @buka="emit('buka-menunggu')" />
 
-		<section class="flex flex-col gap-3.5 rounded-2xl bg-[#1F2933] px-6 py-[22px] text-white">
-			<div class="flex flex-wrap items-baseline justify-between gap-2">
-				<h2 class="m-0 text-xl font-bold">{{ __("Saldo akhir per metode bayar") }}</h2>
-				<p class="m-0 text-sm text-[#C9CED4]">{{ __("Gabungan semua perusahaan, yang diserahkan dan dicatat") }}</p>
-			</div>
-			<div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
-				<div v-for="r in saldo" :key="r.mode_of_payment" class="rounded-xl bg-[#2B3640] p-4">
-					<p class="m-0 text-[13px] text-[#C9CED4]">{{ r.is_cash ? __("Tunai di laci") : r.mode_of_payment }}</p>
-					<p class="m-0 mt-1 text-[26px] font-extrabold tabular-nums">{{ formatRupiah(r.counted) }}</p>
-					<template v-if="r.is_cash">
-						<p v-if="!sembunyi" class="m-0 mt-1 text-[13px]" :class="sama(r.difference, 0) ? 'text-[#75E0A7]' : 'text-[#FDA29B]'">
-							{{ sama(r.difference, 0) ? __("Seharusnya {0} · pas", [tulisRupiah(r.expected)]) : __("Seharusnya {0} · {1}", [tulisRupiah(r.expected), r.difference < 0 ? __("kurang {0}", [tulisRupiah(-r.difference)]) : __("lebih {0}", [tulisRupiah(r.difference)])]) }}
-						</p>
-						<p class="m-0 mt-0.5 text-[13px] text-[#C9CED4]">{{ __("Kembalian ke pelanggan {0}", [formatRupiah(kembalianTotal)]) }}</p>
-					</template>
-					<p v-else class="m-0 mt-1 text-[13px] text-[#75E0A7]">{{ __("Diambil dari sistem") }}</p>
-				</div>
-				<div class="rounded-xl bg-[#DC4C31] p-4">
-					<p class="m-0 text-[13px]">{{ __("Total semua metode") }}</p>
-					<p class="m-0 mt-1 text-[26px] font-extrabold tabular-nums">{{ formatRupiah(hasil.counted) }}</p>
-					<p v-if="!sembunyi" class="m-0 mt-1 text-[13px]">{{ __("Seharusnya {0}", [formatRupiah(hasil.expected)]) }}</p>
-				</div>
-			</div>
-		</section>
+		<KartuRingkasan :kartu="kartu" :sembunyi="sembunyi" :label-company="labelCompany" />
 
-		<section class="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-5 rounded-2xl border border-[#E6E8EB] bg-white px-4 py-5 md:px-6">
+		<section class="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-5 rounded-2xl border border-[#E6E8EB] bg-white px-4 py-5 md:px-6">
 			<div class="flex flex-col gap-1.5">
 				<label for="tutup-catatan" class="font-semibold">
 					{{ __("Catatan selisih") }}
 					<span v-if="hasil.adaSelisih && sembunyi" class="text-[#B42318]" data-test="catatan-wajib">{{ __("(wajib, ada selisih di {0})", [lokasiSelisih.join(", ")]) }}</span>
-					<span v-else-if="hasil.adaSelisih" class="text-[#B42318]" data-test="catatan-wajib">{{ __("(wajib, ada selisih {0})", [formatRupiah(hasil.difference)]) }}</span>
+					<span v-else-if="hasil.adaSelisih" class="text-[#B42318]" data-test="catatan-wajib">{{ __("(wajib, ada selisih {0})", [rupiahRapat(hasil.difference)]) }}</span>
 					<span v-else-if="sembunyi" class="text-[#5F6B76]">{{ __("(wajib bila ada selisih)") }}</span>
 					<span v-else class="text-[#5F6B76]">{{ __("(tidak ada selisih)") }}</span>
 				</label>
@@ -143,19 +120,19 @@
 import { FeatherIcon } from "frappe-ui";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { call } from "@/utils/apiWrapper";
-import { formatRupiah } from "@/utils/angkaId";
-import { sama, tulisRupiah } from "@/utils/tutupShift";
+import { rupiahRapat } from "@/utils/tutupShift";
+import KartuRingkasan from "./KartuRingkasan.vue";
 import TutupBlokir from "./TutupBlokir.vue";
 
 const props = defineProps({
 	openingShift: { type: String, required: true },
 	totalTunai: { type: Number, default: 0 },
 	hasil: { type: Object, required: true },
-	saldo: { type: Array, required: true },
+	kartu: { type: Object, required: true },
+	labelCompany: { type: Function, default: (nama) => nama },
 	catatan: { type: String, default: "" },
 	grant: { type: Object, default: null },
 	menunggu: { type: Object, default: () => ({ jumlah: 0, rows: [] }) },
-	kembalianTotal: { type: Number, default: 0 },
 	sembunyi: { type: Boolean, default: false },
 	bagian: { type: Object, default: () => ({}) },
 	lokasiSelisih: { type: Array, default: () => [] },

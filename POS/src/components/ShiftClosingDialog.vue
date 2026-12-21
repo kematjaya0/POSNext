@@ -36,30 +36,24 @@
 						v-if="step === 0"
 						v-model="totalText"
 						:held="heldApprovals"
-						:urutan="labelCompany(closingData.companies[0].company)"
+						:urutan="labelCompany(pertama)"
 					/>
 					<TutupRingkasan
 						v-else-if="step === 1"
 						:data="closingData"
-						:hasil="hasil"
-						:bagian-text="bagianText"
-						:total-tunai="totalTunai"
+						:kartu="kartu"
 						:cash-mode="cashMode"
 						:held="heldApprovals"
 						:menunggu="cekMenunggu"
-						:kembalian="kembalian"
 						:sembunyi="hideExpectedAmount"
 						:label-company="labelCompany"
-						@update-bagian="ubahBagian"
-						@pilih-rekap="(i) => pindah(2 + i, true)"
 						@buka-menunggu="emit('open-menunggu')"
 					/>
 					<TutupRekap
-						v-else-if="rekapIndex >= 0"
-						:company="closingData.companies[rekapIndex]"
-						:ringkas="hasil.perCompany[rekapIndex]"
-						:sembunyi="hideExpectedAmount"
-						:label="labelCompany(closingData.companies[rekapIndex].company)"
+						v-else-if="step === 2"
+						:data="closingData"
+						:kartu="kartu"
+						:label-company="labelCompany"
 					/>
 					<TutupKirim
 						v-else
@@ -67,10 +61,10 @@
 						:opening-shift="openingShift"
 						:total-tunai="totalTunai"
 						:hasil="hasil"
-						:saldo="saldo"
+						:kartu="kartu"
+						:label-company="labelCompany"
 						:grant="grant"
 						:menunggu="cekMenunggu"
-						:kembalian-total="Number(closingData.change_total) || 0"
 						:sembunyi="hideExpectedAmount"
 						:bagian="bagian"
 						:lokasi-selisih="lokasiSelisihTeks"
@@ -205,7 +199,7 @@
 <script setup>
 import { Dialog, FeatherIcon, createResource } from "frappe-ui";
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useCekBayar } from "../composables/useCekBayar";
 import { shiftState, useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
@@ -215,13 +209,15 @@ import { usePOSShiftStore } from "../stores/posShift";
 import { formatRupiah } from "../utils/angkaId";
 import { call } from "../utils/apiWrapper";
 import { serverMessage } from "../utils/errorHandler";
-import { ringkasKembalian } from "../utils/kembalianShift";
 import { printEODReport } from "../utils/printEod";
 import {
 	alasanBelumBisaKirim,
 	lokasiSelisih,
 	bacaRupiah,
 	bagiTunai,
+	companyPenampung,
+	buatLabelCompany,
+	hitungKartu,
 	hitungSelisih,
 	saldoPerMetode,
 	sama,
@@ -309,7 +305,6 @@ let _idleWarningTimer = null;
 const step = ref(0);
 const maxStep = ref(0);
 const totalText = ref("");
-const bagianText = reactive({});
 const catatan = ref("");
 const grant = ref(null);
 const statusHp = ref("");
@@ -318,26 +313,20 @@ const companies = computed(() => closingData.value?.companies || []);
 const cashMode = computed(() => closingData.value?.cash_mode || "Cash");
 const totalTunai = computed(() => bacaRupiah(totalText.value) ?? 0);
 const totalDiisi = computed(() => totalText.value !== "");
+// Pembagian tunai otomatis: company lain = seharusnya, seluruh selisih laci di CV
+// (company selain POS Profile); tidak bisa diedit.
 const bagian = computed(() =>
-	Object.fromEntries(companies.value.map((c) => [c.company, bacaRupiah(bagianText[c.company]) ?? 0]))
+	bagiTunai(totalTunai.value, companies.value, cashMode.value, closingData.value?.company_profil)
 );
-const jumlahBagian = computed(() => Object.values(bagian.value).reduce((s, n) => s + n, 0));
-const bagianCocok = computed(() => sama(jumlahBagian.value, totalTunai.value));
 
+const pertama = computed(() =>
+	companyPenampung(companies.value, closingData.value?.company_profil)
+);
 const hasil = computed(() => hitungSelisih(companies.value, cashMode.value, bagian.value));
 const saldo = computed(() => saldoPerMetode(hasil.value));
-const kembalian = computed(() => ringkasKembalian(closingData.value));
+const kartu = computed(() => hitungKartu(companies.value, cashMode.value, totalTunai.value));
 
-// "MAJU JAYA PT" -> "PT"; nama yang tidak berujung PT/CV (atau kembar) dipakai utuh.
-function singkatan(nama) {
-	const m = String(nama).match(/(?:^|[\s,])(PT|CV)\.?\s*$/i) || String(nama).match(/^(PT|CV)\.?\s/i);
-	return m ? m[1].toUpperCase() : nama;
-}
-const labelCompany = (nama) => {
-	const label = singkatan(nama);
-	const kembar = companies.value.filter((c) => singkatan(c.company) === label).length > 1;
-	return kembar ? nama : label;
-};
+const labelCompany = (nama) => buatLabelCompany(companies.value)(nama);
 
 const steps = computed(() => {
 	if (!closingData.value) return [];
@@ -345,22 +334,12 @@ const steps = computed(() => {
 	return [
 		{ key: "hitung", label: __("Hitung uang"), sub: totalDiisi.value ? formatRupiah(totalTunai.value) : __("Belum diisi") },
 		{ key: "ringkasan", label: __("Ringkasan"), sub: __("{0} nota", [jumlahNota]) },
-		...companies.value.map((c, i) => ({
-			key: `rekap-${i}`,
-			label: __("Rekap {0}", [labelCompany(c.company)]),
-			// Selisih tidak boleh terlihat di langkah 1: kasir bisa menyesuaikan angka hitungnya.
-			sub: hideExpectedAmount.value || step.value < 1
-				? __("{0} nota", [c.pos_transactions?.length || 0])
-				: hasil.value.perCompany[i].adaSelisih
-					? __("Selisih {0}", [formatRupiah(hasil.value.perCompany[i].difference)])
-					: __("Selisih 0"),
-		})),
+		{ key: "rekap", label: __("Rekap"), sub: companies.value.map((c) => labelCompany(c.company)).join(" · ") },
 		{ key: "kirim", label: __("Setujui & kirim"), sub: __("PIN Kepala Toko") },
 	];
 });
 
 const terakhir = computed(() => step.value === steps.value.length - 1);
-const rekapIndex = computed(() => (step.value >= 2 && !terakhir.value ? step.value - 2 : -1));
 
 const alasanLanjut = computed(() =>
 	step.value === 0 && !totalDiisi.value ? __("Isi total uang tunai di laci dulu") : ""
@@ -369,7 +348,6 @@ const lokasiSelisihTeks = computed(() => lokasiSelisih(hasil.value, (nama) => la
 const syaratKirim = computed(() => ({
 	menunggu: cekMenunggu.value.jumlah,
 	totalDiisi: totalDiisi.value,
-	bagianCocok: bagianCocok.value,
 	adaSelisih: hasil.value.adaSelisih,
 	catatan: catatan.value,
 	adaCompany: companies.value.length > 0,
@@ -400,16 +378,8 @@ function pindah(i, paksa = false) {
 	errorMessage.value = "";
 }
 
-function ubahBagian(company, teks) {
-	bagianText[company] = teks;
-}
-
-// Total berubah -> bagi ulang (PT dulu). Angka yang sudah disetujui tidak berlaku lagi.
-watch(totalTunai, (total) => {
-	const baru = bagiTunai(total, companies.value, cashMode.value);
-	for (const c of companies.value) bagianText[c.company] = tulisRupiah(baru[c.company]);
-});
-watch([totalTunai, bagian, catatan], () => {
+// Angka berubah -> persetujuan yang sudah ada tidak berlaku lagi.
+watch([totalTunai, catatan], () => {
 	grant.value = null;
 });
 
@@ -420,8 +390,6 @@ async function pulihPermohonan() {
 		const p = (await call("nextend.tutup_shift.status_permohonan", { opening_shift: props.openingShift })) || {};
 		if (!["Menunggu", "Disetujui"].includes(p.status) || !companies.value.length) return;
 		totalText.value = tulisRupiah(p.total_tunai);
-		await nextTick();
-		for (const c of companies.value) bagianText[c.company] = tulisRupiah(p.bagian?.[c.company] ?? 0);
 		catatan.value = p.catatan_selisih || "";
 		step.value = steps.value.length - 1;
 		maxStep.value = step.value;
@@ -451,7 +419,6 @@ function resetIsian() {
 	step.value = 0;
 	maxStep.value = 0;
 	totalText.value = "";
-	for (const key of Object.keys(bagianText)) bagianText[key] = "";
 	catatan.value = "";
 	grant.value = null;
 	errorMessage.value = "";

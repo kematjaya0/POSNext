@@ -4,9 +4,14 @@ import {
 	bacaRupiah,
 	bagiTunai,
 	barisTunai,
+	buatLabelCompany,
+	companyPenampung,
+	hitungKartu,
 	hitungSelisih,
 	lokasiSelisih,
 	saldoPerMetode,
+	singkatanCompany,
+	tabelMetode,
 	tulisRupiah,
 } from "../tutupShift";
 
@@ -28,31 +33,65 @@ beforeEach(() => {
 	globalThis.__ = (text, args = []) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]);
 });
 
-describe("bagiTunai", () => {
-	it("memenuhi PT dulu, sisanya ke CV", () => {
-		expect(bagiTunai(9120000, [pt, cv], "Cash")).toEqual({ PT: 6350000, CV: 2770000 });
+const tanpaTransfer = (c) => ({
+	...c,
+	payment_reconciliation: c.payment_reconciliation.map((r) => (r.mode_of_payment === "Cash" ? r : { ...r, expected_amount: 0 })),
+});
+const transferKe = (c, jumlah) => ({
+	...c,
+	payment_reconciliation: c.payment_reconciliation.map((r) => (r.mode_of_payment === "Cash" ? r : { ...r, expected_amount: jumlah })),
+});
+
+describe("bagiTunai: seluruh selisih laci di CV (company selain POS Profile)", () => {
+	it("pas: tiap company sama dengan seharusnya", () => {
+		expect(bagiTunai(9120000, [pt, cv], "Cash", "PT")).toEqual({ PT: 6350000, CV: 2770000 });
 	});
-	it("kurang dari total seharusnya: kekurangan jatuh ke company terakhir", () => {
-		expect(bagiTunai(9100000, [pt, cv], "Cash")).toEqual({ PT: 6350000, CV: 2750000 });
+	it("lebih 1.000 tanpa transfer: selisih di CV", () => {
+		const co = [tanpaTransfer(pt), tanpaTransfer(cv)];
+		expect(bagiTunai(9121000, co, "Cash", "PT")).toEqual({ PT: 6350000, CV: 2771000 });
 	});
-	it("lebih dari seharusnya: kelebihan ditampung company terakhir", () => {
-		expect(bagiTunai(9500000, [pt, cv], "Cash")).toEqual({ PT: 6350000, CV: 3150000 });
+	it("transfer ke PT lebih besar: selisih tetap di CV", () => {
+		const co = [transferKe(pt, 5000000), transferKe(cv, 1000000)];
+		expect(bagiTunai(9121000, co, "Cash", "PT")).toEqual({ PT: 6350000, CV: 2771000 });
 	});
-	it("total lebih kecil dari seharusnya PT: semua ke PT, CV nol", () => {
-		expect(bagiTunai(5000000, [pt, cv], "Cash")).toEqual({ PT: 5000000, CV: 0 });
+	it("transfer hanya ke CV: selisih di CV", () => {
+		const co = [tanpaTransfer(pt), transferKe(cv, 5000000)];
+		expect(bagiTunai(9119000, co, "Cash", "PT")).toEqual({ PT: 6350000, CV: 2769000 });
+	});
+	it("kurang lebih besar dari tunai CV: bagian CV minus, PT tetap pas", () => {
+		expect(bagiTunai(6000000, [pt, cv], "Cash", "PT")).toEqual({ PT: 6350000, CV: -350000 });
+	});
+	it("transfer ke CV, CV memberi kembalian dari laci (seharusnya CV minus): selisih 0", () => {
+		const ptM4 = { company: "PT", payment_reconciliation: [p("Cash", 500000, 700000)] };
+		const cvM4 = { company: "CV", payment_reconciliation: [p("Cash", 0, -350000), p("Transfer BCA", 0, 400000)] };
+		expect(bagiTunai(350000, [ptM4, cvM4], "Cash", "PT")).toEqual({ PT: 700000, CV: -350000 });
+		expect(bagiTunai(345000, [ptM4, cvM4], "Cash", "PT")).toEqual({ PT: 700000, CV: -355000 });
+	});
+	it("urutan daftar tidak berpengaruh: CV tetap penampung", () => {
+		expect(bagiTunai(9121000, [cv, pt], "Cash", "PT")).toEqual({ PT: 6350000, CV: 2771000 });
 	});
 	it("satu company: semuanya ke company itu", () => {
-		expect(bagiTunai(123, [pt], "Cash")).toEqual({ PT: 123 });
+		expect(bagiTunai(123, [pt], "Cash", "PT")).toEqual({ PT: 123 });
 	});
-	it("total kosong atau minus jadi nol", () => {
-		expect(bagiTunai("", [pt, cv], "Cash")).toEqual({ PT: 0, CV: 0 });
-		expect(bagiTunai(-5, [pt, cv], "Cash")).toEqual({ PT: 0, CV: 0 });
+	it("total kosong: CV menampung kekurangan", () => {
+		expect(bagiTunai("", [pt, cv], "Cash", "PT")).toEqual({ PT: 6350000, CV: -6350000 });
 	});
 	it("jumlah bagian selalu sama dengan total", () => {
-		for (const total of [0, 1, 6349999, 6350000, 6350001, 9120000, 99999999]) {
-			const b = bagiTunai(total, [pt, cv], "Cash");
+		for (const total of [0, 1, 2770000, 6349999, 6350000, 6350001, 9120000, 99999999]) {
+			const b = bagiTunai(total, [pt, cv], "Cash", "PT");
 			expect(b.PT + b.CV).toBe(total);
 		}
+	});
+});
+
+describe("companyPenampung", () => {
+	it("company selain POS Profile", () => {
+		expect(companyPenampung([pt, cv], "PT")).toBe("CV");
+		expect(companyPenampung([cv, pt], "PT")).toBe("CV");
+	});
+	it("hanya satu company: company itu", () => {
+		expect(companyPenampung([pt], "PT")).toBe("PT");
+		expect(companyPenampung([], "PT")).toBe(null);
 	});
 });
 
@@ -159,5 +198,119 @@ describe("lokasiSelisih", () => {
 	it("selisih di dua company disebut dua-duanya", () => {
 		const hasil = hitungSelisih([pt, cv], "Cash", { PT: 6000000, CV: 2800000 });
 		expect(lokasiSelisih(hasil, label)).toEqual(["Tunai PT", "Tunai CV"]);
+	});
+});
+
+// Redesign 20 Des: kartu Ringkasan dan tabel per metode. Saldo awal PT 500.000 ikut di seharusnya.
+const ptKartu = {
+	company: "MAJU JAYA PT",
+	payment_reconciliation: [p("Cash", 500000, 6850000), p("Transfer BCA", 0, 7400000)],
+};
+const cvKartu = {
+	company: "BUANA, CV",
+	payment_reconciliation: [p("Cash", 0, 2770000), p("Transfer BCA", 0, 1750000)],
+};
+
+describe("hitungKartu", () => {
+	it("omset = uang masuk bersih tanpa saldo awal; total cash akhir = seharusnya sistem", () => {
+		const k = hitungKartu([ptKartu, cvKartu], "Cash", 9620000);
+		expect(k.omset).toBe(18270000);
+		expect(k.perCompany.map((c) => c.omset)).toEqual([13750000, 4520000]);
+		expect(k.tunaiSistem).toBe(9620000);
+		expect(k.saldoAwal).toBe(500000);
+		expect(k.nonTunai).toBe(9150000);
+		expect(k.perCompany.map((c) => c.nonTunai)).toEqual([7400000, 1750000]);
+		expect(k.selisih).toBe(0);
+		expect(k.adaSelisih).toBe(false);
+	});
+	it("selisih = dihitung - sistem; kurang bernilai negatif", () => {
+		const k = hitungKartu([ptKartu, cvKartu], "Cash", 9600000);
+		expect(k.selisih).toBe(-20000);
+		expect(k.adaSelisih).toBe(true);
+		expect(k.tunaiDihitung).toBe(9600000);
+	});
+	it("lebih dari sistem bernilai positif", () => {
+		expect(hitungKartu([ptKartu, cvKartu], "Cash", 9650000).selisih).toBe(30000);
+	});
+	it("saldo awal > 0 dan tanpa transaksi tunai: seharusnya = saldo awal, omset 0", () => {
+		const kosong = { company: "PT", payment_reconciliation: [p("Cash", 500000, 500000)] };
+		const k = hitungKartu([kosong], "Cash", 500000);
+		expect(k.omset).toBe(0);
+		expect(k.tunaiSistem).toBe(500000);
+		expect(k.adaSelisih).toBe(false);
+	});
+	it("CV tanpa transaksi: kolom CV nol, tidak merusak total", () => {
+		const cvKosong = { company: "BUANA, CV", payment_reconciliation: [p("Cash", 0, 0), p("Transfer BCA", 0, 0)] };
+		const k = hitungKartu([ptKartu, cvKosong], "Cash", 6850000);
+		expect(k.perCompany[1]).toMatchObject({ omset: 0, nonTunai: 0, tunaiSistem: 0 });
+		expect(k.omset).toBe(13750000);
+		expect(k.selisih).toBe(0);
+	});
+	it("retur yang mengurangi tunai sudah ada di seharusnya: omset ikut turun", () => {
+		// 6.850.000 seharusnya sudah dikurangi retur tunai 350.000 oleh server
+		const retur = { company: "PT", payment_reconciliation: [p("Cash", 0, 6500000)] };
+		expect(hitungKartu([retur], "Cash", 6500000).omset).toBe(6500000);
+	});
+	it("kembalian dipakai bayar nota lain: tunai negatif di satu company, positif di lainnya, omset total tetap", () => {
+		const a = { company: "PT", payment_reconciliation: [p("Cash", 0, -200000), p("Transfer BCA", 0, 1000000)] };
+		const b = { company: "CV", payment_reconciliation: [p("Cash", 0, 50000)] };
+		const k = hitungKartu([a, b], "Cash", 0);
+		expect(k.perCompany.map((c) => c.omset)).toEqual([800000, 50000]);
+		expect(k.omset).toBe(850000);
+	});
+	it("total tunai kosong/negatif dihitung nol", () => {
+		expect(hitungKartu([ptKartu], "Cash", "").tunaiDihitung).toBe(0);
+		expect(hitungKartu([ptKartu], "Cash", -5).tunaiDihitung).toBe(0);
+	});
+});
+
+describe("tabelMetode", () => {
+	it("satu baris per metode, kolom per company, total = omset", () => {
+		const t = tabelMetode([ptKartu, cvKartu], "Cash");
+		expect(t.kolom).toEqual(["MAJU JAYA PT", "BUANA, CV"]);
+		expect(t.baris.map((r) => r.mode_of_payment)).toEqual(["Cash", "Transfer BCA"]);
+		expect(t.baris[0]).toMatchObject({ nilai: [6350000, 2770000], total: 9120000 });
+		expect(t.baris[1]).toMatchObject({ nilai: [7400000, 1750000], total: 9150000 });
+		expect(t.total).toEqual({ nilai: [13750000, 4520000], total: 18270000 });
+		expect(t.total.total).toBe(hitungKartu([ptKartu, cvKartu], "Cash", 0).omset);
+	});
+	it("tunai selalu di atas walau urutan data lain", () => {
+		const terbalik = { company: "PT", payment_reconciliation: [p("QRIS", 0, 100), p("Cash", 0, 50)] };
+		expect(tabelMetode([terbalik], "Cash").baris.map((r) => r.mode_of_payment)).toEqual(["Cash", "QRIS"]);
+	});
+	it("metode hanya ada di satu company: company lain 0", () => {
+		const qrisCv = { company: "CV", payment_reconciliation: [p("Cash", 0, 10), p("QRIS", 0, 99)] };
+		const t = tabelMetode([ptKartu, qrisCv], "Cash");
+		expect(t.baris.find((r) => r.mode_of_payment === "QRIS").nilai).toEqual([0, 99]);
+	});
+	it("tanpa company: tabel kosong", () => {
+		expect(tabelMetode([], "Cash")).toEqual({ kolom: [], baris: [], total: { nilai: [], total: 0 } });
+	});
+});
+
+describe("label company", () => {
+	it("menyingkat PT/CV, nama lain utuh", () => {
+		expect(singkatanCompany("MAJU JAYA PT")).toBe("PT");
+		expect(singkatanCompany("BUANA INDAH SENTOSA, CV")).toBe("CV");
+		expect(singkatanCompany("Toko Lama")).toBe("Toko Lama");
+	});
+	it("dua PT memakai nama utuh", () => {
+		const label = buatLabelCompany([{ company: "A PT" }, { company: "B PT" }, { company: "C, CV" }]);
+		expect(label("A PT")).toBe("A PT");
+		expect(label("C, CV")).toBe("CV");
+	});
+});
+
+describe("bagi otomatis dan syarat kirim (redesign)", () => {
+	it("bagian default true: tidak menahan tombol", () => {
+		expect(
+			alasanBelumBisaKirim({ menunggu: 0, totalDiisi: true, adaSelisih: false, catatan: "", disetujui: true, adaCompany: true })
+		).toBe("");
+	});
+	it("kurang 20.000 dari seharusnya: seluruhnya di CV, PT pas", () => {
+		expect(bagiTunai(9600000, [ptKartu, cvKartu], "Cash", "MAJU JAYA PT")).toEqual({
+			"MAJU JAYA PT": 6850000,
+			"BUANA, CV": 2750000,
+		});
 	});
 });

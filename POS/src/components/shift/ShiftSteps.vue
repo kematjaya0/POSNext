@@ -1,16 +1,16 @@
 <template>
-	<nav :aria-label="__('Langkah tutup shift')" class="overflow-x-auto" data-test="shift-steps">
-		<ol ref="daftar" class="m-0 grid min-w-[760px] list-none grid-cols-[repeat(var(--n),minmax(0,1fr))] gap-1 p-0" :style="{ '--n': steps.length }">
-			<li v-for="(step, i) in steps" :key="step.key" class="flex">
+	<nav :aria-label="__('Langkah tutup shift')" class="sm:overflow-x-auto" data-test="shift-steps">
+		<ol ref="daftar" class="m-0 flex list-none gap-1 p-0 sm:grid sm:min-w-[560px] sm:grid-cols-[repeat(var(--n),minmax(0,1fr))]" :style="{ '--n': steps.length }">
+			<li v-for="(step, i) in steps" :key="step.key" class="flex" :class="i === current ? 'min-w-0 flex-1' : 'shrink-0 sm:shrink'">
 				<button
 					type="button"
-					:aria-current="i === current ? 'step' : 'false'"
+					:aria-label="step.label" :aria-current="i === current ? 'step' : 'false'"
 					:disabled="i > maxStep"
 					:title="i > maxStep ? __('Selesaikan langkah sebelumnya dengan tombol Lanjut') : ''"
 					:data-test="`step-${i}`"
-					class="flex min-h-[60px] flex-1 items-center gap-2.5 py-2 pr-[26px] text-start focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#DC4C31] disabled:cursor-not-allowed"
-					:class="[stateClass(i), i === 0 ? 'pl-4 rounded-s-[10px]' : 'pl-[30px]']"
-					:style="{ clipPath: clip(i) }"
+					class="langkah flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg px-2.5 py-2 text-start focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#DC4C31] disabled:cursor-not-allowed"
+					:class="[stateClass(i), i === current ? 'justify-start' : '', i === 0 ? 'sm:rounded-s-[10px] sm:pl-4' : 'sm:pl-[30px]', 'sm:min-h-[60px] sm:justify-start sm:gap-2.5 sm:rounded-none sm:py-2 sm:pr-[26px]']"
+					:style="{ '--clip': clip(i) }"
 					@click="emit('pilih', i)"
 				>
 					<span
@@ -20,9 +20,9 @@
 						<FeatherIcon v-if="i < current" name="check" class="h-3.5 w-3.5" />
 						<template v-else>{{ i + 1 }}</template>
 					</span>
-					<span class="flex min-w-0 flex-col leading-tight">
+					<span class="min-w-0 flex-col leading-tight" :class="i === current ? 'flex' : 'hidden sm:flex'">
 						<span class="text-sm font-bold">{{ step.label }}</span>
-						<span v-if="step.sub" class="truncate text-xs opacity-85">{{ step.sub }}</span>
+						<span v-if="step.sub" class="hidden truncate text-xs opacity-85 sm:block">{{ step.sub }}</span>
 					</span>
 				</button>
 			</li>
@@ -67,3 +67,12 @@ function clip(i) {
 	return `polygon(${kanan}, ${kiri})`;
 }
 </script>
+
+<style scoped>
+/* HP: kotak bulat bersudut; layar lebar: panah (clip-path) */
+@media (min-width: 640px) {
+	.langkah {
+		clip-path: var(--clip);
+	}
+}
+</style>

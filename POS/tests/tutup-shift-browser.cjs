@@ -62,9 +62,54 @@ async function novel(page, { menunggu = 0, hp = { status: "" } } = {}) {
 	return calls
 }
 
+// Tidak ada elemen yang keluar layar / terpotong, dan angka rupiah tidak pecah baris.
+// Isi area yang sengaja bisa digeser ke samping (overflow-x auto/scroll) dilewati, tetapi
+// areanya sendiri harus muat di layar.
 async function noOverflow(page, label) {
-	const r = await page.evaluate(() => ({ w: document.documentElement.clientWidth, c: document.documentElement.scrollWidth }))
-	assert(r.c <= r.w + 1, `${label}: halaman melebar ${JSON.stringify(r)}`)
+	const r = await page.evaluate(() => {
+		const W = document.documentElement.clientWidth
+		const masalah = []
+		const area = (el) => {
+			for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+				const o = getComputedStyle(p).overflowX
+				if ((o === "auto" || o === "scroll") && p.scrollWidth > p.clientWidth + 1) return p
+			}
+			return null
+		}
+		const nama = (el) => `${el.tagName.toLowerCase()}[${el.getAttribute("data-test") || ""}]${(el.className && el.className.toString().slice(0, 40)) || ""}`
+		for (const el of document.querySelectorAll("body *")) {
+			const cs = getComputedStyle(el)
+			if (cs.display === "none" || cs.visibility === "hidden" || el.closest("[hidden]")) continue
+			const b = el.getBoundingClientRect()
+			if (!b.width || !b.height) continue
+			if (!area(el) && (b.right > W + 1 || b.left < -1)) masalah.push(`keluar layar: ${nama(el)} ${Math.round(b.left)}..${Math.round(b.right)} dari ${W}`)
+			const ortu = el.parentElement
+			if (!area(el) && ortu && ortu !== document.body && cs.position !== "absolute" && cs.position !== "fixed" && parseFloat(cs.marginRight) >= 0 && parseFloat(cs.marginLeft) >= 0 && ortu.getBoundingClientRect().width > 0) {
+				const o = ortu.getBoundingClientRect()
+				if (b.right > o.right + 1.5 && getComputedStyle(ortu).display !== "contents") masalah.push(`keluar dari kotaknya: ${nama(el)} ${Math.round(b.right)} > ${Math.round(o.right)}`)
+			}
+			if (!area(el) && el.children.length === 0 && (cs.overflowX === "hidden" || cs.textOverflow === "ellipsis") && el.scrollWidth > el.clientWidth + 1)
+				masalah.push(`teks terpotong: ${nama(el)} "${(el.textContent || "").trim().slice(0, 40)}"`)
+		}
+		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+		for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+			if (!n.parentElement || n.parentElement.closest("[hidden]") || getComputedStyle(n.parentElement).display === "none") continue
+			for (const m of n.textContent.matchAll(/Rp[\s\u00a0]?-?[\d.]+/g)) {
+				const rng = document.createRange()
+				rng.setStart(n, m.index)
+				rng.setEnd(n, m.index + m[0].length)
+				const baris = new Set([...rng.getClientRects()].map((x) => Math.round(x.top)))
+				if (baris.size > 1) masalah.push(`rupiah pecah baris: "${m[0]}"`)
+			}
+		}
+		return { w: W, c: document.documentElement.scrollWidth, masalah }
+	})
+	const galat = []
+	if (r.c > r.w + 1) galat.push(`${label}: halaman melebar ${JSON.stringify({ w: r.w, c: r.c })}`)
+	if (r.masalah.length) galat.push(`${label}: ${r.masalah.slice(0, 8).join(" | ")}`)
+	// SOFT=1: hanya catat (untuk mengukur kondisi sebelum perbaikan)
+	if (process.env.SOFT) galat.forEach((g) => console.log("TERPOTONG", g))
+	else assert(galat.length === 0, galat.join("\n"))
 }
 
 ;(async () => {
@@ -80,7 +125,7 @@ async function noOverflow(page, label) {
 		}
 		browser = await chromium.launch({ executablePath: BIN, args: ["--no-sandbox"] })
 
-		for (const [name, width, height] of [["desktop", 1280, 900], ["hp", 390, 844]]) {
+		for (const [name, width, height] of [["desktop", 1280, 900], ["hp360", 360, 780], ["hp", 390, 844], ["hp412", 412, 915]]) {
 			const page = await browser.newPage({ viewport: { width, height } })
 			page.setDefaultTimeout(20000)
 			const errors = []
@@ -92,60 +137,71 @@ async function noOverflow(page, label) {
 
 			// Langkah 1: hitung buta. Angka seharusnya tidak terlihat.
 			const teks1 = await page.locator("body").innerText()
-			assert(!teks1.includes("9.120.000") && !teks1.includes("6.350.000"), "angka seharusnya bocor di langkah 1: " + teks1)
+			assert(!/9\.420\.000|6\.850\.000|6\.350\.000|15\.970\.000|Selisih/.test(teks1), "angka seharusnya bocor di langkah 1: " + teks1)
 			assert(await page.getByTestId("tutup-lanjut").isDisabled(), "Lanjut harus mati sebelum total diisi")
 			assert((await page.getByTestId("alasan-lanjut").innerText()).length > 0, "alasan Lanjut harus tampil")
 			assert(await page.getByTestId("hitung-held").isVisible(), "info nota menunggu approval harga")
-			await page.getByTestId("total-tunai").fill("9100000")
-			assert.equal(await page.getByTestId("total-tunai").inputValue(), "9.100.000")
+			await page.getByTestId("total-tunai").fill("9400000")
+			assert.equal(await page.getByTestId("total-tunai").inputValue(), "9.400.000")
+			await noOverflow(page, `${name} hitung`)
 			await page.screenshot({ path: `${OUT}/${name}-1-hitung.png`, fullPage: true })
 			await page.getByTestId("tutup-lanjut").click()
 
-			// Langkah 2: pembagian otomatis, PT dulu.
+			// Langkah 2: empat kartu, tabel per metode, blokir; tanpa kotak pembagian.
 			await page.getByTestId("step-ringkasan").waitFor()
-			assert.equal(await page.getByTestId("bagian-MAJU JAYA PT").inputValue(), "6.350.000")
-			assert.equal(await page.getByTestId("bagian-BUANA INDAH SENTOSA, CV").inputValue(), "2.750.000")
+			const rp = (t) => t.replace(/\u00a0/g, " ")
+			assert(rp(await page.getByTestId("kartu-omset-angka").innerText()).includes("15.970.000"), "omset")
+			const subOmset = rp(await page.getByTestId("kartu-omset-sub").innerText())
+			assert(subOmset.includes("PT") && subOmset.includes("11.650.000") && subOmset.includes("CV") && subOmset.includes("4.320.000"), "sub omset " + subOmset)
+			assert(rp(await page.getByTestId("kartu-cash-angka").innerText()).includes("9.420.000"), "total cash akhir")
+			assert(rp(await page.getByTestId("kartu-cash-sub").innerText()).includes("500.000"), "saldo awal shift")
+			assert(rp(await page.getByTestId("kartu-nontunai-angka").innerText()).includes("7.050.000"), "non tunai")
+			const selisih = rp(await page.getByTestId("kartu-selisih").innerText())
+			assert(selisih.includes("20.000") && selisih.includes("9.400.000") && selisih.includes("9.420.000"), "selisih " + selisih)
+			assert.equal(await page.locator('[data-test="step-ringkasan"] input').count(), 0, "tidak ada kotak pembagian")
+			assert(!(await page.locator("body").innerText()).includes("Kembalian ke pelanggan"), "kartu kembalian dihapus")
 			assert(await page.getByTestId("closing-cek-menunggu").isVisible(), "blokir transfer menunggu")
-			assert((await page.getByTestId("kartu-kembalian").innerText()).includes("1.630.000"), "total kembalian")
-			assert((await page.getByTestId("kartu-selisih").innerText()).includes("20.000"), "selisih tunai")
+			assert(await page.getByTestId("belum-masuk").isVisible(), "tabel transaksi tertahan")
+			const totalMetode = rp(await page.getByTestId("metode-total").innerText())
+			assert(totalMetode.includes("15.970.000"), "total tabel = omset: " + totalMetode)
 			await noOverflow(page, `${name} ringkasan`)
 			await page.screenshot({ path: `${OUT}/${name}-2-ringkasan.png`, fullPage: true })
 
-			// Bagian diubah hingga tidak cocok -> peringatan dan Kirim mati.
-			await page.getByTestId("bagian-MAJU JAYA PT").fill("6.000.000")
-			assert(await page.getByTestId("bagian-tidak-cocok").isVisible(), "bagian tidak cocok harus ditandai")
-			await page.getByTestId("bagian-MAJU JAYA PT").fill("6.350.000")
-			assert(!(await page.getByTestId("bagian-tidak-cocok").isVisible().catch(() => false)))
-
 			await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("step-rekap").waitFor()
+			await noOverflow(page, `${name} rekap pt`)
 			await page.screenshot({ path: `${OUT}/${name}-3-rekap-pt.png`, fullPage: true })
 			// collapse: tunai terbuka, transfer tertutup, bisa dibuka
-			const transfer = page.getByTestId("rincian-Transfer BCA")
+			const transfer = page.getByTestId("rincian-0-Transfer BCA")
+			assert(await page.getByTestId("rincian-0-Cash").evaluate((el) => el.open), "tunai terbuka awalnya")
 			assert(!(await transfer.evaluate((el) => el.open)), "transfer tertutup awalnya")
 			await transfer.locator("summary").click()
 			assert(await transfer.evaluate((el) => el.open))
 			assert((await transfer.innerText()).includes("TRX-55120"), "no. referensi transfer")
-			assert((await page.getByTestId("rincian-Cash").innerText()).includes("Kembalian"), "kolom kembalian tunai")
+			assert((await page.getByTestId("rincian-0-Cash").innerText()).includes("Kembalian"), "kolom kembalian tunai")
+			assert((await page.getByTestId("rekap-tab-0").innerText()).includes("11.650.000"), "total company di label tab")
 			await noOverflow(page, `${name} rekap`)
 			await page.screenshot({ path: `${OUT}/${name}-3b-rekap-pt-transfer.png`, fullPage: true })
 
-			await page.getByTestId("tutup-lanjut").click()
-			await page.getByTestId("step-rekap").waitFor()
-			assert((await page.locator("h2").first().innerText()).includes("BUANA"), "rekap CV")
+			await page.getByTestId("rekap-tab-1").click()
+			assert(await page.getByTestId("rekap-panel-1").isVisible(), "tab CV")
+			assert(!(await page.getByTestId("rekap-panel-0").isVisible()), "tab PT tersembunyi")
+			await noOverflow(page, `${name} rekap cv`)
 			await page.screenshot({ path: `${OUT}/${name}-4-rekap-cv.png`, fullPage: true })
 
-			// Kembali ke tab lama lewat klik; tab depan (melewati Lanjut) tidak bisa.
+			// Kembali ke langkah lama lewat klik.
 			await page.getByTestId("step-1").click()
 			await page.getByTestId("step-ringkasan").waitFor()
-			await page.getByTestId("step-3").click()
+			await page.getByTestId("step-2").click()
 			await page.getByTestId("step-rekap").waitFor()
 			await page.getByTestId("tutup-lanjut").click()
 
-			// Langkah 5: blokir transfer + alasan tombol mati.
+			// Langkah 4: blokir transfer + kartu + alasan tombol mati.
 			await page.getByTestId("step-kirim").waitFor()
+			assert(await page.getByTestId("kartu-ringkasan").isVisible(), "kartu juga di langkah kirim")
 			assert(await page.getByTestId("tutup-kirim").isDisabled())
 			assert((await page.getByTestId("alasan-kirim").innerText()).includes("1 transfer"), "alasan: transfer menunggu")
+			await noOverflow(page, `${name} kirim`)
 			await page.screenshot({ path: `${OUT}/${name}-5-kirim-blokir.png`, fullPage: true })
 			assert(errors.length === 0, errors.join("\n"))
 			assert(calls.some((c) => c.method === "nextend.tutup_shift.get_data"))
@@ -161,20 +217,20 @@ async function noOverflow(page, label) {
 			const calls = await novel(page)
 			await page.goto(`${origin}/tests/fixtures/tutup-shift.html`)
 			await page.getByTestId("buka").click()
-			await page.getByTestId("total-tunai").fill("9100000")
-			await page.getByTestId("tutup-lanjut").click()
+			await page.getByTestId("total-tunai").fill("9400000")
 			await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("step-kirim").waitFor()
-			assert((await page.getByTestId("alasan-kirim").innerText()).includes("Tunai CV"), "catatan wajib, menyebut Tunai CV")
+			assert((await page.getByTestId("alasan-kirim").innerText()).includes("Tunai PT"), "catatan wajib, menyebut Tunai PT (company yang diproses dulu)")
+			assert(await page.getByTestId("alasan-hp").isVisible(), "alasan kirim HP tampil dekat tombol")
 			assert(await page.getByTestId("kirim-hp").isDisabled(), "kirim HP mati tanpa catatan")
 			assert((await page.getByTestId("alasan-hp").innerText()).includes("catatan"), "kirim HP menyebut alasannya")
 			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip")
 			assert((await page.getByTestId("alasan-kirim").innerText()).includes("persetujuan"), "perlu persetujuan")
 			assert(await page.getByTestId("tombol-pin").isDisabled())
 			assert(await page.getByTestId("kirim-hp").isEnabled(), "kirim HP aktif setelah catatan diisi")
-			assert(!(await page.locator("body").innerText()).includes("Saldo awal"), "saldo awal tersembunyi")
+			assert((await page.locator("body").innerText()).includes("Saldo awal shift"), "saldo awal asli tampil di kartu cash")
 			await page.getByTestId("pin").fill("0000")
 			await page.getByTestId("tombol-pin").click()
 			assert((await page.getByTestId("pin-galat").innerText()).includes("PIN salah"))
@@ -194,17 +250,17 @@ async function noOverflow(page, label) {
 			const kirim = calls.find((c) => c.method === "pos_next.api.shifts.submit_closing_shift")
 			assert(kirim, "submit terkirim")
 			const payload = JSON.parse(JSON.parse(kirim.raw).closing_shift)
-			assert.equal(payload.tutup.total_tunai, 9100000)
+			assert.equal(payload.tutup.total_tunai, 9400000)
 			assert.equal(payload.tutup.grant_token, "tok")
 			assert.equal(payload.tutup.catatan_selisih, "Pecahan 20.000 terselip!")
 			const tunai = payload.companies.map((c) => c.payment_reconciliation[0].closing_amount)
-			assert.deepEqual(tunai, [6350000, 2750000])
+			assert.deepEqual(tunai, [6830000, 2570000])
 			assert.equal(payload.companies[0].rincian, undefined)
 
 			// Hitung ulang: kembali ke langkah 1, isian kosong, riwayat disimpan.
 			await page.getByTestId("buka").click()
-			await page.getByTestId("total-tunai").fill("9100000")
-			for (let i = 0; i < 4; i++) await page.getByTestId("tutup-lanjut").click()
+			await page.getByTestId("total-tunai").fill("9400000")
+			for (let i = 0; i < 3; i++) await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("catatan-selisih").fill("catatan lama")
 			await page.getByTestId("hitung-ulang").click()
 			await page.getByTestId("step-hitung").waitFor()
@@ -215,8 +271,30 @@ async function noOverflow(page, label) {
 			await page.close()
 		}
 
+		// Langkah 4 (kotak PIN, catatan, tombol bawah) di HP: tidak ada yang terpotong.
+		for (const [name, width, height] of [["hp360", 360, 780], ["hp", 390, 844], ["hp412", 412, 915]]) {
+			const page = await browser.newPage({ viewport: { width, height } })
+			page.setDefaultTimeout(20000)
+			await novel(page)
+			await page.goto(`${origin}/tests/fixtures/tutup-shift.html`)
+			await page.getByTestId("buka").click()
+			await page.getByTestId("total-tunai").fill("9400000")
+			for (let i = 0; i < 3; i++) await page.getByTestId("tutup-lanjut").click()
+			await page.getByTestId("step-kirim").waitFor()
+			await noOverflow(page, `${name} kirim kosong`)
+			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip")
+			await page.getByTestId("pin").fill("1234")
+			await noOverflow(page, `${name} kirim catatan+pin`)
+			await page.screenshot({ path: `${OUT}/${name}-5b-kirim-pin.png`, fullPage: true })
+			await page.getByTestId("tombol-pin").click()
+			await page.getByTestId("sudah-disetujui").waitFor()
+			await noOverflow(page, `${name} kirim siap`)
+			await page.screenshot({ path: `${OUT}/${name}-5c-kirim-siap.png`, fullPage: true })
+			await page.close()
+		}
+
 		// Persetujuan dari HP: menunggu, batal, dibatalkan otomatis, ditolak, disetujui lalu kirim.
-		for (const [name, width, height] of [["desktop", 1280, 900], ["hp", 390, 844]]) {
+		for (const [name, width, height] of [["desktop", 1280, 900], ["hp360", 360, 780], ["hp", 390, 844], ["hp412", 412, 915]]) {
 			const page = await browser.newPage({ viewport: { width, height } })
 			page.setDefaultTimeout(20000)
 			const errors = []
@@ -224,21 +302,22 @@ async function noOverflow(page, label) {
 			const calls = await novel(page)
 			await page.goto(`${origin}/tests/fixtures/tutup-shift.html`)
 			await page.getByTestId("buka").click()
-			await page.getByTestId("total-tunai").fill("9100000")
-			for (let i = 0; i < 4; i++) await page.getByTestId("tutup-lanjut").click()
+			await page.getByTestId("total-tunai").fill("9400000")
+			for (let i = 0; i < 3; i++) await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip")
 			await page.getByTestId("kirim-hp").click()
 			await page.getByTestId("hp-menunggu").waitFor()
 			assert(await page.getByTestId("tutup-kirim").isDisabled(), "kirim mati selama menunggu")
 			assert((await page.getByTestId("alasan-kirim").innerText()).includes("HP"), "alasan: menunggu HP")
 			const ajukan = calls.find((c) => c.method === "nextend.tutup_shift.ajukan_hp")
-			assert.deepEqual(JSON.parse(JSON.parse(ajukan.raw).bagian), { "MAJU JAYA PT": 6350000, "BUANA INDAH SENTOSA, CV": 2750000 })
+			assert.deepEqual(JSON.parse(JSON.parse(ajukan.raw).bagian), { "MAJU JAYA PT": 6830000, "BUANA INDAH SENTOSA, CV": 2570000 })
 			await noOverflow(page, `${name} menunggu`)
 			await page.screenshot({ path: `${OUT}/${name}-6-hp-menunggu.png`, fullPage: true })
 
 			// Kasir membatalkan sendiri.
 			await page.getByTestId("batal-hp").click()
 			await page.getByTestId("hp-dibatalkan").waitFor()
+			await noOverflow(page, `${name} hp dibatalkan`)
 			await page.screenshot({ path: `${OUT}/${name}-7-hp-dibatalkan.png`, fullPage: true })
 
 			// Ditolak penyetuju: alasan terlihat, bisa kirim lagi.
@@ -247,6 +326,7 @@ async function noOverflow(page, label) {
 			calls.state.hp = { ...calls.state.hp, status: "Ditolak", alasan: "Hitung lagi laci kiri", diputuskan_oleh_nama: "Hendra Kepala Toko" }
 			await page.getByTestId("hp-ditolak").waitFor({ timeout: 8000 })
 			assert((await page.getByTestId("hp-ditolak").innerText()).includes("Hitung lagi laci kiri"))
+			await noOverflow(page, `${name} hp ditolak`)
 			await page.screenshot({ path: `${OUT}/${name}-8-hp-ditolak.png`, fullPage: true })
 
 			// Transaksi baru: dibatalkan otomatis, kasir diberi tahu.
@@ -264,6 +344,7 @@ async function noOverflow(page, label) {
 			await page.getByTestId("sudah-disetujui").waitFor({ timeout: 8000 })
 			assert((await page.getByTestId("sudah-disetujui").innerText()).includes("HP"))
 			assert(await page.getByTestId("tutup-kirim").isEnabled())
+			await noOverflow(page, `${name} hp disetujui`)
 			await page.screenshot({ path: `${OUT}/${name}-10-hp-disetujui.png`, fullPage: true })
 			// Mengubah catatan membatalkan permohonan.
 			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip!")
@@ -295,7 +376,14 @@ async function noOverflow(page, label) {
 			await page.getByTestId("detail-header").waitFor()
 			const teks = await page.getByTestId("detail-header").locator("xpath=ancestor::*[1]").innerText()
 			assert(teks.includes("Rina Puspita"), "nama kasir")
-			assert(teks.includes("9.100.000") && teks.includes("terselip"), "total dan catatan")
+			assert(teks.includes("9.400.000") && teks.includes("terselip"), "total dan catatan")
+			const kartu = (await page.getByTestId("detail-kartu").innerText()).replace(/\u00a0/g, " ")
+			assert(kartu.includes("15.970.000") && kartu.includes("9.420.000") && kartu.includes("500.000") && kartu.includes("7.050.000"), "kartu HP: " + kartu)
+			assert(kartu.includes("9.400.000") && kartu.includes("terselip"), "selisih: dihitung, sistem, catatan kasir")
+			const rincian = page.getByTestId("detail-collapse")
+			assert(!(await rincian.evaluate((el) => el.open)), "rincian per metode tertutup awalnya")
+			await rincian.locator("summary").click()
+			assert((await rincian.innerText()).includes("Transfer BCA"), "rincian per metode terbuka")
 			await noOverflow(page, "setujui")
 			await page.screenshot({ path: `${OUT}/hp-11-setujui.png`, fullPage: true })
 			assert(errors.length === 0, errors.join("\n"))

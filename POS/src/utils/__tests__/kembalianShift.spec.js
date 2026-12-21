@@ -40,4 +40,36 @@ describe("ringkasKembalian: total kembalian di popup tutup shift", () => {
 		expect(r.total).toBe(5000);
 		expect(r.perCompany).toEqual([]);
 	});
+
+	it("kembalian yang dipakai bayar nota lain dipisah dari kembalian ke pelanggan", () => {
+		const r = ringkasKembalian({
+			change_total: 350000,
+			change_count: 2,
+			change_dipakai: 200000,
+			change_pelanggan: 150000,
+			change_pelanggan_count: 1,
+			companies: [
+				{ company: "PT A", change_total: 200000, change_dipakai: 200000, change_pelanggan: 0, change_pelanggan_count: 0 },
+				{ company: "CV B", change_total: 150000, change_dipakai: 0, change_pelanggan: 150000, change_pelanggan_count: 1 },
+			],
+		});
+		expect(r.total).toBe(150000);
+		expect(r.dipakai).toBe(200000);
+		expect(r.dipakaiTeks).toContain("200.000");
+		expect(r.perCompany.map((c) => [c.company, c.total, c.dipakai])).toEqual([
+			["PT A", 0, 200000],
+			["CV B", 150000, 0],
+		]);
+	});
+
+	it("semua kembalian dipakai bayar nota lain: kartu tetap tampil dengan total 0", () => {
+		const r = ringkasKembalian({
+			change_total: 50000,
+			change_dipakai: 50000,
+			change_pelanggan: 0,
+			companies: [{ company: "PT A", change_total: 50000, change_dipakai: 50000, change_pelanggan: 0 }],
+		});
+		expect(r.total).toBe(0);
+		expect(r.dipakai).toBe(50000);
+	});
 });

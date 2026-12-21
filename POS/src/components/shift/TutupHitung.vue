@@ -24,22 +24,21 @@
 				/>
 			</div>
 			<p class="m-0 text-[13px] text-[#5F6B76]">
-				{{ __("Satu angka untuk satu laci. Sistem membaginya ke {0} dulu, sisanya ke perusahaan berikutnya.", [urutan]) }}
+				{{ __("Satu angka untuk satu laci. Sistem membaginya otomatis; bila ada selisih, dicatat di Tunai {0}.", [urutan]) }}
 			</p>
 		</div>
 		<div class="flex flex-col gap-2 self-start rounded-xl bg-[#F4F5F7] px-[18px] py-4 text-sm">
 			<p class="m-0 font-semibold">{{ __("Tidak perlu dihitung") }}</p>
 			<p class="m-0 text-[#5F6B76]">{{ __("Transfer dan QRIS diambil dari yang sudah disetujui treasury.") }}</p>
 			<p v-if="held.count > 0" class="m-0 text-[#5F6B76]" data-test="hitung-held">
-				{{ __("Uang nota yang masih menunggu persetujuan harga ({0} nota, {1}) pisahkan dulu dari laci.", [held.count, formatRupiah(held.total)]) }}
+				{{ __("Uang nota yang masih menunggu persetujuan harga ({0} nota, {1}) pisahkan dulu dari laci.", [held.count, rupiahRapat(held.total)]) }}
 			</p>
 		</div>
 	</section>
 </template>
 
 <script setup>
-import { formatRupiah } from "@/utils/angkaId";
-import { bacaRupiah, tulisRupiah } from "@/utils/tutupShift";
+import { bacaRupiah, rupiahRapat, tulisRupiah } from "@/utils/tutupShift";
 
 defineProps({
 	modelValue: { type: String, default: "" },

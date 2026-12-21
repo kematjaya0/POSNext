@@ -7,7 +7,7 @@ import { formatRupiah } from "@/utils/angkaId"
 //
 // model = {
 //   id, jenis, title, time, subject, amount, amountText, meta, snippet, chips[{text,tone}],
-//   facts[{label,value}], paragraphs[{text,tone}], sections[{title, lines[{title,sub,right,tone,note}]}],
+//   kartu[{key,label,value,sub,note,tone: emphasis|ok|danger|''}] (ringkasan angka), facts[{label,value}], paragraphs[{text,tone}], sections[{title, collapsible, lines[{title,sub,right,tone,note}]}],
 //   fotos[], notice:{text,tone}|null,
 //   approve: {label}|null, reject: {label, title, confirmLabel, placeholder, required}|null,
 //   choice: boolean (Dikembalikan / Dititip must be picked), confirmApprove: {title,message,label}|null,
@@ -15,6 +15,42 @@ import { formatRupiah } from "@/utils/angkaId"
 // }
 
 export const rp = (value) => formatRupiah(value)
+
+// "MAJU JAYA PT" -> "PT"; nama lain dipakai utuh (sama dengan layar kasir).
+const singkatCompany = (nama) => {
+	const m = String(nama || "").match(/(?:^|[\s,])(PT|CV)\.?\s*$/i) || String(nama || "").match(/^(PT|CV)\.?\s/i)
+	return m ? m[1].toUpperCase() : nama
+}
+
+// Angka kartu tutup shift dari satu baris persetujuan (lihat tutup_shift.daftar_menunggu).
+function ringkasTutupShift(row) {
+	const metode = row.metode || []
+	const perMetode = (m) => (m.company || []).reduce((sum, c) => sum + (Number(c.nominal) || 0), 0)
+	const tunai = metode.filter((m) => m.is_cash)
+	const omset = row.omset !== undefined ? Number(row.omset) || 0 : metode.reduce((sum, m) => sum + perMetode(m), 0)
+	const nonTunai = metode.filter((m) => !m.is_cash).reduce((sum, m) => sum + perMetode(m), 0)
+	const tunaiSistem = tunai.reduce((sum, m) => sum + (Number(m.seharusnya) || 0), 0)
+	const tunaiDihitung = tunai.reduce((sum, m) => sum + (Number(m.dihitung) || 0), 0)
+	const perCompany = (kunci) => {
+		const per = new Map()
+		for (const c of row.per_company || []) {
+			const nilai = kunci === "omset"
+				? Number(c.omset) || 0
+				: metode.filter((m) => !m.is_cash).reduce((sum, m) => sum + ((m.company || []).find((x) => x.company === c.company)?.nominal || 0), 0)
+			per.set(c.company, nilai)
+		}
+		return [...per].map(([nama, nilai]) => `${singkatCompany(nama)} ${rp(nilai)}`).join(" · ")
+	}
+	return {
+		omset,
+		nonTunai,
+		tunaiSistem,
+		tunaiDihitung,
+		saldoAwal: Number(row.saldo_awal) || 0,
+		selisih: Number(row.selisih) || 0,
+		perCompany,
+	}
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
@@ -271,32 +307,41 @@ const MODELS = {
 		}
 	},
 
-	// Hitungan tutup shift kasir. Angka seharusnya tampil untuk penyetuju (kasir tidak melihatnya
-	// saat hitung buta); selisih memakai warna label status saja.
+	// Hitungan tutup shift kasir (redesign 20 Des): Omset, Total cash akhir, Non tunai, Selisih,
+	// lalu rincian per metode yang bisa dibuka. Angka seharusnya tampil untuk penyetuju (kasir tidak
+	// melihatnya saat hitung buta); selisih memakai warna label status saja.
 	tutup_shift(row) {
-		const metode = row.metode || []
-		const selisih = Number(row.selisih) || 0
-		const seharusnya = metode.reduce((sum, m) => sum + (Number(m.seharusnya) || 0), 0)
+		const k = ringkasTutupShift(row)
 		return {
 			title: __("Tutup shift"),
 			time: row.diajukan_pada,
 			subject: gabung(row.kasir_nama, row.pos_profile),
-			amount: metode.reduce((sum, m) => sum + (Number(m.dihitung) || 0), 0),
+			amount: k.omset,
 			meta: gabung(row.kasir_nama),
-			snippet: row.catatan_selisih || (selisih === 0 ? __("Tidak ada selisih") : ""),
+			snippet: row.catatan_selisih || (k.selisih === 0 ? __("Tidak ada selisih") : ""),
 			chips: [
-				selisih === 0
+				k.selisih === 0
 					? { text: __("Selisih 0"), tone: "ok" }
-					: { text: __("Selisih {0}", [rp(selisih)]), tone: "warn" },
+					: { text: __("Selisih {0}", [rp(k.selisih)]), tone: "warn" },
 				...(row.cadangan ? [{ text: __("Penyetuju cadangan"), tone: "warn" }] : []),
+			],
+			kartu: [
+				{ key: "omset", label: __("Omset"), value: rp(k.omset), sub: k.perCompany("omset"), tone: "emphasis" },
+				{ key: "cash", label: __("Total cash akhir"), value: rp(k.tunaiSistem), sub: __("Saldo awal shift {0}", [rp(k.saldoAwal)]), tone: "" },
+				{ key: "nontunai", label: __("Non tunai"), value: rp(k.nonTunai), sub: k.perCompany("nonTunai"), tone: "" },
+				{
+					key: "selisih",
+					label: __("Selisih tunai"),
+					value: k.selisih === 0 ? rp(0) : `${k.selisih > 0 ? "+" : ""}${rp(k.selisih)}`,
+					sub: __("Dihitung {0} · sistem {1}", [rp(k.tunaiDihitung), rp(k.tunaiSistem)]),
+					tone: k.selisih === 0 ? "ok" : "danger",
+					note: row.catatan_selisih ? __("Catatan kasir: {0}", [row.catatan_selisih]) : "",
+				},
 			],
 			facts: facts(
 				fact(__("Kasir"), row.kasir_nama),
 				fact(__("Cabang"), row.pos_profile),
-				fact(__("Diajukan"), waktuLengkap(row.diajukan_pada)),
-				fact(__("Seharusnya"), rp(seharusnya)),
-				fact(__("Selisih"), selisih === 0 ? __("Tidak ada") : rp(selisih)),
-				fact(__("Catatan kasir"), row.catatan_selisih)
+				fact(__("Diajukan"), waktuLengkap(row.diajukan_pada))
 			),
 			paragraphs: [
 				{
@@ -308,21 +353,12 @@ const MODELS = {
 			],
 			sections: [
 				{
-					title: __("Per metode bayar"),
-					lines: metode.map((m) => ({
+					title: __("Rincian per metode bayar"),
+					collapsible: true,
+					lines: (row.metode || []).map((m) => ({
 						title: m.mode,
-						sub: __("Seharusnya {0}", [rp(m.seharusnya)]),
-						right: rp(m.dihitung),
-						tone: Number(m.selisih) === 0 ? "" : "danger",
-						note: Number(m.selisih) === 0 ? "" : __("Selisih {0}", [rp(m.selisih)]),
-					})),
-				},
-				{
-					title: __("Tunai per perusahaan"),
-					lines: (row.per_company || []).map((c) => ({
-						title: c.company,
-						sub: __("Seharusnya {0}", [rp(c.tunai_seharusnya)]),
-						right: rp(c.tunai_dihitung),
+						sub: (m.company || []).map((c) => `${singkatCompany(c.company)} ${rp(c.nominal)}`).join(" · "),
+						right: rp((m.company || []).reduce((sum, c) => sum + (Number(c.nominal) || 0), 0)),
 					})),
 				},
 			],
@@ -501,6 +537,7 @@ export function buildCard(jenis, row) {
 		meta: "",
 		snippet: "",
 		chips: [],
+		kartu: [],
 		facts: [],
 		paragraphs: [],
 		sections: [],

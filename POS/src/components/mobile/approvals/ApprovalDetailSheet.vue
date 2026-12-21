@@ -55,24 +55,57 @@
 				{{ p.text }}
 			</p>
 
+			<div v-if="card.kartu.length" class="mt-4 grid grid-cols-1 gap-2.5" data-test="detail-kartu">
+				<div
+					v-for="k in card.kartu"
+					:key="k.key"
+					class="rounded-2xl border px-4 py-3"
+					:class="KARTU[k.tone || ''] || KARTU['']"
+					:data-test="`kartu-${k.key}`"
+				>
+					<div class="text-[13px]" :class="k.tone === 'emphasis' ? 'opacity-90' : 'text-[#5F6B78]'">{{ k.label }}</div>
+					<div class="mt-0.5 text-xl font-extrabold tabular-nums" :class="k.tone === 'danger' ? 'text-[#B42318]' : k.tone === 'ok' ? 'text-[#067647]' : ''">{{ k.value }}</div>
+					<div v-if="k.sub" class="mt-0.5 break-words text-[13px]" :class="k.tone === 'emphasis' ? 'opacity-90' : 'text-[#5F6B78]'">{{ k.sub }}</div>
+					<div v-if="k.note" class="mt-1.5 break-words text-[13px] font-medium text-[#36414C]">{{ k.note }}</div>
+				</div>
+			</div>
+
 			<section v-for="sec in sections" :key="sec.title" class="mt-4" data-test="detail-section">
-				<h3 class="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#5F6B78]">{{ sec.title }}</h3>
-				<ul class="divide-y divide-gray-100 rounded-xl border border-gray-200">
-					<li v-for="(ln, i) in sec.lines" :key="i" class="px-3 py-2.5" data-test="detail-line">
-						<div class="flex items-start justify-between gap-3">
-							<span class="min-w-0 break-words text-sm font-medium" :class="ln.tone === 'muted' ? 'text-[#5F6B78]' : ''">{{ ln.title }}</span>
-							<span
-								v-if="ln.right"
-								class="flex-shrink-0 text-end text-sm font-semibold"
-								:class="ln.tone === 'danger' ? 'text-[#C53030]' : ''"
-							>
-								{{ ln.right }}
-							</span>
-						</div>
-						<div v-if="ln.sub" class="mt-0.5 break-words text-[13px] text-[#5F6B78]">{{ ln.sub }}</div>
-						<div v-if="ln.note" class="mt-0.5 break-words text-[13px] text-[#5F6B78]">{{ ln.note }}</div>
-					</li>
-				</ul>
+				<details v-if="sec.collapsible" class="group" data-test="detail-collapse">
+					<summary class="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wide text-[#5F6B78] [&::-webkit-details-marker]:hidden">
+						<span>{{ sec.title }}</span>
+						<span class="text-[#B83A23] group-open:hidden">{{ __("Lihat") }}</span>
+						<span class="hidden text-[#B83A23] group-open:inline">{{ __("Tutup") }}</span>
+					</summary>
+					<ul class="divide-y divide-gray-100 rounded-xl border border-gray-200">
+						<li v-for="(ln, i) in sec.lines" :key="i" class="px-3 py-2.5" data-test="detail-line">
+							<div class="flex items-start justify-between gap-3">
+								<span class="min-w-0 break-words text-sm font-medium">{{ ln.title }}</span>
+								<span v-if="ln.right" class="flex-shrink-0 text-end text-sm font-semibold">{{ ln.right }}</span>
+							</div>
+							<div v-if="ln.sub" class="mt-0.5 break-words text-[13px] text-[#5F6B78]">{{ ln.sub }}</div>
+						</li>
+					</ul>
+				</details>
+				<template v-else>
+					<h3 class="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#5F6B78]">{{ sec.title }}</h3>
+					<ul class="divide-y divide-gray-100 rounded-xl border border-gray-200">
+						<li v-for="(ln, i) in sec.lines" :key="i" class="px-3 py-2.5" data-test="detail-line">
+							<div class="flex items-start justify-between gap-3">
+								<span class="min-w-0 break-words text-sm font-medium" :class="ln.tone === 'muted' ? 'text-[#5F6B78]' : ''">{{ ln.title }}</span>
+								<span
+									v-if="ln.right"
+									class="flex-shrink-0 text-end text-sm font-semibold"
+									:class="ln.tone === 'danger' ? 'text-[#C53030]' : ''"
+								>
+									{{ ln.right }}
+								</span>
+							</div>
+							<div v-if="ln.sub" class="mt-0.5 break-words text-[13px] text-[#5F6B78]">{{ ln.sub }}</div>
+							<div v-if="ln.note" class="mt-0.5 break-words text-[13px] text-[#5F6B78]">{{ ln.note }}</div>
+						</li>
+					</ul>
+				</template>
 			</section>
 			<div v-if="card.rincian && loadingRincian" class="mt-2 text-xs text-[#5F6B78]" data-test="rincian-loading">
 				{{ __("Memuat rincian harga...") }}
@@ -312,6 +345,12 @@ const { busy, run } = useBusy()
 const error = ref("")
 const alasan = ref("")
 const alasanOpen = ref(false)
+const KARTU = {
+	"": "border-[#ECEEF1] bg-white text-[#36414C]",
+	emphasis: "border-[#B83A23] bg-[#B83A23] text-white",
+	ok: "border-[#ECEEF1] bg-white text-[#36414C]",
+	danger: "border-[#F4C7BC] bg-[#FDF1EE] text-[#36414C]",
+}
 const perlakuan = ref("")
 const rincian = ref(null)
 const loadingRincian = ref(false)

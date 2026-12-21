@@ -126,6 +126,7 @@ declare module 'vue' {
     StokGudangBrandSheet: typeof import('./src/components/mobile/stok/StokGudangBrandSheet.vue')['default']
     StokGudangGudangSheet: typeof import('./src/components/mobile/stok/StokGudangGudangSheet.vue')['default']
     StokGudangPage: typeof import('./src/components/mobile/stok/StokGudangPage.vue')['default']
+    SupplierReturnPanel: typeof import('./src/components/operations/SupplierReturnPanel.vue')['default']
     TerimaTransferDialog: typeof import('./src/components/sale/TerimaTransferDialog.vue')['default']
     TintaLaporan: typeof import('./src/components/mobile/tinta/TintaLaporan.vue')['default']
     TintaPage: typeof import('./src/components/mobile/tinta/TintaPage.vue')['default']

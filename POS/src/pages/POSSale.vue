@@ -1183,6 +1183,7 @@
 				v-if="operationsContext && operationsOpened"
 				v-model="showOperations"
 				:context="operationsContext"
+				:initial-tab="operationsInitialTab"
 				:offline="offlineStore.isOffline"
 				:locked="isSessionLocked"
 				:default-warehouse="shiftStore.profileWarehouse || ''"
@@ -2513,12 +2514,20 @@ const { isOpen: showOperations, cleanup: cleanupOperationsDialog } = useDialog("
 onUnmounted(cleanupOperationsDialog);
 const operationsOpened = ref(false);
 const operationsContext = ref(null);
+const operationsInitialTab = ref("");
 watch(showOperations, (open) => { if (open) operationsOpened.value = true; });
 async function loadOperationsContext() {
 	if (offlineStore.isOffline) return;
 	try {
-		const context = await call("nextend.purchasing.api.get_context");
-		operationsContext.value = context?.capabilities?.requests || context?.capabilities?.check_receipts ? context : null;
+		const [base, supplierReturns] = await Promise.allSettled([
+			call("nextend.purchasing.api.get_context"),
+			call("nextend.purchasing.supplier_returns_pos.get_context"),
+		]);
+		const context = base.status === "fulfilled" && base.value ? base.value : { capabilities: {} };
+		const returns = supplierReturns.status === "fulfilled" ? supplierReturns.value : null;
+		context.capabilities.supplier_return_requests = Boolean(returns?.allowed);
+		context.supplier_return_warehouses = returns?.warehouses || [];
+		operationsContext.value = context.capabilities.requests || context.capabilities.check_receipts || context.capabilities.supplier_return_requests ? context : null;
 	} catch {
 		// Server authorization remains authoritative. No menu without a context.
 	}
@@ -2772,6 +2781,7 @@ const mobileMenuGroups = computed(() => {
 					{ key: "status-kiriman", label: __("Status Kiriman"), icon: "truck" },
 				{ key: "status-pajak", label: __("Status Pajak"), icon: "file-text", show: taxStatusAllowed.value },
 					{ key: "operasional", label: __("Operasional · Permintaan / Cek barang"), icon: "clipboard", show: Boolean(operationsContext.value) },
+					{ key: "retur-supplier", label: __("Retur Supplier"), icon: "corner-up-left", show: Boolean(operationsContext.value?.capabilities?.supplier_return_requests) },
 				],
 			},
 			{
@@ -2799,6 +2809,7 @@ const mobileMenuGroups = computed(() => {
 				},
 				{ key: "riwayat-nota", label: __("Riwayat nota cabang"), icon: "file-text", show: shift },
 				{ key: "operasional", label: __("Operasional · Permintaan / Cek barang"), icon: "clipboard", show: Boolean(operationsContext.value) },
+				{ key: "retur-supplier", label: __("Retur Supplier"), icon: "corner-up-left", show: Boolean(operationsContext.value?.capabilities?.supplier_return_requests) },
 			],
 		},
 		{
@@ -2865,7 +2876,13 @@ function handleMobileMenu(key) {
 		case "stok":
 			showStockLookup.value = true;
 			break;
+		case "retur-supplier":
+			if (!operationsContext.value?.capabilities?.supplier_return_requests) break;
+			operationsInitialTab.value = "supplierReturns";
+			showOperations.value = true;
+			break;
 		case "operasional":
+			operationsInitialTab.value = "";
 			showOperations.value = true;
 			break;
 		case "panduan":

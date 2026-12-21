@@ -12,9 +12,11 @@
 			<nav class="ops-tabs" aria-label="Jenis operasional">
 				<button v-if="context.capabilities.requests" type="button" class="ops-button" :aria-pressed="tab === 'requests'" :disabled="busy" data-test="tab-requests" @click="tab = 'requests'">{{ __("Permintaan Barang") }}</button>
 				<button v-if="context.capabilities.check_receipts" type="button" class="ops-button" :aria-pressed="tab === 'receiving'" :disabled="busy" data-test="tab-receiving" @click="tab = 'receiving'">{{ __("Cek Barang Datang") }}</button>
+				<button v-if="context.capabilities.supplier_return_requests" type="button" class="ops-button" :aria-pressed="tab === 'supplierReturns'" :disabled="busy" data-test="tab-supplier-returns" @click="tab = 'supplierReturns'">{{ __("Retur Supplier") }}</button>
 			</nav>
 			<RequestPanel v-if="context.capabilities.requests" :active="modelValue && !locked && tab === 'requests'" :context="context" :offline="offline" :default-warehouse="defaultWarehouse" @busy="busy = $event" />
 			<ReceivingPanel v-if="context.capabilities.check_receipts" :active="modelValue && !locked && tab === 'receiving'" :context="context" :offline="offline" @busy="busy = $event" />
+			<SupplierReturnPanel v-if="context.capabilities.supplier_return_requests" :active="modelValue && !locked && tab === 'supplierReturns'" :context="context" :offline="offline" :default-warehouse="defaultWarehouse" @busy="busy = $event" />
 		</section>
 	</Teleport>
 </template>
@@ -23,11 +25,16 @@
 import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import RequestPanel from "./RequestPanel.vue";
 import ReceivingPanel from "./ReceivingPanel.vue";
+import SupplierReturnPanel from "./SupplierReturnPanel.vue";
 import "./operations.css";
 
-const props = defineProps({ modelValue: Boolean, context: { type: Object, required: true }, offline: Boolean, locked: Boolean, defaultWarehouse: String });
+const props = defineProps({ modelValue: Boolean, context: { type: Object, required: true }, offline: Boolean, locked: Boolean, defaultWarehouse: String, initialTab: { type: String, default: "" } });
 const emit = defineEmits(["update:modelValue"]);
-const tab = ref(props.context.capabilities.requests ? "requests" : "receiving");
+const tab = ref(props.context.capabilities.requests ? "requests" : props.context.capabilities.check_receipts ? "receiving" : "supplierReturns");
+function selectInitialTab() {
+	const capability = { requests: "requests", receiving: "check_receipts", supplierReturns: "supplier_return_requests" }[props.initialTab];
+	if (capability && props.context.capabilities[capability] && !busy.value) tab.value = props.initialTab;
+}
 const busy = ref(false), panel = ref(null), viewport = ref({});
 let previousFocus;
 function close() { if (!busy.value) emit("update:modelValue", false); }
@@ -46,7 +53,7 @@ function trapFocus(event) {
 	else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 }
 watch(() => props.modelValue, async (open) => {
-	if (open) { previousFocus = document.activeElement; fit(); await nextTick(); panel.value?.querySelector("button")?.focus(); }
+	if (open) { selectInitialTab(); previousFocus = document.activeElement; fit(); await nextTick(); panel.value?.querySelector("button")?.focus(); }
 	else if (previousFocus?.isConnected) previousFocus.focus();
 }, { immediate: true });
 onMounted(() => {

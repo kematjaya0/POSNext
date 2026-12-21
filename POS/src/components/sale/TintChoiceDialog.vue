@@ -30,6 +30,7 @@
 				<Button
 					theme="blue"
 					variant="solid"
+					class="m-primary"
 					data-test="tint-choice-same"
 					@click="answer('tinted')"
 				>

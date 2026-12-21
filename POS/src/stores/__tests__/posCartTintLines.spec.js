@@ -163,6 +163,31 @@ describe("one job for several cans (scenario 2)", () => {
 		expect([row.qty, row.custom_hpp_tinta, row.rate]).toEqual([4, 36000, 185000]);
 	});
 
+	it("the cart total counts the added can at the typed price, not the list price", () => {
+		addTinted("J1", 36000, 185000, 3);
+		expect(cart.subtotal).toBe(555000);
+		cart.addItem({ ...BASE }, 1, false, PROFILE);
+		cart.resolveTintChoice("tinted");
+		expect(cart.subtotal).toBe(740000);
+		expect(cart.grandTotal).toBe(740000);
+	});
+
+	it("a plain line without a typed price still totals at the list price", () => {
+		tintable.value = false;
+		cart.addItem({ ...BASE }, 1, false, PROFILE);
+		cart.addItem({ ...BASE }, 2, false, PROFILE);
+		expect(cart.invoiceItems[0].quantity).toBe(3);
+		expect(cart.subtotal).toBe(450000);
+	});
+
+	it("removing the joined line brings the total back to zero", () => {
+		const line = addTinted("J1", 36000, 185000, 3);
+		cart.addItem({ ...BASE }, 1, false, PROFILE);
+		cart.resolveTintChoice("tinted");
+		cart.removeItem(line.line_id, line.uom);
+		expect(cart.subtotal).toBe(0);
+	});
+
 	it("cancelling the question adds nothing", () => {
 		addTinted("J1", 12000, 185000);
 		cart.addItem({ ...BASE }, 1, false, PROFILE);

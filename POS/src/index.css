@@ -787,6 +787,30 @@ body.pos-mobile-ui .cart-mobile .cart-checkout-btn:not(:disabled) {
 	box-shadow: none;
 }
 
+/* Phone: the main button of a dialog (Tinta, warna kaleng) and the Tinta / Add On buttons of a
+   cart line use the app colours; the desktop cashier keeps frappe-ui blue. */
+body.pos-mobile-ui .m-primary:not(:disabled) {
+	background: #b83a23 !important;
+	color: #fff !important;
+}
+body.pos-mobile-ui .m-primary:not(:disabled):active {
+	background: #9a301d !important;
+}
+body.pos-mobile-ui .m-input:focus {
+	border-color: #dc4c31;
+	outline: none;
+	box-shadow: 0 0 0 1px #dc4c31;
+}
+body.pos-mobile-ui .cart-line-action {
+	border-color: #f3c9bf;
+	background: #fbedea;
+	color: #b83a23;
+	min-height: 36px;
+}
+body.pos-mobile-ui .cart-line-action:active {
+	background: #f6dcd5;
+}
+
 /* T5.3: dialog close X */
 body.pos-mobile-ui .dialog-content .mb-6.justify-between > button {
 	min-width: 44px;

@@ -1649,7 +1649,7 @@
 									v-if="item.tinting || canTint(item)"
 									type="button"
 									@click.stop="$emit('edit-tinting', item)"
-									class="px-2.5 py-1 rounded-md border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 active:bg-blue-200 transition-colors"
+									class="cart-line-action px-2.5 py-1 rounded-md border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 active:bg-blue-200 transition-colors"
 								>
 									{{ item.tinting ? __("Edit Tinta") : __("+ Tinta") }}
 								</button>
@@ -1657,7 +1657,7 @@
 									v-if="item.addons?.length || hasAddons(item)"
 									type="button"
 									@click.stop="$emit('edit-addons', item)"
-									class="px-2.5 py-1 rounded-md border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 active:bg-blue-200 transition-colors"
+									class="cart-line-action px-2.5 py-1 rounded-md border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 active:bg-blue-200 transition-colors"
 								>
 									{{ item.addons?.length ? __("Edit Add On") : __("+ Add On") }}
 								</button>

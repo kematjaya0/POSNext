@@ -354,13 +354,14 @@ export function useInvoice() {
 		}
 
 		if (existingItem) {
-			// Store old values before update for incremental cache adjustment
-			// Use price_list_rate for subtotal calculations (before discount)
-			// IMPORTANT: Calculate oldAmount using same rounding as cache to ensure consistency
-			const oldPriceListRate = existingItem.price_list_rate || existingItem.rate;
-			const oldAmount = roundCurrency(
-				existingItem.quantity * roundCurrency(oldPriceListRate)
-			);
+			// Store old values before update for incremental cache adjustment.
+			// Same rate as the cache uses elsewhere: the typed price on a line whose
+			// price was edited (a tinted can), otherwise price_list_rate.
+			const effectiveRate =
+				existingItem.is_rate_manually_edited === 1
+					? existingItem.rate
+					: existingItem.price_list_rate || existingItem.rate;
+			const oldAmount = roundCurrency(existingItem.quantity * roundCurrency(effectiveRate));
 			const oldTax = existingItem.tax_amount || 0;
 			const oldDiscount = existingItem.discount_amount || 0;
 
@@ -382,10 +383,8 @@ export function useInvoice() {
 			recalculateItem(existingItem);
 
 			// Update cache incrementally (new values - old values)
-			// Use rounded price_list_rate for subtotal to match ERPNext
-			const priceListRate = existingItem.price_list_rate || existingItem.rate;
 			_cachedSubtotal.value +=
-				roundCurrency(existingItem.quantity * roundCurrency(priceListRate)) - oldAmount;
+				roundCurrency(existingItem.quantity * roundCurrency(effectiveRate)) - oldAmount;
 			_cachedTotalTax.value += (existingItem.tax_amount || 0) - oldTax;
 			_cachedTotalDiscount.value += (existingItem.discount_amount || 0) - oldDiscount;
 			return existingItem;

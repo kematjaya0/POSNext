@@ -4,6 +4,15 @@
 		data-test="step-hitung"
 	>
 		<div class="flex flex-col gap-2.5">
+			<div
+				v-if="ditolak && ditolak.alasan"
+				role="alert"
+				class="flex flex-col gap-1 rounded-xl border border-[#F4C7BC] bg-[#FDF1EE] px-4 py-3 text-[#B42318]"
+				data-test="hitung-ulang-alasan"
+			>
+				<p class="m-0 text-sm font-bold">{{ __("{0} minta hitung ulang", [ditolak.nama || __("Kepala Toko")]) }}</p>
+				<p class="m-0 text-[15px] text-[#36414C]">{{ ditolak.alasan }}</p>
+			</div>
 			<h2 class="m-0 text-2xl font-extrabold text-[#1F2933]">{{ __("Hitung uang di laci") }}</h2>
 			<p class="m-0 text-[15px] text-[#5F6B76]">
 				{{ __("Hitung semua uang tunai di laci, termasuk modal awal. Angka seharusnya baru tampil di langkah berikutnya.") }}
@@ -44,6 +53,7 @@ defineProps({
 	modelValue: { type: String, default: "" },
 	held: { type: Object, default: () => ({ count: 0, total: 0 }) },
 	urutan: { type: String, default: "" },
+	ditolak: { type: Object, default: null },
 });
 const emit = defineEmits(["update:modelValue"]);
 

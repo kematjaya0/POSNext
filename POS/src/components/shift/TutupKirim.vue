@@ -139,7 +139,7 @@ const props = defineProps({
 	// Alasan permohonan HP belum bisa dikirim ("" = boleh); dihitung dialog.
 	alasanHp: { type: String, default: "" },
 });
-const emit = defineEmits(["update:catatan", "granted", "batal-setuju", "hitung-ulang", "buka-menunggu", "status-hp"]);
+const emit = defineEmits(["update:catatan", "granted", "batal-setuju", "hitung-ulang", "buka-menunggu", "status-hp", "ditolak-hp"]);
 
 const penyetuju = ref([]);
 const adaPenyetujuCabang = ref(false);
@@ -200,8 +200,16 @@ const nilaiAda = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 async function muatHp() {
 	try {
 		const data = (await call("nextend.tutup_shift.status_permohonan", { opening_shift: props.openingShift })) || {};
+		const sebelumnya = hp.value.status;
 		hp.value = data;
-		if (data.status === "Disetujui" && !props.grant) {
+		if (data.status === "Ditolak" && sebelumnya === "Menunggu") {
+			// Kepala Toko minta hitung ulang dari HP: kasir kembali ke langkah 1 dengan alasannya.
+			emit("ditolak-hp", {
+				oleh: data.diputuskan_oleh || "",
+				nama: data.diputuskan_oleh_nama || data.diputuskan_oleh || "",
+				alasan: data.alasan || "",
+			});
+		} else if (data.status === "Disetujui" && !props.grant) {
 			emit("granted", { cara: "hp", token: "", user: data.diputuskan_oleh, nama: data.diputuskan_oleh_nama || data.diputuskan_oleh, berlakuSampai: Number.MAX_SAFE_INTEGER });
 		} else if (data.status !== "Disetujui" && props.grant?.cara === "hp") {
 			emit("batal-setuju");

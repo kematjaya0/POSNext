@@ -37,6 +37,7 @@
 						v-model="totalText"
 						:held="heldApprovals"
 						:urutan="labelCompany(pertama)"
+						:ditolak="ditolakHp"
 					/>
 					<TutupRingkasan
 						v-else-if="step === 1"
@@ -72,6 +73,7 @@
 						@granted="(g) => (grant = g)"
 						@batal-setuju="grant = null"
 						@status-hp="(s) => (statusHp = s)"
+						@ditolak-hp="mintaHitungUlangHp"
 						@hitung-ulang="hitungUlang"
 						@buka-menunggu="emit('open-menunggu')"
 					/>
@@ -308,6 +310,11 @@ const totalText = ref("");
 const catatan = ref("");
 const grant = ref(null);
 const statusHp = ref("");
+// Alasan "Minta hitung ulang" dari HP Kepala Toko; tampil di langkah 1 sampai kasir mengajukan lagi.
+const ditolakHp = ref(null);
+watch(statusHp, (s) => {
+	if (s === "Menunggu" || s === "Disetujui") ditolakHp.value = null;
+});
 
 const companies = computed(() => closingData.value?.companies || []);
 const cashMode = computed(() => closingData.value?.cash_mode || "Cash");
@@ -388,6 +395,9 @@ watch([totalTunai, catatan], () => {
 async function pulihPermohonan() {
 	try {
 		const p = (await call("nextend.tutup_shift.status_permohonan", { opening_shift: props.openingShift })) || {};
+		if (p.status === "Ditolak" && p.alasan) {
+			ditolakHp.value = { oleh: p.diputuskan_oleh || "", nama: p.diputuskan_oleh_nama || p.diputuskan_oleh || "", alasan: p.alasan };
+		}
 		if (!["Menunggu", "Disetujui"].includes(p.status) || !companies.value.length) return;
 		totalText.value = tulisRupiah(p.total_tunai);
 		catatan.value = p.catatan_selisih || "";
@@ -398,7 +408,14 @@ async function pulihPermohonan() {
 	}
 }
 
-async function hitungUlang() {
+async function mintaHitungUlangHp(d) {
+	ditolakHp.value = d;
+	await hitungUlang(d.oleh);
+}
+
+async function hitungUlang(mintaOleh) {
+	// Tombol di kasir (tanpa HP): alasan HP yang lama tidak berlaku lagi.
+	if (typeof mintaOleh !== "string") ditolakHp.value = null;
 	// Hitung ulang membatalkan permohonan HP yang masih jalan (angkanya akan berubah).
 	await call("nextend.tutup_shift.batalkan_permohonan", { opening_shift: props.openingShift }).catch(() => {});
 	try {
@@ -406,6 +423,7 @@ async function hitungUlang() {
 			opening_shift: props.openingShift,
 			catatan: catatan.value,
 			selisih: hasil.value.difference,
+			...(typeof mintaOleh === "string" && mintaOleh ? { minta_oleh: mintaOleh } : {}),
 		});
 	} catch (error) {
 		console.warn("[tutup-shift] riwayat hitung ulang gagal disimpan", error);
@@ -434,6 +452,7 @@ watch(open, async (isOpen) => {
 		}, 60_000);
 
 		resetIsian();
+		ditolakHp.value = null;
 		// Refresh POS settings to get latest hideExpectedAmount value
 		await posSettingsStore.reloadSettings();
 		loadHeldApprovals();

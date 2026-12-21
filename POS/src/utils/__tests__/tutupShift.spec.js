@@ -89,6 +89,11 @@ describe("companyPenampung", () => {
 		expect(companyPenampung([pt, cv], "PT")).toBe("CV");
 		expect(companyPenampung([cv, pt], "PT")).toBe("CV");
 	});
+	it("profil tidak dikirim / tidak dikenal: company terakhir (CV)", () => {
+		expect(companyPenampung([pt, cv])).toBe("CV");
+		expect(companyPenampung([pt, cv], "XX")).toBe("CV");
+		expect(bagiTunai(9121000, [pt, cv], "Cash")).toEqual({ PT: 6350000, CV: 2771000 });
+	});
 	it("hanya satu company: company itu", () => {
 		expect(companyPenampung([pt], "PT")).toBe("PT");
 		expect(companyPenampung([], "PT")).toBe(null);

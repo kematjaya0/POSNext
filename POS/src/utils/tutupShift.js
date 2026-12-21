@@ -34,12 +34,14 @@ export function tulisRupiah(nilai) {
 
 /**
  * Company yang menampung seluruh selisih tunai laci: selalu CV, yaitu company selain
- * company POS Profile (keputusan user 2026-12-21). Hanya satu company = company itu.
- * Sama dengan `company_penampung` di tutup_shift.py.
+ * company POS Profile (keputusan user 2026-12-21). Hanya satu company = company itu;
+ * profil tidak dikenal = company terakhir di daftar. Sama dengan `company_penampung` di tutup_shift.py.
  */
 export function companyPenampung(companies, companyProfil = null) {
 	const nama = companies.map((c) => c.company);
-	return nama.find((n) => n !== companyProfil) ?? nama[0] ?? null;
+	// Profil tidak dikenal: company terakhir di daftar (urutan data PT lalu CV).
+	if (!nama.includes(companyProfil)) return nama[nama.length - 1] ?? null;
+	return nama.find((n) => n !== companyProfil) ?? companyProfil;
 }
 
 /**

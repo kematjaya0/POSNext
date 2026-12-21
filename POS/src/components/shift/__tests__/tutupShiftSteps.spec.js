@@ -191,6 +191,25 @@ describe("TutupHitung (langkah 1)", () => {
 	});
 });
 
+describe("TutupHitung: alasan hitung ulang dari HP Kepala Toko", () => {
+	it("menampilkan nama dan alasan", () => {
+		const w = mount(TutupHitung, {
+			props: { modelValue: "", urutan: "CV", ditolak: { nama: "Bu Kepala", alasan: "Uang receh belum dihitung" } },
+		});
+		expect(teks(w, "hitung-ulang-alasan")).toContain("Bu Kepala minta hitung ulang");
+		expect(teks(w, "hitung-ulang-alasan")).toContain("Uang receh belum dihitung");
+	});
+	it("tanpa penolakan atau alasan kosong: tidak ada kotak", () => {
+		expect(mount(TutupHitung, { props: { modelValue: "" } }).find('[data-test="hitung-ulang-alasan"]').exists()).toBe(false);
+		const w = mount(TutupHitung, { props: { modelValue: "", ditolak: { nama: "X", alasan: "" } } });
+		expect(w.find('[data-test="hitung-ulang-alasan"]').exists()).toBe(false);
+	});
+	it("nama kosong: pakai Kepala Toko", () => {
+		const w = mount(TutupHitung, { props: { modelValue: "", ditolak: { alasan: "Hitung lagi" } } });
+		expect(teks(w, "hitung-ulang-alasan")).toContain("Kepala Toko minta hitung ulang");
+	});
+});
+
 describe("ShiftSteps (4 langkah)", () => {
 	const steps = [
 		{ key: "hitung", label: "Hitung uang", sub: "Belum diisi" },
@@ -257,6 +276,40 @@ describe("TutupKirim", () => {
 		await flushPromises();
 		expect(w.find('[data-test="catatan-wajib"]').exists()).toBe(false);
 		expect(w.text()).toContain("tidak ada selisih");
+	});
+	it("Menunggu lalu Ditolak dari HP: kirim ditolak-hp sekali dengan alasan", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		let status = { status: "Menunggu" };
+		call.mockImplementation(async (url = "") => {
+			if (url.endsWith("penyetuju")) return { penyetuju: [{ user: "kt@x", full_name: "Kepala" }], pin_length: 4 };
+			if (url.endsWith("status_permohonan")) return status;
+			return {};
+		});
+		const w = mount(TutupKirim, {
+			props: { openingShift: "S-1", totalTunai: 1, hasil: { adaSelisih: false, difference: 0 }, kartu: kartuDari(9620000), labelCompany: label },
+		});
+		await flushPromises();
+		expect(w.emitted("ditolak-hp")).toBeUndefined();
+		status = { status: "Ditolak", alasan: "Receh belum dihitung", diputuskan_oleh: "kt@x", diputuskan_oleh_nama: "Kepala" };
+		vi.advanceTimersByTime(4000);
+		await flushPromises();
+		expect(w.emitted("ditolak-hp")).toEqual([[{ oleh: "kt@x", nama: "Kepala", alasan: "Receh belum dihitung" }]]);
+		vi.advanceTimersByTime(8000);
+		await flushPromises();
+		expect(w.emitted("ditolak-hp")).toHaveLength(1);
+		vi.useRealTimers();
+	});
+	it("sudah Ditolak saat layar dibuka: tidak kirim ulang ditolak-hp", async () => {
+		call.mockImplementation(async (url = "") => {
+			if (url.endsWith("penyetuju")) return { penyetuju: [], pin_length: 4 };
+			if (url.endsWith("status_permohonan")) return { status: "Ditolak", alasan: "x" };
+			return {};
+		});
+		const w = mount(TutupKirim, {
+			props: { openingShift: "S-1", totalTunai: 1, hasil: { adaSelisih: false, difference: 0 }, kartu: kartuDari(9620000), labelCompany: label },
+		});
+		await flushPromises();
+		expect(w.emitted("ditolak-hp")).toBeUndefined();
 	});
 	it("permohonan HP ditolak: alasan penolak tampil", async () => {
 		call.mockImplementation(async (url = "") => {

@@ -153,6 +153,18 @@ async function fillDelivery(wrapper, index = 0, number = "SJ-001") {
 }
 
 describe("Permintaan mobile", () => {
+	it("memakai tambahan tujuan MR tanpa mengubah gudang proses lain", async () => {
+		const extra = { ...context.warehouses[0], name: "WH-U", warehouse_name: "Gudang U" }
+		const scopedContext = { ...context, request_warehouses: [...context.warehouses, extra] }
+		const wrapper = create(RequestPanel, { context: scopedContext })
+		await requestDraft(wrapper)
+		await wrapper.get('[data-test="request-warehouse"]').setValue("WH-U")
+		await wrapper.get("#ops-request-form").trigger("submit")
+		await flushPromises()
+		expect(mocks.send).toHaveBeenCalledWith("api.create_request", expect.objectContaining({ warehouse: "WH-U" }))
+		expect(scopedContext.warehouses.map(w => w.name)).toEqual(["WH-A"])
+	})
+
 	it("mengirim gudang, tanggal, satuan pilihan dan angka Indonesia tanpa harga", async () => {
 		const wrapper = create(RequestPanel)
 		await requestDraft(wrapper)

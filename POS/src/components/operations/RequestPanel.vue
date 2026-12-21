@@ -46,7 +46,7 @@
 				<form v-else-if="view === 'edit' && draft" ref="form" id="ops-request-form" novalidate class="ops-stack" @submit.prevent="submit">
 					<fieldset class="ops-stack" :disabled="busy || frozen">
 						<label class="ops-field">{{ __("Gudang tujuan") }}
-							<select v-model="draft.warehouse" data-test="request-warehouse" :aria-invalid="!!errors.warehouse"><option value="">{{ __("Pilih gudang tujuan") }}</option><option v-for="w in context.warehouses" :key="w.name" :value="w.name">{{ w.warehouse_group_label }} · {{ w.warehouse_name }} ({{ w.company }})</option></select>
+							<select v-model="draft.warehouse" data-test="request-warehouse" :aria-invalid="!!errors.warehouse"><option value="">{{ __("Pilih gudang tujuan") }}</option><option v-for="w in requestWarehouses" :key="w.name" :value="w.name">{{ w.warehouse_group_label }} · {{ w.warehouse_name }} ({{ w.company }})</option></select>
 							<span v-if="errors.warehouse" class="ops-error">{{ errors.warehouse }}</span>
 						</label>
 						<label class="ops-field">{{ __("Tanggal dibutuhkan") }}<input v-model="draft.date" data-test="request-date" type="date" :min="context.today" :aria-invalid="!!errors.date" /><span v-if="errors.date" class="ops-error">{{ errors.date }}</span></label>
@@ -77,12 +77,13 @@
 </template>
 
 <script setup>
-import { nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { formatAngkaId, parseAngkaId } from "@/utils/angkaId";
 import { newRequestKey, operationError, purchasing, requestStatus, sendOperation } from "@/utils/purchasingOperations";
 
 const props = defineProps({ active: Boolean, context: { type: Object, required: true }, offline: Boolean, defaultWarehouse: String });
 const emit = defineEmits(["busy"]);
+const requestWarehouses = computed(() => props.context.request_warehouses || props.context.warehouses);
 const view = ref("list"), rows = ref([]), hasMore = ref(false), query = ref(""), status = ref("all"), detail = ref(null);
 const draft = ref(null), errors = ref({}), error = ref(""), success = ref(""), loading = ref(false), busy = ref(false), frozen = ref(false), form = ref(null);
 const itemQuery = ref(""), results = ref([]), searching = ref(false), searchError = ref(""), hint = ref("");
@@ -112,7 +113,7 @@ async function openDetail(row) {
 }
 function startRequest() {
 	if (!draft.value) {
-		const allowed = props.context.warehouses;
+		const allowed = requestWarehouses.value;
 		const warehouse = allowed.find(w => w.name === props.defaultWarehouse)?.name || (allowed.length === 1 ? allowed[0].name : "");
 		draft.value = { warehouse, date: props.context.today, items: [], request_key: newRequestKey() };
 	}
@@ -147,7 +148,7 @@ async function submit() {
 	if (busy.value || props.offline) return;
 	error.value = ""; errors.value = {};
 	const data = draft.value, items = [];
-	if (!props.context.warehouses.some(w => w.name === data.warehouse)) errors.value.warehouse = __("Pilih gudang tujuan.");
+	if (!requestWarehouses.value.some(w => w.name === data.warehouse)) errors.value.warehouse = __("Pilih gudang tujuan.");
 	if (!data.date || data.date < props.context.today) errors.value.date = __("Pilih tanggal hari ini atau sesudahnya.");
 	if (!data.items.length) errors.value.items = __("Tambahkan setidaknya satu barang.");
 	for (const row of data.items) {

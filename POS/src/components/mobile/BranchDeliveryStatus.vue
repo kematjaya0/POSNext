@@ -1,5 +1,5 @@
 <template>
-	<div class="flex flex-col gap-3 p-4" data-test="branch-delivery-status">
+	<div class="mobile-queue-page flex flex-col gap-3 p-4 text-sm" data-test="branch-delivery-status">
 		<form class="flex items-end gap-2" role="search" @submit.prevent="load">
 			<label class="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium">
 				{{ __("Cari kiriman") }}
@@ -22,10 +22,10 @@
 		</p>
 		<ul v-else class="flex flex-col gap-2">
 			<li v-for="row in rows" :key="row.name" class="rounded-xl border border-gray-200 bg-white p-3">
-				<div class="flex flex-wrap items-start justify-between gap-2">
-					<span class="break-words text-sm font-semibold">{{ row.customer_name }}</span>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<span class="min-w-0 flex-1 break-words text-sm font-semibold">{{ row.customer_name }}</span>
 					<span
-						class="rounded-full px-2 py-1 text-xs font-semibold"
+						class="inline-flex shrink-0 items-center rounded-full px-2 py-1 text-xs font-semibold"
 						:class="statusClasses[row.status] || 'bg-gray-100 text-gray-700'"
 					>
 						{{ __(row.status) }}

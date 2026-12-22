@@ -58,9 +58,9 @@
 /* Phone (SPG / Kepala Toko): same look as the other phone pages - tokens in index.css
    (text #36414C, muted #5F6B78, page #F5F6F8, line #ECEEF1, accent #DC4C31, button #B83A23, tint #FBEDEA).
    Desktop/cashier keeps the blue frappe-ui look above. */
-body.pos-mobile-ui .ops-screen { background:#f5f6f8; color:#36414c; font-size:14px; }
+body.pos-mobile-ui .ops-screen { background:#f5f6f8; color:#36414c; font-size:13px; line-height:1.4; }
 body.pos-mobile-ui .ops-screen .ops-header { justify-content:flex-start; gap:4px; min-height:52px; padding:0 8px; padding-top:env(safe-area-inset-top); border-bottom-color:#eceef1; }
-body.pos-mobile-ui .ops-screen .ops-header strong { font-size:16px; font-weight:600; }
+body.pos-mobile-ui .ops-screen .ops-header strong { font-size:14px; font-weight:600; }
 body.pos-mobile-ui .ops-screen .ops-back { width:44px; padding:0; border:0; background:transparent; color:#36414c; }
 body.pos-mobile-ui .ops-screen .ops-back-icon { display:block; }
 body.pos-mobile-ui .ops-screen .ops-back-text { display:none; }
@@ -71,13 +71,20 @@ body.pos-mobile-ui .ops-screen .ops-scroll { padding:16px; }
 body.pos-mobile-ui .ops-screen .ops-button { min-height:44px; border-color:#d9dde3; border-radius:12px; color:#36414c; }
 body.pos-mobile-ui .ops-screen .ops-primary,body.pos-mobile-ui .ops-screen .ops-panel .ops-button[aria-pressed=true]:not(.ops-verdict-match):not(.ops-verdict-excess) { background:#dc4c31; border-color:#dc4c31; color:#fff; font-weight:600; }
 body.pos-mobile-ui .ops-screen .ops-primary:active { background:#b83a23; border-color:#b83a23; }
-body.pos-mobile-ui .ops-screen .ops-card { border-color:#eceef1; border-radius:16px; padding:16px; }
-body.pos-mobile-ui .ops-screen .ops-field input,body.pos-mobile-ui .ops-screen .ops-field select,body.pos-mobile-ui .ops-screen .ops-field textarea,body.pos-mobile-ui .ops-screen .ops-search { min-height:48px; border-color:#d9dde3; border-radius:12px; padding:10px 12px; color:#36414c; }
-body.pos-mobile-ui .ops-screen .ops-muted { color:#5f6b78; font-size:13px; }
-body.pos-mobile-ui .ops-screen .ops-error { font-size:13px; }
-body.pos-mobile-ui .ops-screen .ops-notice { font-size:13px; }
+body.pos-mobile-ui .ops-screen .ops-card { border-color:#eceef1; border-radius:12px; padding:12px; }
+body.pos-mobile-ui .ops-screen .ops-field input,body.pos-mobile-ui .ops-screen .ops-field select,body.pos-mobile-ui .ops-screen .ops-field textarea,body.pos-mobile-ui .ops-screen .ops-search { min-height:44px; border-color:#d9dde3; border-radius:12px; padding:8px 12px; color:#36414c; font-size:inherit; line-height:inherit; }
+body.pos-mobile-ui .ops-screen .ops-muted { color:#5f6b78; font-size:12px; }
+body.pos-mobile-ui .ops-screen .ops-error { font-size:12px; }
+body.pos-mobile-ui .ops-screen .ops-notice { font-size:12px; }
 body.pos-mobile-ui .ops-screen .ops-badge { background:#fbedea; color:#8f2c1a; border-radius:999px; padding:3px 8px; }
 body.pos-mobile-ui .ops-screen a { color:#b83a23; }
 body.pos-mobile-ui .ops-screen .ops-button:focus-visible,body.pos-mobile-ui .ops-screen input:focus-visible,body.pos-mobile-ui .ops-screen select:focus-visible,body.pos-mobile-ui .ops-screen textarea:focus-visible { outline-color:#f1c2b8; }
 body.pos-mobile-ui .ops-screen .ops-footer { border-top-color:#eceef1; padding:12px 16px; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
-body.pos-mobile-ui .ops-screen .ops-footer .ops-primary { min-height:48px; font-size:16px; }
+body.pos-mobile-ui .ops-screen .ops-footer .ops-primary { min-height:44px; font-size:inherit; }
+
+body.pos-mobile-ui .ops-screen h1 { font-size:14px; }
+body.pos-mobile-ui .ops-screen h2 { font-size:13px; }
+body.pos-mobile-ui .ops-screen .ops-content { gap:12px; }
+
+body.pos-mobile-ui .ops-screen :is(h1,h2,p,label,strong,span,button) { line-height:1.4; }
+body.pos-mobile-ui .ops-screen .ops-badge { display:inline-flex; align-items:center; }

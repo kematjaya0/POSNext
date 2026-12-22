@@ -11,6 +11,7 @@
 			:applied-offers="[]"
 			:warehouses="[]"
 		/>
+		<Toast />
 	</div>
 	<div v-else class="flex h-full flex-col">
 		<MobileShell role="spg" :active="tab" :title="tab === 'pesanan' ? 'Pesanan Saya' : 'Jual'" @navigate="go">
@@ -40,6 +41,7 @@
 						@edit-tinting="openTinting"
 						@proceed-to-payment="saveOpen = true"
 						@remove-item="(c, u) => cart.removeItem(c, u)"
+						@update-quantity="(c, q, u) => cart.updateItemQuantity(c, q, u)"
 					/>
 				</div>
 			</div>
@@ -52,7 +54,7 @@
 			</template>
 		</MobileShell>
 		<TintChoiceDialog :pending="cart.pendingTintChoice" @answer="(c) => cart.resolveTintChoice(c)" />
-		<TintingDialog v-model="tintOpen" :item="tintItem" currency="IDR" @save="onTintSaved" />
+		<TintingDialog v-model="tintOpen" :item="tintItem" :lines="cart.invoiceItems" currency="IDR" @save="onTintSaved" />
 		<SpgSaveOrderDialog
 			v-model="saveOpen"
 			mobile
@@ -72,6 +74,8 @@
 	</div>
 </template>
 <script setup>
+import Toast from "/src/components/common/Toast.vue";
+import { useToast } from "/src/composables/useToast";
 import MobileShell from "/src/components/mobile/MobileShell.vue";
 import SpgOrdersPage from "/src/components/mobile/SpgOrdersPage.vue";
 import InvoiceCart from "/src/components/sale/InvoiceCart.vue";
@@ -82,12 +86,15 @@ import TintingDialog from "/src/components/sale/TintingDialog.vue";
 import { formatCurrency } from "/src/utils/currency";
 import { refreshAddonCatalog } from "/src/utils/itemAddons";
 import { usePOSCartStore } from "/src/stores/posCart";
+import { useCustomerSearchStore } from "/src/stores/customerSearch";
 import { usePOSUIStore } from "/src/stores/posUI";
 import { ref, onMounted } from "vue";
 
 document.body.classList.add("pos-mobile-ui");
 const cart = usePOSCartStore();
 const ui = usePOSUIStore();
+// Without a server the cart search would spin until customers are loaded
+useCustomerSearchStore().allCustomers = [{ name: "C1", customer_name: "Ibu Ratna Wulandari" }];
 const cashier = location.hash.includes("cashier");
 const tab = ref("jual");
 const tintOpen = ref(false);
@@ -116,5 +123,5 @@ async function onTintSaved(tinting, rate = null) {
 function pickCustomer() { window.__pick?.(); }
 function onSave(payload) { window.__saved?.(payload); }
 // Hooks for the screenshot driver (customer picker and order result are not part of this harness)
-window.__fx = { cart, ui, setCustomer: (c) => (cart.customer = c), setSplit: (s) => (split.value = s), setDiscount: (d, n) => { discount.value = d; offerCount.value = n; }, showSaved: (h) => { highlight.value = h; saveOpen.value = false; tab.value = "pesanan"; }, tab, saveOpen };
+window.__fx = { cart, ui, showError: useToast().showError, setCustomer: (c) => (cart.customer = c), setSplit: (s) => (split.value = s), setDiscount: (d, n) => { discount.value = d; offerCount.value = n; }, showSaved: (h) => { highlight.value = h; saveOpen.value = false; tab.value = "pesanan"; }, tab, saveOpen };
 </script>

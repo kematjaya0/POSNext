@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const catalogData = { value: null };
 vi.mock("@/utils/apiWrapper", () => ({ call: vi.fn(async () => catalogData.value) }));
@@ -12,6 +12,7 @@ import {
 	isTintable,
 	refreshAddonCatalog,
 } from "@/utils/itemAddons";
+import { setSessionBranch } from "@/utils/sessionBranch";
 
 // Shaped like nextend.item_addon.get_addon_catalog.
 const CATALOG = {
@@ -195,5 +196,56 @@ describe("isOpenPriceItem", () => {
 		const { open_price_items: _o, ...old } = CATALOG;
 		await loadCatalog(old);
 		expect(isOpenPriceItem("BASE-X")).toBe(false);
+	});
+});
+
+describe("tinta in the branch of the line's warehouse", () => {
+	// PT and CV are one branch, LAIN another; ink is recorded in PT only
+	const BRANCHES = { PT: "Utama", CV: "Utama", LAIN: "Cabang Lain" };
+	const catalog = (extra = {}) => ({
+		...CATALOG,
+		warehouse_groups: BRANCHES,
+		bins: { "PRP-YEL": ["PT"] },
+		...extra,
+	});
+	const row = (warehouse) => base({ item_code: "BASE-Y", warehouse });
+	const codes = (warehouse) => getAvailableAddons(row(warehouse)).items.map((i) => i.item_code);
+
+	afterEach(() => setSessionBranch([]));
+
+	it("offers it to a CV row and a PT row alike", async () => {
+		await loadCatalog(catalog());
+		for (const warehouse of ["PT", "CV"]) {
+			expect(codes(warehouse)).toEqual(["PRP-YEL"]);
+			expect(getAvailableAddons(row(warehouse)).groups).toEqual(["Tinta Propan"]);
+			expect(isTintable(row(warehouse))).toBe(true);
+		}
+	});
+
+	it("works the other way round: ink in CV, base in PT", async () => {
+		await loadCatalog(catalog({ bins: { "PRP-YEL": ["CV"] } }));
+		expect(isTintable(row("PT"))).toBe(true);
+	});
+
+	it("not from another branch, and not for a warehouse without one", async () => {
+		await loadCatalog(catalog());
+		expect(isTintable(row("LAIN"))).toBe(false);
+		expect(isTintable(row("SENDIRI"))).toBe(false);
+		await loadCatalog(catalog({ bins: { "PRP-YEL": ["SENDIRI"] } }));
+		expect(isTintable(row("SENDIRI"))).toBe(true);
+	});
+
+	it("two brands over the branch are not tintable", async () => {
+		await loadCatalog(catalog({ bins: { "PRP-YEL": ["PT"], "AVN-BLK": ["CV"] } }));
+		expect(isTintable(row("CV"))).toBe(false);
+	});
+
+	it("a catalog cached before branches uses the session's branch", async () => {
+		const { warehouse_groups: _groups, ...old } = catalog();
+		await loadCatalog(old);
+		expect(isTintable(row("CV"))).toBe(false);
+		setSessionBranch(["PT", "CV"]);
+		expect(isTintable(row("CV"))).toBe(true);
+		expect(isTintable(row("LAIN"))).toBe(false);
 	});
 });

@@ -152,7 +152,7 @@ describe("one job for several cans (scenario 2)", () => {
 
 		cart.addItem({ ...BASE }, 1, false, PROFILE);
 		expect(cart.pendingTintChoice).not.toBeNull();
-		const joined = cart.resolveTintChoice("tinted");
+		const joined = cart.resolveTintChoice(cart.invoiceItems.find((i) => i.tinting).line_id);
 
 		expect(joined.line_id).toBe(line.line_id);
 		expect(cart.invoiceItems).toHaveLength(1);
@@ -167,7 +167,7 @@ describe("one job for several cans (scenario 2)", () => {
 		addTinted("J1", 36000, 185000, 3);
 		expect(cart.subtotal).toBe(555000);
 		cart.addItem({ ...BASE }, 1, false, PROFILE);
-		cart.resolveTintChoice("tinted");
+		cart.resolveTintChoice(cart.invoiceItems.find((i) => i.tinting).line_id);
 		expect(cart.subtotal).toBe(740000);
 		expect(cart.grandTotal).toBe(740000);
 	});
@@ -183,7 +183,7 @@ describe("one job for several cans (scenario 2)", () => {
 	it("removing the joined line brings the total back to zero", () => {
 		const line = addTinted("J1", 36000, 185000, 3);
 		cart.addItem({ ...BASE }, 1, false, PROFILE);
-		cart.resolveTintChoice("tinted");
+		cart.resolveTintChoice(cart.invoiceItems.find((i) => i.tinting).line_id);
 		cart.removeItem(line.line_id, line.uom);
 		expect(cart.subtotal).toBe(0);
 	});
@@ -316,5 +316,51 @@ describe("a tinted line is not merged by a unit change", () => {
 		tinted.item_uoms = [{ uom: "Liter", conversion_factor: 1 }];
 		await cart.changeItemUOM(tinted.line_id, "Liter", "Nos");
 		expect(cart.invoiceItems).toHaveLength(2);
+	});
+});
+
+describe("the colour question names the line", () => {
+	const ask = () => {
+		cart.addItem({ ...BASE }, 1, false, PROFILE);
+		return cart.pendingTintChoice;
+	};
+	const state = () => cart.invoiceItems.map((l) => [l.tinting.job, l.quantity]);
+
+	it("offers one, two, then three tinted lines and adds to the chosen one only", () => {
+		const first = addTinted("1001", 12000, 185000);
+		expect(ask().lines.map((l) => l.line_id)).toEqual([first.line_id]);
+		cart.resolveTintChoice(first.line_id);
+		expect(state()).toEqual([["1001", 2]]);
+
+		const second = addTinted("1002", 31000, 210000, 1, "new");
+		expect(ask().lines).toHaveLength(2);
+		cart.resolveTintChoice(first.line_id);
+		expect(state()).toEqual([["1001", 3], ["1002", 1]]);
+
+		addTinted("1003", 9000, 200000, 1, "new");
+		expect(ask().lines).toHaveLength(3);
+		cart.resolveTintChoice(second.line_id);
+		expect(state()).toEqual([["1001", 3], ["1002", 2], ["1003", 1]]);
+		// each can at the price typed on its own line
+		expect(cart.subtotal).toBe(3 * 185000 + 2 * 210000 + 200000);
+		expect(cart.grandTotal).toBe(cart.subtotal);
+	});
+
+	it("cancel adds nothing", () => {
+		addTinted("1001", 12000, 185000);
+		addTinted("1002", 31000, 210000, 1, "new");
+		ask();
+		cart.resolveTintChoice(null);
+		expect(state()).toEqual([["1001", 1], ["1002", 1]]);
+		expect(cart.subtotal).toBe(395000);
+	});
+
+	it("adds nothing when the chosen line is gone", () => {
+		const first = addTinted("1001", 12000, 185000);
+		addTinted("1002", 31000, 210000, 1, "new");
+		ask();
+		cart.removeItem(first.line_id, "Nos");
+		expect(cart.resolveTintChoice(first.line_id)).toBeNull();
+		expect(state()).toEqual([["1002", 1]]);
 	});
 });

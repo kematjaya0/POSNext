@@ -355,8 +355,11 @@ def _split_row(row, warehouses, remaining, whole_uoms):
 		if index:
 			# The add on key must stay unique in an invoice; add ons and the
 			# tinting of a tinted base (one machine job) follow the first chunk.
+			job = new_row.get("custom_tinting_job") or new_row.get("custom_job_potongan")
 			for field in ("custom_addon_key", "custom_hpp_tinta", "custom_tinting_job"):
 				new_row.pop(field, None)
+			if job:
+				new_row["custom_job_potongan"] = job
 		rows.append(new_row)
 	return rows
 

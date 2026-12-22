@@ -10,6 +10,7 @@ import { generateUUID } from "@/utils/offline/uuid";
 import { saleRowKey } from "@/utils/saleSplit";
 import { getSelectedUomPrice } from "@/utils/itemPricing";
 import { localIso } from "@/utils/tanggal";
+import { checkPosOrderLines, groupPosOrderRows } from "@/utils/posOrderLines";
 
 const log = logger.create("Invoice");
 
@@ -337,16 +338,20 @@ export function useInvoice() {
 	/**
 	 * Add `quantity` of an item. One line per item + UOM, except that a tinted can
 	 * (own machine job, HPP tinta and price) never shares a line with plain cans or
-	 * with another job. `options.into`: "tinted" adds onto the last tinted line of
-	 * the item (same colour again); "new" always starts a new line (loading saved
-	 * invoices, "another colour").
-	 * @returns {Object} the line the quantity went to
+	 * with another job. `options.into`: the line_id of a tinted line of the item
+	 * adds onto that line only (same colour again); "new" always starts a new line
+	 * (loading saved invoices, "another colour").
+	 * @returns {Object|null} the line the quantity went to, null when the asked
+	 *   line is no longer in the cart
 	 */
 	function addItem(item, quantity = 1, options = {}) {
 		const itemUom = item.uom || item.stock_uom;
 		let existingItem;
-		if (options.into === "tinted") {
-			existingItem = tintedLinesOf(item.item_code, itemUom).at(-1);
+		if (options.into && options.into !== "new") {
+			existingItem = tintedLinesOf(item.item_code, itemUom).find(
+				(i) => i.line_id === options.into
+			);
+			if (!existingItem) return null;
 		} else if (options.into !== "new") {
 			existingItem = invoiceItems.value.find(
 				(i) => i.item_code === item.item_code && i.uom === itemUom && isPlainLine(i)
@@ -1118,6 +1123,24 @@ export function useInvoice() {
 		item.amount = netAmount; // Net amount for backend calculations
 	}
 
+	/** A manually edited (open) price replaces the list price, as in recalculateItem. */
+	function unitPriceOf(item) {
+		return item.is_rate_manually_edited === 1
+			? item.rate || 0
+			: item.price_list_rate || item.rate || 0;
+	}
+
+	/** The SPG order's own numbers for a loaded line, null once price, qty or discount change. */
+	function orderTerms(item) {
+		const terms = item.pos_order_terms;
+		const same =
+			terms &&
+			terms.price === unitPriceOf(item) &&
+			terms.qty === item.quantity &&
+			Math.abs(terms.discount_amount - (item.discount_amount || 0)) < 0.005;
+		return same ? terms : null;
+	}
+
 	/**
 	 * Compute the rate to send to ERPNext based on tax mode.
 	 * - Tax included in the price: gross rate (price - discount, before tax extraction)
@@ -1126,12 +1149,10 @@ export function useInvoice() {
 	 * across companies with different templates is billed right on each.
 	 */
 	function computeBackendRate(item) {
+		const terms = orderTerms(item);
+		if (terms) return terms.rate;
 		const qty = item.quantity || item.qty || 1;
-		// A manually edited (open) price replaces the list price, as in recalculateItem
-		const unitPrice =
-			item.is_rate_manually_edited === 1
-				? item.rate || 0
-				: item.price_list_rate || item.rate || 0;
+		const unitPrice = unitPriceOf(item);
 		const discountAmount = item.discount_amount || 0;
 
 		if ((item.tax_amount || 0) > (item.added_tax_amount || 0)) {
@@ -1192,7 +1213,9 @@ export function useInvoice() {
 			serial_no: item.serial_no,
 			use_serial_batch_fields: item.batch_no || item.serial_no ? 1 : 0,
 			conversion_factor: item.conversion_factor || 1,
-			discount_percentage: roundCurrency(item.discount_percentage || 0),
+			discount_percentage: roundCurrency(
+				orderTerms(item)?.discount_percentage ?? item.discount_percentage ?? 0
+			),
 			discount_amount: roundCurrency(item.discount_amount || 0),
 			pricing_rules: stringifyPricingRules(item.pricing_rules),
 			// Manual rate edit tracking for audit logging
@@ -1218,9 +1241,14 @@ export function useInvoice() {
 				const discount = Number(item.discount_amount) || 0;
 				let discountLeft = discount;
 				const addonRows = addonRowsForSubmission(item);
+				const asOrdered = Boolean(orderTerms(item));
 				item.pos_order_chunks.forEach((chunk, index) => {
 					const last = index === item.pos_order_chunks.length - 1;
-					const share = last ? discountLeft : roundCurrency((discount * chunk.qty) / total);
+					const share = asOrdered
+						? chunk.discount_amount || 0
+						: last
+							? discountLeft
+							: roundCurrency((discount * chunk.qty) / total);
 					discountLeft -= share;
 					const row = {
 						...mapRow(item, chunk.qty),
@@ -1230,6 +1258,9 @@ export function useInvoice() {
 					if (index === 0) {
 						Object.assign(row, tintingOf(item));
 						if (addonRows.length) row.custom_addon_key = item.addon_key;
+					} else if (item.tinting) {
+						// The job stays on the first chunk; this one only remembers it
+						row.custom_job_potongan = item.tinting.job;
 					}
 					out.push(row);
 				});
@@ -1739,7 +1770,20 @@ export function useInvoice() {
 	 * @param {Object} [options]
 	 * @param {boolean} [options.editable=false]
 	 */
-	function loadPosOrder(order, { editable = false } = {}) {
+	/**
+	 * The price the SPG typed. An order row's `rate` is what was billed, net of
+	 * the line discount (computeBackendRate), so the discount goes back on top.
+	 * `rate` was rounded to the sen: a result that close to whole rupiah is whole.
+	 */
+	function typedPrice(row, discount) {
+		const net = Number.parseFloat(row.rate) || 0;
+		if (!discount) return net;
+		const price = net + discount / row.qty;
+		const whole = Math.round(price);
+		return Math.abs(price - whole) <= 0.011 ? whole : roundCurrency(price);
+	}
+
+	function buildPosOrderItems(order, editable) {
 		const addonsByKey = {};
 		for (const row of order.items) {
 			if (row.addon_parent_key) {
@@ -1754,50 +1798,14 @@ export function useInvoice() {
 		}
 
 		// The order splits a line over warehouses (stock toko first); the cart
-		// keeps one line per item + UOM + machine job and pos_order_chunks the
-		// split, shown in the cart and submitted as is (formatItemsForSubmission).
-		// A row with a job starts that job's line; a row without one is a split
-		// chunk of the tinted line above it, unless it is marked `tanpa_tinta`
-		// (a plain can of an item also sold tinted). An edited order drops the
-		// split: its qty can change, so it is allocated again
-		const lines = new Map();
-		const lastTinted = new Map();
-		for (const row of order.items) {
-			if (row.addon_parent_key || (editable && row.is_free_item)) continue;
-			const qty = Number.parseFloat(row.qty) || 0;
-			const discount = Number.parseFloat(row.discount_amount) || 0;
-			const base = `${saleRowKey(row)}|${row.batch_no || ""}|${row.serial_no || ""}`;
-			let key = base;
-			if (row.tinting_job) {
-				key = `${base}|job:${row.tinting_job}`;
-				lastTinted.set(base, key);
-			} else if (Number(row.tanpa_tinta)) {
-				key = `${base}|plain`;
-			} else if (lastTinted.has(base)) {
-				key = lastTinted.get(base);
-			}
-			const line = lines.get(key);
-			if (line) {
-				line.qty += qty;
-				line.discount_amount += discount;
-				line.addon_key = line.addon_key || row.addon_key;
-				line.tinting_job = line.tinting_job || row.tinting_job;
-				line.hpp_tinta = line.hpp_tinta || row.hpp_tinta;
-				line.chunks.push({ warehouse: row.warehouse, qty });
-				line.kurang_stok = line.kurang_stok || Number(row.kurang_stok) || 0;
-			} else {
-				lines.set(key, {
-					...row,
-					qty,
-					discount_amount: discount,
-					chunks: [{ warehouse: row.warehouse, qty }],
-				});
-			}
-		}
-
-		invoiceItems.value = [...lines.values()].map((row) => {
+		// keeps one line per SPG cart line and pos_order_chunks the split, shown
+		// in the cart and submitted as is (formatItemsForSubmission). An edited
+		// order drops the split: its qty can change, so it is allocated again
+		return groupPosOrderRows(order.items, { editable }).map((row) => {
 			const priceListRate = Number.parseFloat(row.price_list_rate) || row.rate || 0;
 			const dropDiscount = editable && Boolean(row.pricing_rules);
+			// The order's discount total of the line (chunk shares added up)
+			const orderDiscount = roundCurrency(Number.parseFloat(row.discount_amount) || 0);
 			const item = {
 				line_id: newLineId(),
 				item_code: row.item_code,
@@ -1809,7 +1817,7 @@ export function useInvoice() {
 				discount_percentage: dropDiscount
 					? 0
 					: Number.parseFloat(row.discount_percentage) || 0,
-				discount_amount: dropDiscount ? 0 : row.discount_amount,
+				discount_amount: dropDiscount ? 0 : orderDiscount,
 				tax_amount: 0,
 				amount: 0,
 				uom: row.uom,
@@ -1845,15 +1853,53 @@ export function useInvoice() {
 				};
 			}
 			if (Number(row.is_rate_manually_edited)) {
-				item.rate = Number.parseFloat(row.rate) || 0;
+				item.rate = typedPrice(row, orderDiscount);
 				item.is_rate_manually_edited = 1;
 				item.original_rate = priceListRate;
 			}
+			// An amount that gives the order's rate wins over the 2-decimal
+			// percentage, which can be some rupiah off; recalculateItem then
+			// derives the exact percentage
+			const net = unitPriceOf(item) - item.discount_amount / item.quantity;
+			if (item.discount_amount && Math.abs(net - (Number.parseFloat(row.rate) || 0)) <= 0.011) {
+				item.discount_percentage = 0;
+			}
 			recalculateItem(item);
+			if (!editable && !item.is_free_item) {
+				// What the order bills, submitted as is while the line is unchanged
+				item.pos_order_terms = {
+					rate: Number.parseFloat(row.rate) || 0,
+					price: unitPriceOf(item),
+					qty: item.quantity,
+					discount_amount: item.discount_amount,
+					discount_percentage: Number.parseFloat(row.discount_percentage) || 0,
+				};
+			}
 			return item;
 		});
+	}
 
-		additionalDiscount.value = Number.parseFloat(order.discount_amount) || 0;
+	function checkedPosOrder(order, editable) {
+		const items = buildPosOrderItems(order, editable);
+		const discount = Number.parseFloat(order.discount_amount) || 0;
+		return { items, discount, reason: checkPosOrderLines(order, items, { editable, discount }) };
+	}
+
+	/** Why the order cannot be loaded as it is ("" when it can), cart untouched. */
+	function checkPosOrder(order, { editable = false } = {}) {
+		return checkedPosOrder(order, editable).reason;
+	}
+
+	/**
+	 * @returns {string} "" when loaded; an Indonesian reason when the cart would
+	 *   differ from the order, then nothing is loaded
+	 */
+	function loadPosOrder(order, { editable = false } = {}) {
+		const { items, discount, reason } = checkedPosOrder(order, editable);
+		if (reason) return reason;
+		invoiceItems.value = items;
+
+		additionalDiscount.value = discount;
 		couponCode.value = editable ? null : order.coupon_code || null;
 		posOrder.value = editable ? null : order.name;
 		posOrderApprovalState.value = editable ? null : order.approval_status || null;
@@ -1871,6 +1917,7 @@ export function useInvoice() {
 				}
 			: null;
 		rebuildIncrementalCache();
+		return "";
 	}
 
 	function resetInvoice() {
@@ -2046,6 +2093,7 @@ export function useInvoice() {
 		setItemAddons,
 		setItemTinting,
 		loadPosOrder,
+		checkPosOrder,
 
 		// Resources
 		updateInvoiceResource,

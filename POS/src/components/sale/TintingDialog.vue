@@ -57,7 +57,7 @@
 					/>
 					<span class="text-xs text-gray-500">{{
 						__(
-							"Isi total HPP tinta dari layar mesin. Rincian per tinta dibaca dari file mesin. HPP tidak menambah harga jual dan tidak dicetak di struk."
+							"Isi total HPP tinta untuk SEMUA kaleng di baris ini, dari layar mesin. Kalau jumlah kaleng di baris ini berubah, sesuaikan totalnya. HPP tidak menambah harga jual dan tidak dicetak di struk."
 						)
 					}}</span>
 				</label>
@@ -88,6 +88,7 @@
 import { formatAmountInput, parseAmountInput } from "@/utils/amountInput";
 import { call } from "@/utils/apiWrapper";
 import { JENIS_TINTA, getAvailableAddons, isOpenPriceItem } from "@/utils/itemAddons";
+import { matchesJobPattern, normalizeJob } from "@/utils/tintingJob";
 import { Button, Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 
@@ -102,6 +103,8 @@ import { computed, ref, watch } from "vue";
 const props = defineProps({
 	modelValue: Boolean,
 	item: { type: Object, default: null },
+	// Cart lines, to refuse a job another line already carries
+	lines: { type: Array, default: () => [] },
 	currency: { type: String, default: "" },
 });
 
@@ -172,7 +175,31 @@ function loadRows() {
 	tintable.value = Boolean(available.items.length || available.groups.length);
 }
 
-function save() {
+/** Another line of the cart with this job, for a brand whose job number is unique. */
+async function duplicateJobLine(code) {
+	if (!hint.value?.pengait_unik) return null;
+	const same = props.lines.filter(
+		(line) =>
+			line !== props.item &&
+			!(line.line_id && line.line_id === props.item.line_id) &&
+			normalizeJob(line.tinting?.job) === normalizeJob(code)
+	);
+	for (const line of same) {
+		try {
+			const other = await call("nextend.tinting_import.api.job_hint", {
+				item_code: line.item_code,
+				warehouse: line.warehouse,
+			});
+			// Two brands may number their jobs alike
+			if (other?.brand === hint.value.brand) return line;
+		} catch {
+			// unknown brand: the server decides
+		}
+	}
+	return null;
+}
+
+async function save() {
 	const code = String(job.value || "").trim();
 	const total = parseAmountInput(hpp.value);
 	if (!tintable.value) {
@@ -183,12 +210,28 @@ function save() {
 		error.value = __("No. job mesin dan HPP tinta (lebih dari 0) wajib diisi.");
 		return;
 	}
+	const name = props.item.item_name || props.item.item_code;
+	if (!matchesJobPattern(code, hint.value?.pola_no_job)) {
+		error.value = __(
+			"{0}: no. job {1} tidak sesuai dengan format mesin. Contoh: {2}. Cek layar mesin lalu ketik ulang.",
+			[name, code, hint.value.contoh_no_job || "-"]
+		);
+		return;
+	}
 	const newRate = parseAmountInput(rate.value);
 	if (canEditRate.value && newRate <= 0) {
 		error.value = __("Harga jual harus lebih dari 0.");
 		return;
 	}
 	const rateChanged = canEditRate.value && newRate !== Number(props.item.rate);
+	const other = await duplicateJobLine(code);
+	if (other) {
+		error.value = __(
+			"{0}: no. job {1} sudah dipakai di baris {2} di keranjang ini. Kalau warnanya sama, tambah jumlah di baris itu; kalau beda, ketik no. job dari layar mesin.",
+			[name, code, other.item_name || other.item_code]
+		);
+		return;
+	}
 	emit("save", { job: code, hpp_tinta: total }, rateChanged ? newRate : null);
 	show.value = false;
 }

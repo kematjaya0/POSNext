@@ -144,6 +144,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		transfer,
 		faktur,
 		loadPosOrder,
+		checkPosOrder,
 	} = useInvoice();
 
 	const offersStore = usePOSOffersStore();
@@ -411,7 +412,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 	// A tintable base added while every line of it is tinted: the cashier says
 	// whether this can is the same colour (join that line) or another (new line).
-	// { item, qty } until answered through resolveTintChoice.
+	// { item, qty, lines } until answered through resolveTintChoice.
 	const pendingTintChoice = ref(null);
 
 	function needsTintChoice(item) {
@@ -422,8 +423,8 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	}
 
 	/**
-	 * Add to the cart. `options.into`: "new" always starts a new line, "tinted" joins
-	 * the last tinted line of the item. Without it a tinted base that is only in the
+	 * Add to the cart. `options.into`: "new" always starts a new line, a line_id
+	 * joins that tinted line of the item. Without it a tinted base that is only in the
 	 * cart tinted waits for the cashier's answer (pendingTintChoice), otherwise the
 	 * can joins the plain line of the item.
 	 * @returns {Object|null} the line it went to, null while waiting for the answer
@@ -431,13 +432,14 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	function addItem(item, qty = 1, _autoAdd = false, _currentProfile = null, options = {}) {
 		// No stock check: a basket above the stock is locked to a Sales Order
 		if (!options.into && needsTintChoice(item)) {
-			pendingTintChoice.value = { item, qty };
+			const lines = tintedLinesOf(item.item_code, item.uom || item.stock_uom);
+			pendingTintChoice.value = { item, qty, lines };
 			return null;
 		}
 		return addItemToInvoice(item, qty, options);
 	}
 
-	/** Answer of the cashier: "tinted" (same colour), "new" (another colour), null (cancel). */
+	/** Answer of the cashier: a line_id (same colour), "new" (another colour), null (cancel). */
 	function resolveTintChoice(into) {
 		const pending = pendingTintChoice.value;
 		pendingTintChoice.value = null;
@@ -3124,6 +3126,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		transfer,
 		faktur,
 		loadPosOrder,
+		checkPosOrder,
 		getExpectedAllocation,
 
 		// Sales Order feature

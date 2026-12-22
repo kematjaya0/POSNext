@@ -17,6 +17,7 @@
 import { call } from "@/utils/apiWrapper";
 import { logger } from "@/utils/logger";
 import { getSetting, setSetting } from "@/utils/offline/db";
+import { getSessionBranch } from "@/utils/sessionBranch";
 import { ref } from "vue";
 
 const log = logger.create("ItemAddons");
@@ -44,11 +45,31 @@ export async function loadCachedAddonCatalog() {
 }
 
 /**
+ * Whether a tinta is recorded in the branch of `warehouse`, mirroring
+ * nextend.item_addon.ink_warehouses. A catalog cached before branches existed
+ * has no `warehouse_groups`: the session's own branch stands in.
+ */
+function inkFinder(data, warehouse) {
+	const groups = data.warehouse_groups;
+	let same;
+	if (groups) {
+		same = (other) =>
+			other === warehouse || Boolean(groups[warehouse] && groups[other] === groups[warehouse]);
+	} else {
+		const branch = getSessionBranch();
+		const own = branch.includes(warehouse);
+		same = (other) => other === warehouse || (own && branch.includes(other));
+	}
+	return (code) => (data.bins[code] || []).some(same);
+}
+
+/**
  * Add ons of `jenis` offered for a cart line, mirroring
  * nextend.item_addon.resolve_addons:
  * `{ items: [{ item_code, item_name, addon_group }], groups: [name] }`.
- * Tinta must have a Bin in the line's warehouse, and a group is offered only
- * while one of its members does; services (Add On Jual) have no Bin and no group.
+ * Tinta must have a Bin in the branch of the line's warehouse (PT or CV), and a
+ * group is offered only while one of its members does; services (Add On Jual)
+ * have no Bin and no group.
  */
 export function getAvailableAddons(item, jenis = JENIS_TINTA) {
 	const data = catalog.value;
@@ -85,7 +106,8 @@ export function getAvailableAddons(item, jenis = JENIS_TINTA) {
 	for (const [group, list] of Object.entries(members)) {
 		for (const code of list) groupOf[code] = group;
 	}
-	const inWarehouse = (code) => !isTinta || (data.bins[code] || []).includes(item.warehouse);
+	const hasInk = inkFinder(data, item.warehouse);
+	const inWarehouse = (code) => !isTinta || hasInk(code);
 
 	return {
 		items: [...codes]
@@ -101,7 +123,7 @@ export function getAvailableAddons(item, jenis = JENIS_TINTA) {
 }
 
 /**
- * A base can be tinted when the tinta offered for it in its warehouse all come
+ * A base can be tinted when the tinta offered for it in its branch all come
  * from one brand (the machine's) - mirrors nextend.item_addon.is_tintable.
  * Item Add On Rule pairs base and tinta brand; their names differ.
  */
@@ -109,7 +131,7 @@ export function isTintable(item) {
 	const data = catalog.value;
 	if (!data) return false;
 	const { items, groups } = getAvailableAddons(item);
-	const inWarehouse = (code) => (data.bins[code] || []).includes(item.warehouse);
+	const inWarehouse = inkFinder(data, item.warehouse);
 	const codes = [
 		...items.map((row) => row.item_code),
 		...groups.flatMap((group) => (data.groups[group] || []).filter(inWarehouse)),

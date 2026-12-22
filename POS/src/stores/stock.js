@@ -26,6 +26,7 @@ import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import { usePOSEventsStore } from "@/stores/posEvents";
 import { usePOSShiftStore } from "@/stores/posShift";
+import { setSessionBranch } from "@/utils/sessionBranch";
 
 const log = logger.create("Stock");
 
@@ -161,6 +162,7 @@ export const useStockStore = defineStore("stock", () => {
 			profile,
 			warehouses: new Set([...(data.branch || []), ...(data.outside || [])]),
 		};
+		setSessionBranch(data.branch);
 		scope.value = {
 			native: data.native || null,
 			company: data.company || null,

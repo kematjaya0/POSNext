@@ -182,3 +182,57 @@ describe("TintingDialog", () => {
 		}
 	});
 });
+
+describe("TintingDialog: job refused on the spot", () => {
+	const HINT = { brand: "M", label: "No. Job Mesin", pola_no_job: "[0-9]+", contoh_no_job: "1973637", pengait_unik: true };
+	const OTHER = { line_id: "L2", item_code: "BASE", item_name: "Base", warehouse: "W1", tinting: { job: "1973637", hpp_tinta: 1 } };
+
+	beforeEach(() => {
+		call.mockReset();
+		globalThis.__tanpaTinta = false;
+		globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
+	});
+
+	async function tryJob(job, { hint = HINT, lines = [OTHER], hints = {} } = {}) {
+		call.mockImplementation(async (_method, args) => hints[args.item_code] ?? hint);
+		const wrapper = mount(TintingDialog, {
+			props: { modelValue: false, item: { ...ITEM, line_id: "L1" }, lines },
+			global: { mocks: { __: (...a) => globalThis.__(...a) } },
+		});
+		await wrapper.setProps({ modelValue: true });
+		await flushPromises();
+		await wrapper.find("[data-test=tinting-job]").setValue(job);
+		await hppInput(wrapper).setValue("5000");
+		await wrapper.findAll("button").find((b) => b.text() === "Save").trigger("click");
+		await flushPromises();
+		return {
+			saved: wrapper.emitted("save")?.at(-1)?.[0],
+			error: wrapper.find("[data-test=tinting-error]").exists() ? wrapper.find("[data-test=tinting-error]").text() : "",
+		};
+	}
+
+	it("refuses a job that does not fit the machine pattern, with the example", async () => {
+		const { saved, error } = await tryJob("J1");
+		expect(saved).toBeUndefined();
+		expect(error).toContain("Base: no. job J1 tidak sesuai");
+		expect(error).toContain("1973637");
+	});
+
+	it("refuses a job another line of the cart already carries", async () => {
+		const { saved, error } = await tryJob("1973637");
+		expect(saved).toBeUndefined();
+		expect(error).toContain("sudah dipakai di baris Base");
+	});
+
+	it("saves a new job, and a repeated one for a pengait brand or another brand", async () => {
+		expect((await tryJob("1973638")).saved).toEqual({ job: "1973638", hpp_tinta: 5000 });
+		const pengait = { ...HINT, pola_no_job: null, pengait_unik: false };
+		expect((await tryJob("1973637", { hint: pengait })).saved.job).toBe("1973637");
+		const lines = [{ ...OTHER, item_code: "LAIN" }];
+		expect((await tryJob("1973637", { lines, hints: { LAIN: { brand: "N" } } })).saved.job).toBe("1973637");
+	});
+
+	it("leaves it to the server when the hint could not be loaded", async () => {
+		expect((await tryJob("J1", { hint: null })).saved).toEqual({ job: "J1", hpp_tinta: 5000 });
+	});
+});

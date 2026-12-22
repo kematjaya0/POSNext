@@ -11,7 +11,8 @@ import "/src/index.css";
 import "/src/mobile-motion.css";
 import { setConfig, frappeRequest } from "frappe-ui";
 setConfig("resourceFetcher", frappeRequest);
-window.__ = (text, args = []) => String(text).replace(/\{(\d+)\}/g, (_, i) => args[i]);
+// The screenshot driver puts pos_next + nextend translations/id.csv in window.__messages
+window.__ = (text, args = []) => String(window.__messages?.[text] || text).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 window.csrf_token = "mock-browser-token";
 window.frappe = { csrf_token: "mock-browser-token" };
 const { default: SpgFlowFixture } = await import("./SpgFlowFixture.vue");

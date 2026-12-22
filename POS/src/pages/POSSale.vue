@@ -1375,6 +1375,7 @@
 			<TintingDialog
 				v-model="showTintingDialog"
 				:item="tintingDialogItem"
+				:lines="cartStore.invoiceItems"
 				:currency="shiftStore.profileCurrency"
 				@save="handleTintingSaved"
 			/>
@@ -4045,7 +4046,11 @@ async function handlePosOrderScanned(code) {
 		await fillOrderItemNamesFromCache(order);
 	}
 
-	cartStore.loadPosOrder(order);
+	const mismatch = cartStore.loadPosOrder(order);
+	if (mismatch) {
+		showError(mismatch);
+		return;
+	}
 	if (order.customer) {
 		cartStore.setCustomer({ name: order.customer, customer_name: order.customer });
 	}
@@ -4080,6 +4085,12 @@ async function handleEditSpgOrder(name) {
 		if (order.status !== "Pending") {
 			showError(__("Pesanan {0} sudah {1}", [order.name, __(order.status)]));
 			refreshSpgOrders();
+			return;
+		}
+		// Checked before the order is cancelled: a cart that differs keeps the order
+		const mismatch = cartStore.checkPosOrder(order, { editable: true });
+		if (mismatch) {
+			showError(mismatch);
 			return;
 		}
 		await call("nextend.pos_order.cancel_order", { name });

@@ -12,12 +12,13 @@ async function page() {
  const w=mount(BranchTaxStatus,{props:{posProfile:"POS A"},global:{mocks:{__:globalThis.__}}})
  wrappers.push(w); await flushPromises(); return w
 }
-beforeEach(()=>{call.mockReset();call.mockResolvedValue({rows:[record()],has_more:false,branch:"Cabang A"})})
+beforeEach(()=>{call.mockReset();call.mockResolvedValue({rows:[record()],has_more:false,branch:"WG-0001",branch_label:"Cabang A"})})
 afterEach(()=>{wrappers.forEach(w=>w.unmount());wrappers=[]})
 describe("BranchTaxStatus",()=>{
  it("shows invoice facts, currency and return reason without editing actions",async()=>{
   const w=await page()
   for(const s of ["TXPJR-001","Ibu Sari","21-12-2026","PT A","IDR 125000","Perbaiki nama pembeli","Cabang A"])expect(w.text()).toContain(s)
+  expect(w.text()).not.toContain("WG-0001")
   expect(w.findAll("a")).toHaveLength(0)
   expect(call).toHaveBeenCalledWith("nextend.tax_status.get_status",expect.objectContaining({pos_profile:"POS A",offset:0}))
  })

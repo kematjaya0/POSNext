@@ -832,3 +832,22 @@ body.pos-mobile-ui .dialog-content .mb-6.justify-between > button {
 	box-shadow: none;
 	outline: none;
 }
+
+/* Queue form controls use the same type scale as the POS menu labels. */
+body.pos-mobile-ui .mobile-queue-page :is(input, select, textarea) {
+	font-size: inherit;
+	line-height: 1.4;
+}
+
+/* Keep mixed text sizes and controls aligned within queue cards and forms. */
+body.pos-mobile-ui .mobile-queue-page :is(p, label, strong, span, dt, dd, button) {
+	line-height: 1.4;
+}
+body.pos-mobile-ui .mobile-queue-page button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+body.pos-mobile-ui .mobile-queue-page :is(input, select) {
+	padding-block: 8px;
+}

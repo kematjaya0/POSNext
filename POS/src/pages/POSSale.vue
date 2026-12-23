@@ -3937,6 +3937,10 @@ function handleCreateCustomer(searchValue) {
 }
 
 function handleEditCustomer(customer) {
+	if (customer?.name === shiftStore.profileCustomer) {
+		showWarning(__("Customer Umum tidak bisa diedit dari POS. Hubungi admin untuk mengubahnya melalui master Customer."));
+		return;
+	}
 	editCustomer.value = customer; // Set customer for edit mode
 	uiStore.setInitialCustomerName("");
 	uiStore.showCreateCustomerDialog = true;

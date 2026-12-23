@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("frappe-ui", () => ({
 	createResource: () => ({ data: null, loading: false, fetch: vi.fn(), reload: vi.fn(), submit: vi.fn() }),
@@ -22,6 +22,7 @@ vi.hoisted(() => {
 
 import InvoiceCart from "@/components/sale/InvoiceCart.vue";
 import { usePOSCartStore } from "@/stores/posCart";
+import { shiftState } from "@/composables/useShift";
 
 const SPGS = [
 	{ sales_person: "Rina", sales_person_name: "Rina" },
@@ -39,6 +40,40 @@ function mountCart(props = {}) {
 	});
 }
 const t = (w, name) => w.find(`[data-test="${name}"]`);
+
+describe("InvoiceCart - shared Customer Umum", () => {
+	let originalProfile;
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		originalProfile = shiftState.value.pos_profile;
+		shiftState.value.pos_profile = { name: "POS-PT", customer: "CUST-UMUM" };
+	});
+	afterEach(() => { shiftState.value.pos_profile = originalProfile; });
+
+	it.each([false, true])("blocks editing the default customer (mobile: %s), while allowing replacement", async (mobile) => {
+		const w = mountCart({ mobile, customer: { name: "CUST-UMUM", customer_name: "Umum" } });
+		expect(w.find('button[title="Edit customer details"]').exists()).toBe(false);
+		await w.find(".cart-cust-info").trigger("click");
+		expect(w.emitted("edit-customer")).toBeUndefined();
+		expect(w.find('button[title="Create new customer"]').exists()).toBe(true);
+		// The existing remove control still clears the selection for another customer.
+		await w.find('button[title="Remove customer"]').trigger("click");
+		expect(w.emitted("select-customer")[0]).toEqual([null]);
+		w.unmount();
+	});
+
+	it.each([false, true])("keeps editing a registered customer (mobile: %s)", async (mobile) => {
+		const customer = { name: "CUST-ANDI", customer_name: "Andi" };
+		const w = mountCart({ mobile, customer });
+		await w.find('button[title="Edit customer details"]').trigger("click");
+		expect(w.emitted("edit-customer")[0]).toEqual([customer]);
+		if (mobile) {
+			await w.find(".cart-cust-info").trigger("click");
+			expect(w.emitted("edit-customer")).toHaveLength(2);
+		}
+		w.unmount();
+	});
+});
 
 describe("InvoiceCart - SPG order strip (U4)", () => {
 	beforeEach(() => {

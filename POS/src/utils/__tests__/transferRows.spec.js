@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	cashChange,
 	entriesPayload,
@@ -13,6 +13,23 @@ import {
 const dest = (company, amount, mode = "BCA") => ({ company, amount, modes: [mode] });
 
 describe("transfer rows", () => {
+	it("defaults new transfers to now and preserves an edited time when reseeding", () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date(2026, 11, 23, 9, 5));
+			const row = newRow("PT", "BCA", 100);
+			expect(row.jam).toBe("09:05");
+			row.jam = "08:40";
+			vi.setSystemTime(new Date(2026, 11, 23, 10, 20));
+			const [kept] = seedRows([dest("PT", 150)], [row]);
+			expect(kept.jam).toBe("08:40");
+			expect(entriesPayload([kept])[0].jam).toBe("08:40");
+			expect(newRow("CV", "BCA", 100).jam).toBe("10:20");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("starts with one row per company still owed", () => {
 		const rows = seedRows([dest("PT", 1665000), dest("CV", 335000), dest("X", 0)]);
 		expect(rows.map((r) => [r.company, r.amount])).toEqual([["PT", 1665000], ["CV", 335000]]);
@@ -98,8 +115,8 @@ describe("transfer rows", () => {
 		});
 	});
 
-	it("builds the entries the server reads, without a time or reference", () => {
-		const row = newRow("PT", "BCA", 2000000, { tanggal: "2026-12-18" });
+	it("builds the entries the server reads with the cashier's transfer time", () => {
+		const row = newRow("PT", "BCA", 2000000, { tanggal: "2026-12-18", jam: "09:05" });
 		const [entry] = entriesPayload([row, newRow("CV", "BCA", 0)], { fallbackSender: "Budi", today: "2026-12-17" });
 		expect(entry).toEqual({
 			id: row.id,
@@ -108,9 +125,9 @@ describe("transfer rows", () => {
 			amount: 2000000,
 			pengirim: "Budi",
 			tanggal: "2026-12-18",
+			jam: "09:05",
 			bukti: null,
 		});
-		expect(entry).not.toHaveProperty("jam");
 		expect(entry).not.toHaveProperty("referensi");
 	});
 });

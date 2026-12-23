@@ -19,6 +19,7 @@ import {
 	printInvoiceCustom,
 	silentPrintDoc,
 	silentPrintInvoiceFromDoc,
+	printWithSilentFallback,
 } from "@/utils/printInvoice";
 
 const invoice = (extra = {}) => ({
@@ -178,6 +179,7 @@ describe("receipt print dispatch", () => {
 	let fontsReady;
 	beforeEach(() => {
 		vi.clearAllMocks();
+		call.mockReset();
 		popup = {
 			document: {
 				fonts: { ready: new Promise((resolve) => { fontsReady = resolve; }) },
@@ -207,6 +209,42 @@ describe("receipt print dispatch", () => {
 		const url = new URL(window.open.mock.calls[0][0], "https://pos.test");
 		expect(url.searchParams.get("trigger_print")).toBe("1");
 		expect(url.searchParams.get("format")).toBe("Another Format");
+	});
+
+	it("selects the saved receivable invoice's wide format without a second letterhead", async () => {
+		call.mockResolvedValue({ print_format: "Nota Piutang Continuous Form", browser_only: true, no_letterhead: true });
+		await printInvoice(invoice({ name: "INV-PIUTANG" }), null, "Kop thermal");
+		const url = new URL(window.open.mock.calls[0][0], "https://pos.test");
+		expect(url.searchParams.get("format")).toBe("Nota Piutang Continuous Form");
+		expect(url.searchParams.get("no_letterhead")).toBe("1");
+		expect(url.searchParams.has("letterhead")).toBe(false);
+		expect(call).toHaveBeenCalledWith("pos_next.api.printing.get_print_policy", { doctype: "Sales Invoice", name: "INV-PIUTANG" });
+	});
+
+	it("uses the browser printer selector for piutang even when silent thermal printing is enabled", async () => {
+		call.mockImplementation(async (method) => {
+			if (method === "pos_next.api.printing.get_print_policy") return { print_format: "Nota Piutang Continuous Form", browser_only: true };
+			if (method === "pos_next.api.invoices.get_invoice") return invoice({ name: "INV-PIUTANG" });
+			return {};
+		});
+		await expect(printWithSilentFallback({ name: "INV-PIUTANG" })).resolves.toEqual({ method: "browser", success: true });
+		expect(printHTML).not.toHaveBeenCalled();
+		expect(window.open).toHaveBeenCalledOnce();
+		expect(window.open.mock.calls[0][0]).toContain("Nota+Piutang+Continuous+Form");
+	});
+
+	it("never substitutes a thermal receipt when the wide popup is blocked", async () => {
+		call.mockResolvedValue({ print_format: "Nota Piutang Continuous Form", browser_only: true });
+		window.open.mockReturnValue(null);
+		await expect(printInvoice({ name: "INV-PIUTANG" })).rejects.toThrow("Popup blocked");
+		expect(window.open).toHaveBeenCalledOnce();
+		expect(printHTML).not.toHaveBeenCalled();
+	});
+
+	it("does not guess a thermal format when the saved print policy cannot be checked", async () => {
+		call.mockRejectedValue(new Error("Connection failed"));
+		await expect(printInvoice({ name: "INV-PIUTANG" })).rejects.toThrow("Connection failed");
+		expect(window.open).not.toHaveBeenCalled();
 	});
 
 	it("uses the same margin-free styles offline and waits for fonts", async () => {
@@ -241,6 +279,14 @@ describe("receipt print dispatch", () => {
 		});
 		await silentPrintDoc("Sales Invoice", "INV-TEST", "A4 Invoice");
 		expect(printHTML).toHaveBeenLastCalledWith(expect.any(String));
+	});
+
+	it("keeps end-of-day reports outside invoice print policies", async () => {
+		call.mockResolvedValue({ html: "<div>Shift report</div>", style: "" });
+		await silentPrintDoc("POS Closing Entry", "CLOSE-1", "POS Next EOD Report");
+		expect(call).toHaveBeenCalledTimes(1);
+		expect(call.mock.calls[0][0]).toBe("frappe.www.printview.get_html_and_style");
+		expect(printHTML).toHaveBeenCalledOnce();
 	});
 
 	it("preserves receipt content and SVG when sending offline HTML to QZ", async () => {

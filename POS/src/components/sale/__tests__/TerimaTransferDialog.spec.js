@@ -70,6 +70,30 @@ async function pickBoth(wrapper) {
 }
 
 describe("TerimaTransferDialog", () => {
+	it("defaults the time on each opening and sends the cashier's edit", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		let wrapper;
+		try {
+			vi.setSystemTime(new Date(2026, 11, 23, 9, 5));
+			wrapper = await open();
+			expect(wrapper.find("input[type=time]").element.value).toBe("09:05");
+			await pickBoth(wrapper);
+			await wrapper.find("input[type=time]").setValue("08:40");
+			await save(wrapper).trigger("click");
+			await flushPromises();
+			const [, args] = call.mock.calls.find(([m]) => m.endsWith("receive_transfer"));
+			expect(args.jam).toBe("08:40");
+			await wrapper.setProps({ modelValue: false });
+			vi.setSystemTime(new Date(2026, 11, 23, 10, 20));
+			await wrapper.setProps({ modelValue: true });
+			await flushPromises();
+			expect(wrapper.find("input[type=time]").element.value).toBe("10:20");
+		} finally {
+			wrapper?.unmount();
+			vi.useRealTimers();
+		}
+	});
+
 	it("loads the cart customer's bills and fills the sender", async () => {
 		const wrapper = await open();
 		expect(call).toHaveBeenCalledWith("nextend.treasury.transfer.get_open_bills", { customer: "CUST-1", pos_profile: "Kasir" });

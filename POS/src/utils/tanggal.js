@@ -12,6 +12,11 @@ export function localIso(date = new Date()) {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Local clock time as "HH:MM" for transfer inputs. */
+export function localTime(date = new Date()) {
+	return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** "2026-12-19" -> "19-12-2026" (as the cashier reads it); "" for anything else. */
 export function tanggalId(iso) {
 	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");

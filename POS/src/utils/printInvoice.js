@@ -310,12 +310,18 @@ async function resolvePrintSettings(posProfile, printFormat, letterhead) {
 // Browser printing (opens /printview in a new window)
 // ============================================================================
 
+async function invoicePrintPolicy(doctype, name) {
+	if (!["Sales Invoice", "Sales Order"].includes(doctype)) return {};
+	return (await call("pos_next.api.printing.get_print_policy", { doctype, name })) || {};
+}
+
 /**
  * Open Frappe's /printview in a new browser window.
  * The thermal template waits for load/fonts itself. Other formats use Frappe's trigger.
  * Falls back to the hardcoded receipt template if the popup is blocked.
  */
 export async function printInvoice(invoiceData, printFormat = null, letterhead = null) {
+	let allowReceiptFallback = false;
 	try {
 		if (!invoiceData?.name) throw new Error("Invalid invoice data");
 
@@ -332,7 +338,11 @@ export async function printInvoice(invoiceData, printFormat = null, letterhead =
 		}
 
 		const doctype = invoiceData.doctype || "Sales Invoice";
-		const format = printFormat || DEFAULT_PRINT_FORMAT;
+		const policy = await invoicePrintPolicy(doctype, invoiceData.name);
+		const format = policy.print_format || printFormat || DEFAULT_PRINT_FORMAT;
+		if (policy.no_letterhead) letterhead = null;
+		// Never replace a wide invoice (or a failed policy lookup) with a thermal receipt.
+		allowReceiptFallback = format === DEFAULT_PRINT_FORMAT && !policy.browser_only;
 
 		const params = new URLSearchParams({
 			doctype,
@@ -352,7 +362,7 @@ export async function printInvoice(invoiceData, printFormat = null, letterhead =
 		return true;
 	} catch (error) {
 		log.error("Browser print failed:", error);
-		if (isLocalOnlyInvoiceName(invoiceData?.name) && !(invoiceData.items?.length > 0)) {
+		if (!allowReceiptFallback) {
 			throw error;
 		}
 		return printInvoiceCustom(invoiceData);
@@ -390,6 +400,11 @@ export async function printInvoiceByName(invoiceName, printFormat = null, letter
 // ============================================================================
 
 export async function silentPrintDoc(doctype, name, printFormat) {
+	const policy = await invoicePrintPolicy(doctype, name);
+	if (policy.browser_only) {
+		throw new Error(__("Nota ini menggunakan kertas khusus. Pilih printer dan ukuran kertas melalui dialog cetak."));
+	}
+	printFormat = policy.print_format || printFormat;
 	const result = await call("frappe.www.printview.get_html_and_style", {
 		doc: doctype,
 		name,
@@ -563,11 +578,14 @@ async function prepareBatchReceipt(name, settingsCache) {
 		const key = doc.pos_profile || "";
 		if (!settingsCache.has(key)) settingsCache.set(key, resolvePrintSettings(doc.pos_profile));
 		const settings = await settingsCache.get(key);
+		const policy = await invoicePrintPolicy(doc.doctype || "Sales Invoice", name);
+		const format = policy.print_format || settings.printFormat;
+		const letterhead = policy.no_letterhead ? null : settings.letterhead;
 		const params = new URLSearchParams({
-			doctype: doc.doctype || "Sales Invoice", name, format: settings.printFormat,
-			no_letterhead: settings.letterhead ? "0" : "1", _lang: "en", trigger_print: "0",
+			doctype: doc.doctype || "Sales Invoice", name, format,
+			no_letterhead: letterhead ? "0" : "1", _lang: "en", trigger_print: "0",
 		});
-		if (settings.letterhead) params.set("letterhead", settings.letterhead);
+		if (letterhead) params.set("letterhead", letterhead);
 		// Use the same printview as single printing: before_print hooks, copy
 		// banners, company letterheads, fonts and barcode assets stay intact.
 		const response = await fetch(`/printview?${params}`, { credentials: "same-origin" });
@@ -583,7 +601,7 @@ async function prepareBatchReceipt(name, settingsCache) {
 		for (const script of parsed.querySelectorAll("script")) script.remove();
 		const styles = [...parsed.head.querySelectorAll('style, link[rel="stylesheet"]')]
 			.map((node) => node.outerHTML);
-		return { name, format: settings.printFormat, html: receipt.outerHTML, styles, scripts: sources, barcodes: Boolean(receipt.querySelector("svg[data-barcode-value]")) };
+		return { name, format, browserOnly: Boolean(policy.browser_only), html: receipt.outerHTML, styles, scripts: sources, barcodes: Boolean(receipt.querySelector("svg[data-barcode-value]")) };
 	} catch (error) {
 		log.error(`Could not prepare receipt ${name}:`, error);
 		throw new Error(__("Gagal menyiapkan nota {0}. Belum ada nota dalam batch ini yang dicetak.", [name]));
@@ -656,7 +674,7 @@ export async function printInvoiceBatch(invoiceNames, { silent = false } = {}) {
 		}
 		// Dynamic Frappe barcodes need print.bundle's renderer. Use the browser
 		// for these formats rather than sending empty SVG placeholders to QZ.
-		if (silent && pages.some((page) => page.barcodes)) popup = batchWindow();
+		if (silent && pages.some((page) => page.barcodes || page.browserOnly)) popup = batchWindow();
 		else if (silent) {
 			try {
 				// QZ starts each HTML record on its own page; do not rely on its

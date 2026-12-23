@@ -76,6 +76,15 @@
 						/>
 					</label>
 				</div>
+				<label class="flex flex-col gap-0.5 text-xs text-gray-700">
+					{{ __("Jam transfer") }}
+					<input
+						:value="row.jam"
+						type="time"
+						class="h-11 rounded border border-gray-300 px-2 text-sm"
+						@input="$emit('field', row.id, 'jam', $event.target.value)"
+					/>
+				</label>
 				<TransferProofInput
 					:file-url="row.bukti"
 					:uploading="row.uploading"

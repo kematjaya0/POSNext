@@ -20,6 +20,7 @@ import { buildReceiptHTML, printInvoiceBatch } from "@/utils/printInvoice";
 
 const parser = new JSDOM("").window.DOMParser;
 const docs = new Map();
+const policies = new Map();
 let popup;
 let fetchPrintview;
 
@@ -80,12 +81,14 @@ function makePopup() {
 beforeEach(() => {
 	vi.clearAllMocks();
 	docs.clear();
+	policies.clear();
 	docs.set("INV-PT", invoice("INV-PT"));
 	docs.set("INV-CV", invoice("INV-CV", "CV CONTOH"));
 	popup = makePopup();
 	vi.stubGlobal("DOMParser", parser);
 	vi.stubGlobal("window", { document: popup.document, location: { origin: "https://pos.test" }, open: vi.fn(() => popup) });
 	call.mockImplementation(async (method, args) => {
+		if (method === "pos_next.api.printing.get_print_policy") return policies.get(args.name) || {};
 		if (method === "pos_next.api.invoices.get_invoice") return docs.get(args.invoice_name);
 		if (method === "frappe.client.get") return { print_format: "POS Next Receipt", letter_head: "Company Letterhead" };
 		throw new Error(`Unexpected API ${method}`);
@@ -103,6 +106,26 @@ afterEach(() => vi.unstubAllGlobals());
 const finalHTML = () => popup.document.write.mock.calls.at(-1)[0];
 
 describe("one action prints the complete split sale", () => {
+	it("prints both receivable invoices on the wide browser format instead of the saved thermal printer", async () => {
+		for (const name of docs.keys()) policies.set(name, { print_format: "Nota Piutang Continuous Form", browser_only: true, no_letterhead: true });
+		await expect(printInvoiceBatch(["INV-PT", "INV-CV"], { silent: true })).resolves.toEqual({ method: "browser", success: true });
+		expect(printHTML).not.toHaveBeenCalled();
+		expect(popup.print).toHaveBeenCalledOnce();
+		expect(popup.document.querySelectorAll(".invoice-print-page")).toHaveLength(2);
+		for (const [url] of fetchPrintview.mock.calls) {
+			const params = new URL(url, "https://pos.test").searchParams;
+			expect(params.get("format")).toBe("Nota Piutang Continuous Form");
+			expect(params.get("no_letterhead")).toBe("1");
+		}
+	});
+
+	it("resolves policy per invoice even when both invoices share a POS Profile", async () => {
+		policies.set("INV-PT", { print_format: "Nota Piutang Continuous Form", browser_only: true });
+		await expect(printInvoiceBatch(["INV-PT", "INV-CV"], { silent: true })).rejects.toThrow("format cetak berbeda");
+		expect(printHTML).not.toHaveBeenCalled();
+		expect(popup.print).not.toHaveBeenCalled();
+	});
+
 	it("opens one popup synchronously and prints both server-rendered receipts once", async () => {
 		const printing = printInvoiceBatch(["INV-PT", "INV-CV"]);
 		expect(window.open).toHaveBeenCalledOnce();

@@ -139,9 +139,6 @@
 								<div class="mt-0.5 text-xs text-gray-500">
 									{{ order.name }} · {{ __("dibuat") }}
 									{{ createdAt(order.creation) }}
-									<span v-if="!order.is_own_shift && order.cashier_name">
-										· {{ __("Kasir: {0}", [order.cashier_name]) }}
-									</span>
 								</div>
 							</div>
 							<div
@@ -270,8 +267,7 @@ import { Button, Dialog, FeatherIcon } from "frappe-ui";
 import { computed, nextTick, ref, watch } from "vue";
 
 /**
- * Cashier: Pending SPG orders (nextend POS Order) of the shift's Warehouse
- * Group, including orders an SPG addressed to another cashier there.
+ * Cashier: Pending SPG orders (nextend POS Order) addressed to this cashier's shift.
  * "Proses" hands the order to the same loader as a scanned QR slip.
  */
 const props = defineProps({

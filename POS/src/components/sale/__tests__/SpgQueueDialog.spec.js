@@ -33,7 +33,6 @@ const order = (name, extra = {}) => ({
 	grand_total: 150000,
 	creation: "2026-12-14 09:05:00",
 	dikirim: 0,
-	is_own_shift: true,
 	...extra,
 });
 

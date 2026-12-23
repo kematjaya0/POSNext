@@ -311,6 +311,7 @@
 import { usePOSPermissions } from "@/composables/usePermissions";
 import { useToast } from "@/composables/useToast";
 import { usePOSSettingsStore } from "@/stores/posSettings";
+import { usePOSShiftStore } from "@/stores/posShift";
 import { ensureCSRFToken } from "@/utils/csrf";
 import { parseError } from "@/utils/errorHandler";
 import { logger } from "@/utils/logger";
@@ -325,6 +326,7 @@ const log = logger.create("CreateCustomerDialog");
 // =============================================================================
 
 const posSettingsStore = usePOSSettingsStore();
+const shiftStore = usePOSShiftStore();
 const { canCreateCustomer, canEditCustomer } = usePOSPermissions();
 const { showSuccess, showError } = useToast();
 
@@ -425,6 +427,7 @@ const show = computed({
 });
 
 const isEditMode = computed(() => !!props.customer?.name);
+const isGeneralCustomer = computed(() => isEditMode.value && props.customer.name === shiftStore.profileCustomer);
 
 const miraayaCustomerSync = computed(() => posSettingsStore.miraayaInstalled);
 
@@ -460,6 +463,7 @@ const canSubmitCustomer = computed(
 		hasValidCustomerName.value &&
 		nomorSah.value &&
 		hasPermission.value &&
+		!isGeneralCustomer.value &&
 		cekStatus.value !== "taken"
 );
 
@@ -556,7 +560,6 @@ const createCustomerResource = createResource({
 });
 
 const updateParams = () => ({
-	doctype: "Customer",
 	name: props.customer?.name,
 	fieldname: {
 		customer_name: customerData.value.customer_name,
@@ -575,7 +578,7 @@ const updateSuccess = (data) => {
 };
 
 const updateCustomerResource = createResource({
-	url: "frappe.client.set_value",
+	url: "nextend.pos_customer.update_customer",
 	makeParams: updateParams,
 	onSuccess: updateSuccess,
 	onError: (error) => {
@@ -727,6 +730,9 @@ async function saveWithIdentity() {
 }
 
 const handleCreate = async () => {
+	if (isGeneralCustomer.value) {
+		return showError(__("Customer Umum tidak bisa diedit dari POS. Hubungi admin untuk mengubahnya melalui master Customer."));
+	}
 	if (miraayaCustomerSync.value) {
 		if (!customerData.value.custom_first_name?.trim()) {
 			return showError(__("First Name is required"));

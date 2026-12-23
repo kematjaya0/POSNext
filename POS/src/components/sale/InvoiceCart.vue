@@ -124,7 +124,7 @@
 							<!-- Customer Avatar & Info -->
 							<div
 								class="cart-cust-info flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1"
-								@click="mobile && $emit('edit-customer', customer)"
+								@click="mobile && canEditSelectedCustomer && $emit('edit-customer', customer)"
 							>
 								<div
 									class="cart-cust-avatar w-8 h-8 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center flex-shrink-0"
@@ -172,6 +172,7 @@
 							<!-- Action Buttons -->
 							<div class="flex items-center gap-0.5 flex-shrink-0" @click.stop>
 								<button
+									v-if="canEditSelectedCustomer"
 									type="button"
 									@click.stop="$emit('edit-customer', customer)"
 									class="cart-cust-btn w-7 h-7 flex items-center justify-center text-blue-500 hover:bg-blue-50 active:bg-blue-100 rounded-lg transition-colors touch-manipulation"
@@ -1973,6 +1974,7 @@
  * ============================================================================
  */
 import { usePOSCartStore } from "@/stores/posCart";
+import { usePOSShiftStore } from "@/stores/posShift";
 import { spgShortReason } from "@/utils/stockValidator";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSOffersStore } from "@/stores/posOffers";
@@ -2001,6 +2003,10 @@ import { pricingDiscountFactor } from "@/utils/itemPricing";
  * ============================================================================
  */
 const cartStore = usePOSCartStore(); // Pinia store for cart state management
+const shiftStore = usePOSShiftStore();
+const canEditSelectedCustomer = computed(() =>
+	Boolean(props.customer?.name) && props.customer.name !== shiftStore.profileCustomer
+);
 
 const spgOpen = ref(false);
 function pickSpg(spg) {

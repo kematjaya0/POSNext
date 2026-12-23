@@ -50,6 +50,8 @@ export function useSearchInput({
 
 	// --- Internal (non-reactive) ---
 	let autoSearchTimer = null;
+	// Counts typing, scans and clears: a late "not found" must not overwrite them
+	let activity = 0;
 	const barcodeQueue = new QueuedMutex({ timeout: 10000, name: "BarcodeSearch" });
 
 	// ---- Timer helpers ----
@@ -75,6 +77,7 @@ export function useSearchInput({
 
 	/** Atomic clear: timer -> store -> DOM input.value -> refocus */
 	function clearSearchAndResetInput() {
+		activity++;
 		clearAutoSearchTimer();
 		itemStore.clearSearch();
 		if (searchInputRef.value) {
@@ -83,6 +86,18 @@ export function useSearchInput({
 		if (scannerEnabled.value || autoAddEnabled.value) {
 			focusSearchInput();
 		}
+	}
+
+	// ---- Restore ----
+
+	const isScanning = () => scannerEnabled.value || autoAddEnabled.value;
+
+	/** Put `text` back in the box with its name results, unless something happened since */
+	function restoreSearch(text, since) {
+		const input = searchInputRef.value;
+		if (since !== activity || input?.value) return null;
+		if (input) input.value = text;
+		return Promise.resolve(itemStore.setSearchTerm(text));
 	}
 
 	// ---- Event handlers ----
@@ -95,6 +110,13 @@ export function useSearchInput({
 			// Snapshot the barcode NOW from the DOM input, before anything overwrites it
 			const barcode = searchInputRef.value?.value?.trim() || itemStore.searchTerm?.trim();
 			if (barcode) {
+				// Barcodes and item codes have no spaces: this is a name, show its results
+				if (!isScanning() && /\s/.test(barcode) && !isOrderText(barcode)) {
+					activity++;
+					itemStore.setSearchTerm(barcode);
+					return;
+				}
+
 				// Clear input immediately so next scan starts clean
 				itemStore.clearSearch();
 				if (searchInputRef.value) searchInputRef.value.value = "";
@@ -119,6 +141,7 @@ export function useSearchInput({
 	 */
 	function handleSearchInput(event) {
 		const value = event.target.value;
+		activity++;
 
 		// Guard: ignore stale empty events after search was already cleared
 		if (!value && !itemStore.searchTerm) {
@@ -162,9 +185,9 @@ export function useSearchInput({
 		}
 	}
 
-	/** Clicking the search input clears search + timer atomically. */
+	/** Tapping the box keeps the text; in scanner mode it still clears for the next scan. */
 	function handleSearchClick() {
-		clearSearchAndResetInput();
+		if (isScanning()) clearSearchAndResetInput();
 	}
 
 	/**
@@ -190,11 +213,24 @@ export function useSearchInput({
 			return;
 		}
 
+		const since = ++activity;
+		const notFound = () =>
+			showWarning(__("Item Not Found: No item found with barcode: {0}", [barcode]));
+
 		barcodeQueue.withLock(async () => {
 			try {
 				const item = await itemStore.searchByBarcode(barcode);
+				if (item?.has_variants && itemStore.showVariantsAsItems) {
+					// A template is never added: list its variants
+					restoreSearch(item.item_code, since);
+					focusSearchInput();
+					// The next scan replaces the selected code instead of appending to it
+					if (isScanning()) nextTick(() => searchInputRef.value?.select?.());
+					return;
+				}
 				if (item) {
-					onItemFound(item, shouldAutoAdd);
+					// Without variant rows a template opens its variant chooser
+					onItemFound(item, shouldAutoAdd && !item.has_variants);
 					focusSearchInput();
 					return;
 				}
@@ -202,11 +238,20 @@ export function useSearchInput({
 				console.error("Barcode API error:", error);
 			}
 
-			// Barcode not found — show clear "not found" message.
-			// Note: we cannot fall back to filteredItems here because
-			// clearSearch() was called before the API request, so
-			// filteredItems would contain ALL cached items (not search results).
-			showWarning(__("Item Not Found: No item found with barcode: {0}", [barcode]));
+			// Not a barcode or item code. Outside scanner mode it may be a name: put
+			// the text and its results back, and only warn when there are none.
+			// Not awaited, so the next scan is not held up.
+			const restored = isScanning() ? null : restoreSearch(barcode, since);
+			if (restored) {
+				restored.then((results) => {
+					if (results?.length || searchInputRef.value?.value !== barcode) return;
+					notFound();
+					// The next scan or typing replaces the unknown text instead of appending to it
+					searchInputRef.value.select?.();
+				});
+			} else {
+				notFound();
+			}
 			focusSearchInput();
 		});
 	}

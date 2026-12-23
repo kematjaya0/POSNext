@@ -1250,6 +1250,15 @@
 								</button>
 							</div>
 
+							<!-- Variant values: the name may only hold their abbreviations -->
+							<p
+								v-if="rowAttributes(item)"
+								class="cart-item-attrs text-xs font-semibold text-gray-600 mb-0.5"
+								data-test="cart-item-attributes"
+							>
+								{{ rowAttributes(item) }}
+							</p>
+
 							<!-- Single Row: Quantity Counter, UOM, Price & Total -->
 							<div class="cart-line flex items-center justify-between gap-1.5">
 								<div class="cart-line-main flex items-center gap-1.5">
@@ -1981,6 +1990,7 @@ import { useCustomerSearchStore } from "@/stores/customerSearch";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useFormatters } from "@/composables/useFormatters";
 import { useCartSort } from "@/composables/useCartSort";
+import { useItemAttributes } from "@/composables/useItemAttributes";
 import { useSalesApprovalPreview } from "@/composables/useSalesApprovalPreview";
 import { isOffline } from "@/utils/offline";
 import { offlineWorker } from "@/utils/offline/workerClient";
@@ -2221,6 +2231,8 @@ const emit = defineEmits([
 	"show-shift-history", // () - Open shift history dialog
 	// "create-sales-order", // () - Create Sales Order // Removed as per instruction
 ]);
+
+const rowAttributes = useItemAttributes(() => props.items);
 
 // Cart sort composable (must be after defineProps)
 const {

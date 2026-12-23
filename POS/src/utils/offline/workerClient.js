@@ -425,8 +425,17 @@ class OfflineWorkerClient {
 		return this.sendMessage("SAVE_INVOICE", { invoiceData });
 	}
 
-	async searchCachedItems(searchTerm = "", limit = 50, offset = 0) {
-		return this.sendMessage("SEARCH_ITEMS", { searchTerm, limit, offset });
+	async searchCachedItems(searchTerm = "", limit = 50, offset = 0, { lookup = true } = {}) {
+		return this.sendMessage("SEARCH_ITEMS", { searchTerm, limit, offset, lookup });
+	}
+
+	async findCachedItemByBarcode(barcode) {
+		return this.sendMessage("FIND_ITEM_BY_BARCODE", { barcode });
+	}
+
+	/** Items were written to IndexedDB outside the worker */
+	async dropItemIndex() {
+		return this.sendMessage("DROP_ITEM_INDEX");
 	}
 
 	async searchCachedItemsByGroup(itemGroups = [], limit = 50, offset = 0) {

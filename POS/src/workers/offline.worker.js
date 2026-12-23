@@ -19,6 +19,7 @@
 
 import { logger } from "../utils/logger";
 import { generateOfflineId } from "../utils/offline/uuid";
+import { createItemSearchIndex } from "../utils/itemSearchIndex";
 
 const log = logger.create("OfflineWorker");
 
@@ -50,6 +51,12 @@ let dbInitPromise = null;
 
 /** @type {Map<string, {value: any, timestamp: number}>} Query result cache */
 const queryCache = new Map();
+
+/** Search index over every cached item; refreshed/dropped whenever items are written */
+const itemSearchIndex = createItemSearchIndex(async (visit) => {
+	const database = await initDB();
+	await database.table("items").each(visit);
+});
 
 /** @type {Map<string, {count: number, totalTime: number, errors: number}>} Performance metrics */
 const metrics = new Map();
@@ -227,8 +234,8 @@ function extractBarcodes(item) {
 	// Fast path: already normalized
 	if (Array.isArray(item.barcodes)) return item.barcodes;
 
-	// Single barcode
-	if (item.barcode) return [item.barcode];
+	// The server sends several barcodes of one item comma-joined
+	if (item.barcode) return String(item.barcode).split(",");
 
 	// item_barcode field (various formats)
 	if (item.item_barcode) {
@@ -492,25 +499,18 @@ function shouldShowItem(item) {
 }
 
 /**
- * Search cached items with intelligent query optimization
- * - Query result caching (5x faster for repeated searches)
- * - Index-based search (O(log n) for single-word queries)
- * - Relevance scoring for better results
+ * Search cached items: every item is searched through an in-memory index, with
+ * the same matching and ranking rules as the server (utils/itemSearchRules.js).
  *
- * @param {string} searchTerm - Search query
+ * @param {string} searchTerm - Search query; empty lists items by name
  * @param {number} limit - Max results
+ * @param {number} offset - Offset for pagination
+ * @param {boolean} lookup - Also return the item whose code is exactly `searchTerm`
+ *        when the variant mode hides it (the search box passes false)
  * @returns {Promise<Array>} Matching items
  */
-async function searchCachedItems(searchTerm = "", limit = 50, offset = 0) {
+async function searchCachedItems(searchTerm = "", limit = 50, offset = 0, lookup = true) {
 	const startTime = performance.now();
-
-	// Check cache first (5-10x faster for repeated queries)
-	const cacheKey = `search:${searchTerm}:${limit}:${offset}`;
-	const cached = getCachedQuery(cacheKey);
-	if (cached) {
-		log.debug("Cache hit for search", { searchTerm });
-		return cached;
-	}
 
 	try {
 		const db = await initDB();
@@ -518,6 +518,10 @@ async function searchCachedItems(searchTerm = "", limit = 50, offset = 0) {
 		// Empty search - return top N items sorted alphabetically
 		// Exclude disabled and template items (templates are not shown in grid, variants are)
 		if (!searchTerm || searchTerm.trim().length === 0) {
+			const cacheKey = `search::${limit}:${offset}`;
+			const cached = getCachedQuery(cacheKey);
+			if (cached) return cached;
+
 			const results = await db
 				.table("items")
 				.orderBy("item_name")
@@ -529,100 +533,31 @@ async function searchCachedItems(searchTerm = "", limit = 50, offset = 0) {
 			return results;
 		}
 
-		const term = searchTerm.toLowerCase().trim();
-		const searchWords = term.split(/\s+/).filter(Boolean);
+		const codes = await itemSearchIndex.search(searchTerm, {
+			variantsMode: showVariantsAsItems,
+			limit,
+			offset,
+			lookup,
+		});
+		// Records are read now, so stock is current
+		const results = (await db.table("items").bulkGet(codes)).filter(Boolean);
 
-		// Optimize: Use indexes for single-word searches
-		if (searchWords.length === 1) {
-			// Try barcode index first (most specific)
-			const barcodeResults = await db
-				.table("items")
-				.where("barcodes")
-				.equals(term)
-				.filter((item) => !item.disabled)
-				.limit(limit)
-				.toArray();
-
-			if (barcodeResults.length > 0) {
-				cacheQueryResult(cacheKey, barcodeResults);
-				recordMetric("searchCachedItems", performance.now() - startTime, false);
-				return barcodeResults;
-			}
-
-			// Try item_code index (second most specific)
-			const codeResults = await db
-				.table("items")
-				.where("item_code")
-				.startsWithIgnoreCase(term)
-				.filter((item) => !item.disabled)
-				.limit(limit)
-				.toArray();
-
-			if (codeResults.length > 0) {
-				cacheQueryResult(cacheKey, codeResults);
-				recordMetric("searchCachedItems", performance.now() - startTime, false);
-				return codeResults;
-			}
-
-			// Try item_name index
-			const nameResults = await db
-				.table("items")
-				.where("item_name")
-				.startsWithIgnoreCase(term)
-				.filter((item) => !item.disabled)
-				.limit(limit)
-				.toArray();
-
-			if (nameResults.length > 0) {
-				cacheQueryResult(cacheKey, nameResults);
-				recordMetric("searchCachedItems", performance.now() - startTime, false);
-				return nameResults;
-			}
-		}
-
-		// Fallback: Multi-word or complex search
-		// Fetch larger sample and filter in memory (trade memory for speed)
-		const allItems = await db
-			.table("items")
-			.filter((item) => !item.disabled)
-			.limit(limit * 10)
-			.toArray();
-
-		const results = allItems
-			.map((item) => {
-				const searchable = `${item.item_code || ""} ${item.item_name || ""} ${
-					item.description || ""
-				}`.toLowerCase();
-
-				// All words must match
-				if (!searchWords.every((word) => searchable.includes(word))) {
-					return null;
-				}
-
-				// Score for relevance ranking
-				let score = 100;
-				if (item.item_name?.toLowerCase() === term) score = 1000;
-				else if (item.item_code?.toLowerCase() === term) score = 900;
-				else if (item.item_name?.toLowerCase().startsWith(term)) score = 500;
-				else if (item.item_code?.toLowerCase().startsWith(term)) score = 400;
-
-				return { item, score };
-			})
-			.filter(Boolean)
-			.sort((a, b) => b.score - a.score)
-			.slice(0, limit)
-			.map(({ item }) => item);
-
-		const duration = Math.round(performance.now() - startTime);
-		recordMetric("searchCachedItems", duration, false);
-
-		cacheQueryResult(cacheKey, results);
+		recordMetric("searchCachedItems", performance.now() - startTime, false);
 		return results;
 	} catch (error) {
 		recordMetric("searchCachedItems", performance.now() - startTime, true);
 		log.error("Error searching cached items", error);
 		return [];
 	}
+}
+
+/** Offline counterpart of the server's search_by_barcode; null when not cached */
+async function findCachedItemByBarcode(barcode) {
+	const db = await initDB();
+	const found = await itemSearchIndex.findByBarcode(barcode);
+	if (!found) return null;
+	if (found.template) return { item_code: found.template, has_variants: 1 };
+	return (await db.table("items").get(found.code)) || null;
 }
 
 /**
@@ -846,6 +781,7 @@ async function cacheItemsFromServer(items, batchSize) {
 		const effectiveBatchSize = batchSize || CONFIG.BATCH_SIZE;
 		const batches = chunkArray(items, effectiveBatchSize);
 		let totalProcessed = 0;
+		const written = [];
 
 		// Process all batches in single transaction (ACID + 10x performance boost)
 		await db.transaction("rw", "items", "item_prices", "settings", async () => {
@@ -858,6 +794,7 @@ async function cacheItemsFromServer(items, batchSize) {
 
 				// Bulk insert items (single DB round trip per batch)
 				await db.table("items").bulkPut(processedItems);
+				written.push(...processedItems);
 
 				// Extract and bulk insert prices
 				// CRITICAL: Compound primary key requires valid price_list AND item_code
@@ -924,6 +861,10 @@ async function cacheItemsFromServer(items, batchSize) {
 
 		const duration = Math.round(performance.now() - startTime);
 		recordMetric("cacheItems", duration, false);
+
+		// Server search replies are cached on every keystroke: refresh those
+		// entries instead of rebuilding the whole index
+		itemSearchIndex.upsert(written);
 
 		// Invalidate query cache
 		invalidateCache("search:");
@@ -1010,6 +951,7 @@ async function clearItemsCache() {
 
 		invalidateCache("items");
 		invalidateCache("search");
+		itemSearchIndex.drop();
 
 		log.info("Items cache cleared");
 		return { success: true };
@@ -1102,6 +1044,7 @@ async function removeItemsByGroups(itemGroups) {
 
 		const duration = Math.round(performance.now() - startTime);
 		recordMetric("removeItemsByGroups", duration, false);
+		itemSearchIndex.drop();
 
 		// Invalidate cache
 		invalidateCache("items");
@@ -1735,8 +1678,18 @@ self.onmessage = async (event) => {
 				result = await searchCachedItems(
 					payload.searchTerm,
 					payload.limit,
-					payload.offset || 0
+					payload.offset || 0,
+					payload.lookup !== false
 				);
+				break;
+
+			case "FIND_ITEM_BY_BARCODE":
+				result = await findCachedItemByBarcode(payload.barcode);
+				break;
+
+			case "DROP_ITEM_INDEX":
+				itemSearchIndex.drop();
+				result = { success: true };
 				break;
 
 			case "SEARCH_ITEMS_BY_GROUP":

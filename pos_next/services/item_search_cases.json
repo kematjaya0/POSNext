@@ -1,0 +1,508 @@
+{
+	"groups": [
+		"ZZQ-GRUP"
+	],
+	"items": [
+		{
+			"item_code": "ZZQ-P25L",
+			"item_name": "PENTALITE PUTIH 2,5 L",
+			"brand": "PROPAN",
+			"item_group": "ZZQ-GRUP",
+			"description": "PENTALITE PUTIH 2,5 L",
+			"barcodes": [
+				"ZZQ899001AB"
+			],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-P5",
+			"item_name": "PENTALITE PUTIH 5 KG",
+			"brand": "PROPAN",
+			"item_group": "ZZQ-GRUP",
+			"description": "PENTALITE PUTIH 5 KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-P25KG",
+			"item_name": "PENTALITE PUTIH 25KG",
+			"brand": "PROPAN",
+			"item_group": "ZZQ-GRUP",
+			"description": "PENTALITE PUTIH 25KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-P35",
+			"item_name": "PENTALITE ABU 3.5KG",
+			"brand": "PROPAN",
+			"item_group": "ZZQ-GRUP",
+			"description": "PENTALITE ABU 3.5KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-P125",
+			"item_name": "PENTALITE COKLAT 12.5 KG",
+			"brand": "PROPAN",
+			"item_group": "ZZQ-GRUP",
+			"description": "PENTALITE COKLAT 12.5 KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-DC",
+			"item_name": "DECORCRYL HIJAU 1LT",
+			"brand": "DECOCRYL",
+			"item_group": "ZZQ-GRUP",
+			"description": "DECORCRYL HIJAU 1LT",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-ND",
+			"item_name": "NO DROP ABU 1 KG",
+			"brand": "AVIAN",
+			"item_group": "ZZQ-GRUP",
+			"description": "NO DROP ABU 1 KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-HALF",
+			"item_name": "BEE BRAND COKLAT 1/2L",
+			"brand": "BEE",
+			"item_group": "ZZQ-GRUP",
+			"description": "BEE BRAND COKLAT 1/2L",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-753",
+			"item_name": "MATEX SWEET PINK 753 5 KG",
+			"brand": "MATEX",
+			"item_group": "ZZQ-GRUP",
+			"description": "MATEX SWEET PINK 753 5 KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-X753",
+			"item_name": "MATEX MERAH 5 KG",
+			"brand": "MATEX",
+			"item_group": "ZZQ-GRUP",
+			"description": "MATEX MERAH 5 KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-SP",
+			"item_name": "LEM 100% ASLI_X (KHUSUS) \"SUPER\" [A+B]",
+			"brand": "",
+			"item_group": "ZZQ-GRUP",
+			"description": "LEM 100% ASLI_X (KHUSUS) \"SUPER\" [A+B]",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-TPL",
+			"item_name": "VINILEX INTERIOR",
+			"brand": "NIPPON",
+			"item_group": "ZZQ-GRUP",
+			"description": "VINILEX INTERIOR",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 1,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-TPL-PUT5",
+			"item_name": "VINILEX INTERIOR-PUT-A",
+			"brand": "NIPPON",
+			"item_group": "ZZQ-GRUP",
+			"description": "VINILEX INTERIOR-PUT-A",
+			"barcodes": [],
+			"variant_of": "ZZQ-TPL",
+			"has_variants": 0,
+			"disabled": 0,
+			"attributes": {
+				"ZZQ Warna": "PUTIH",
+				"ZZQ Ukuran": "5 KG"
+			}
+		},
+		{
+			"item_code": "ZZQ-TPL-PUT25",
+			"item_name": "VINILEX INTERIOR-PUT-B",
+			"brand": "NIPPON",
+			"item_group": "ZZQ-GRUP",
+			"description": "VINILEX INTERIOR-PUT-B",
+			"barcodes": [],
+			"variant_of": "ZZQ-TPL",
+			"has_variants": 0,
+			"disabled": 0,
+			"attributes": {
+				"ZZQ Warna": "PUTIH",
+				"ZZQ Ukuran": "25 KG"
+			}
+		},
+		{
+			"item_code": "ZZQ-TPL-MER5",
+			"item_name": "VINILEX INTERIOR-MER-A",
+			"brand": "NIPPON",
+			"item_group": "ZZQ-GRUP",
+			"description": "VINILEX INTERIOR-MER-A",
+			"barcodes": [
+				"ZZQ899002",
+				"ZZQ899003"
+			],
+			"variant_of": "ZZQ-TPL",
+			"has_variants": 0,
+			"disabled": 0,
+			"attributes": {
+				"ZZQ Warna": "MERAH",
+				"ZZQ Ukuran": "5 KG"
+			}
+		},
+		{
+			"item_code": "ZZQ-TPL-OFF",
+			"item_name": "VINILEX INTERIOR-BIR-A",
+			"brand": "NIPPON",
+			"item_group": "ZZQ-GRUP",
+			"description": "VINILEX INTERIOR-BIR-A",
+			"barcodes": [],
+			"variant_of": "ZZQ-TPL",
+			"has_variants": 0,
+			"disabled": 1,
+			"attributes": {
+				"ZZQ Warna": "BIRU",
+				"ZZQ Ukuran": "5 KG"
+			}
+		},
+		{
+			"item_code": "ZZQ-VP",
+			"item_name": "VINILEX INTERIOR PLAIN 5 KG",
+			"brand": "NIPPON",
+			"item_group": "ZZQ-GRUP",
+			"description": "VINILEX INTERIOR PLAIN 5 KG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 0,
+			"disabled": 0
+		},
+		{
+			"item_code": "ZZQ-EMPTY",
+			"item_name": "TEMPLATE KOSONG",
+			"brand": "",
+			"item_group": "ZZQ-GRUP",
+			"description": "TEMPLATE KOSONG",
+			"barcodes": [],
+			"variant_of": "",
+			"has_variants": 1,
+			"disabled": 0
+		}
+	],
+	"cases": [
+		{
+			"query": "lem asli",
+			"expected": [
+				"ZZQ-SP"
+			]
+		},
+		{
+			"query": "decocryl",
+			"expected": [
+				"ZZQ-DC"
+			]
+		},
+		{
+			"query": "pentalite 1lt",
+			"expected": []
+		},
+		{
+			"query": "zzq-p5",
+			"expected": [
+				"ZZQ-P5"
+			]
+		},
+		{
+			"query": "ZZQ-P25L",
+			"expected": [
+				"ZZQ-P25L"
+			],
+			"limit": 1
+		},
+		{
+			"query": "zzq899001ab",
+			"expected": [
+				"ZZQ-P25L"
+			]
+		},
+		{
+			"query": "ZZQ899003",
+			"expected": [
+				"ZZQ-TPL-MER5"
+			]
+		},
+		{
+			"query": "nodrop",
+			"expected": [
+				"ZZQ-ND"
+			]
+		},
+		{
+			"query": "no drop",
+			"expected": [
+				"ZZQ-ND"
+			]
+		},
+		{
+			"query": "pentalite 2.5",
+			"expected": [
+				"ZZQ-P25L"
+			]
+		},
+		{
+			"query": "pentalite 2,5",
+			"expected": [
+				"ZZQ-P25L"
+			]
+		},
+		{
+			"query": "PENTALITE  2,5 Liter",
+			"expected": [
+				"ZZQ-P25L"
+			]
+		},
+		{
+			"query": "pentalite 5kg",
+			"expected": [
+				"ZZQ-P5"
+			]
+		},
+		{
+			"query": "pentalite 5 kg",
+			"expected": [
+				"ZZQ-P5"
+			]
+		},
+		{
+			"query": "pentalite 5 KG",
+			"expected": [
+				"ZZQ-P5"
+			]
+		},
+		{
+			"query": "2.5 l",
+			"expected": [
+				"ZZQ-P25L"
+			]
+		},
+		{
+			"query": "2,5ltr",
+			"expected": [
+				"ZZQ-P25L"
+			]
+		},
+		{
+			"query": "2.5 l/s",
+			"expected": [
+				"ZZQ-P25L"
+			]
+		},
+		{
+			"query": "1/2l",
+			"expected": [
+				"ZZQ-HALF"
+			]
+		},
+		{
+			"query": "bee 1/2 ltr",
+			"expected": [
+				"ZZQ-HALF"
+			]
+		},
+		{
+			"query": "matex 753",
+			"expected": [
+				"ZZQ-753",
+				"ZZQ-X753"
+			]
+		},
+		{
+			"query": "753 matex",
+			"expected": [
+				"ZZQ-753",
+				"ZZQ-X753"
+			]
+		},
+		{
+			"query": "vinilex interior",
+			"expected": [
+				"ZZQ-VP",
+				"ZZQ-TPL-MER5",
+				"ZZQ-TPL-PUT5",
+				"ZZQ-TPL-PUT25"
+			]
+		},
+		{
+			"query": "vinilex merah",
+			"expected": [
+				"ZZQ-TPL-MER5"
+			]
+		},
+		{
+			"query": "putih vinilex",
+			"expected": [
+				"ZZQ-TPL-PUT5",
+				"ZZQ-TPL-PUT25"
+			]
+		},
+		{
+			"query": "merah",
+			"expected": [
+				"ZZQ-X753",
+				"ZZQ-TPL-MER5"
+			]
+		},
+		{
+			"query": "vinilex 25kg",
+			"expected": [
+				"ZZQ-TPL-PUT25"
+			]
+		},
+		{
+			"query": "vinilex 5 kg",
+			"expected": [
+				"ZZQ-VP",
+				"ZZQ-TPL-MER5",
+				"ZZQ-TPL-PUT5"
+			]
+		},
+		{
+			"query": "biru",
+			"expected": []
+		},
+		{
+			"query": "zzq-tpl",
+			"expected": [
+				"ZZQ-TPL-MER5",
+				"ZZQ-TPL-PUT5",
+				"ZZQ-TPL-PUT25"
+			]
+		},
+		{
+			"query": "kosong",
+			"expected": []
+		},
+		{
+			"query": "zzq-empty",
+			"expected": []
+		},
+		{
+			"query": "vinilex interior",
+			"expected": [
+				"ZZQ-TPL",
+				"ZZQ-VP"
+			],
+			"mode": "templates"
+		},
+		{
+			"query": "zzq-tpl",
+			"expected": [
+				"ZZQ-TPL"
+			],
+			"mode": "templates"
+		},
+		{
+			"query": "merah",
+			"expected": [
+				"ZZQ-X753"
+			],
+			"mode": "templates"
+		},
+		{
+			"query": "kosong",
+			"expected": [
+				"ZZQ-EMPTY"
+			],
+			"mode": "templates"
+		},
+		{
+			"query": "tidakadasamasekali",
+			"expected": []
+		},
+		{
+			"query": "%",
+			"expected": [
+				"ZZQ-SP"
+			]
+		},
+		{
+			"query": "_",
+			"expected": [
+				"ZZQ-SP"
+			]
+		},
+		{
+			"query": "\"super\"",
+			"expected": [
+				"ZZQ-SP"
+			]
+		},
+		{
+			"query": "(khusus)",
+			"expected": [
+				"ZZQ-SP"
+			]
+		},
+		{
+			"query": "[a+b]",
+			"expected": [
+				"ZZQ-SP"
+			]
+		},
+		{
+			"query": ".*",
+			"expected": []
+		},
+		{
+			"query": "\\",
+			"expected": []
+		},
+		{
+			"query": "'",
+			"expected": []
+		},
+		{
+			"query": "pentalite",
+			"expected": [
+				"ZZQ-P35",
+				"ZZQ-P125",
+				"ZZQ-P25L"
+			],
+			"limit": 3
+		}
+	]
+}

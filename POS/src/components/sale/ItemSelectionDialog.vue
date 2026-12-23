@@ -1,7 +1,7 @@
 <template>
 	<Dialog v-model="isOpen" :options="{ title: dialogTitle, size: 'md' }">
 		<template #body-content>
-			<div class="py-4">
+			<div class="phone-brand py-4">
 				<div v-if="item" class="mb-4">
 					<div class="flex items-center gap-3 mb-3">
 						<div
@@ -34,6 +34,15 @@
 								{{ item.item_name }}
 							</h3>
 							<p class="text-xs text-gray-500">{{ item.item_code }}</p>
+							<p
+								v-if="attributeEntries.length"
+								class="text-xs font-semibold text-gray-700 mt-0.5"
+								data-test="selection-attributes"
+							>
+								<span v-for="([name, value], i) in attributeEntries" :key="name">
+									<template v-if="i"> · </template>{{ name }}: {{ value }}
+								</span>
+							</p>
 						</div>
 					</div>
 					<p class="text-xs text-gray-600 mb-3 text-start">{{ dialogDescription }}</p>
@@ -370,12 +379,12 @@
 		</template>
 
 		<template #actions>
-			<div class="flex gap-2 w-full">
+			<div class="phone-brand flex gap-2 w-full">
 				<Button class="flex-1" variant="subtle" @click="cancel">
 					{{ __("Cancel") }}
 				</Button>
 				<Button
-					class="flex-1"
+					class="phone-brand-solid flex-1"
 					variant="solid"
 					theme="blue"
 					@click="confirm"
@@ -443,6 +452,9 @@ const neededQty = computed(
 		cartStockQty(cartStore.invoiceItems, props.item?.item_code) /
 			(Number(selectedOption.value?.conversion_factor) || 1)
 );
+
+// The variant already chosen in the item list
+const attributeEntries = computed(() => Object.entries(props.item?.attributes || {}));
 
 // Computed properties for dialog customization
 const dialogTitle = computed(() => {

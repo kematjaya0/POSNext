@@ -177,3 +177,26 @@ describe("loadPosOrder: one line per machine job", () => {
 		]);
 	});
 });
+
+describe("loadPosOrder with variant rows", () => {
+	it("keeps each variant, its unit and its price", () => {
+		setActivePinia(createPinia());
+		const invoice = useInvoice();
+		const row = (item_code, uom, rate) => ({
+			item_code,
+			qty: 1,
+			uom,
+			warehouse: "W1",
+			price_list_rate: rate,
+			rate,
+		});
+		invoice.loadPosOrder({
+			...ORDER,
+			items: [row("TPL-5", "Nos", 100), row("TPL-25", "Box", 450)],
+		});
+		expect(invoice.invoiceItems.value.map((r) => [r.item_code, r.uom, r.rate])).toEqual([
+			["TPL-5", "Nos", 100],
+			["TPL-25", "Box", 450],
+		]);
+	});
+});

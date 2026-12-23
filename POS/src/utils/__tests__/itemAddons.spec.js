@@ -249,3 +249,23 @@ describe("tinta in the branch of the line's warehouse", () => {
 		expect(isTintable(row("LAIN"))).toBe(false);
 	});
 });
+
+describe("a variant of a tintable base", () => {
+	it("is offered the tinta of its base's brand", async () => {
+		catalogData.value = {
+			...CATALOG,
+			overrides: {},
+			rules: [
+				{
+					bases: { Item: [], Brand: ["Propan Base"], "Item Group": [] },
+					addons: ["PRP-YEL", "PRP-RED"],
+					groups: [],
+				},
+			],
+		};
+		await refreshAddonCatalog();
+		const item = base({ item_code: "BASE-TPL-25", variant_of: "BASE-TPL" });
+		expect(getAvailableAddons(item).items.map((a) => a.item_code)).toEqual(["PRP-RED", "PRP-YEL"]);
+		expect(isTintable(item)).toBe(true);
+	});
+});

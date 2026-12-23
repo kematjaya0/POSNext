@@ -368,9 +368,23 @@ body.pos-mobile-ui .items-mobile .items-m-input {
 	border: 1px solid transparent;
 	border-radius: 12px;
 	background: #eceef1;
-	padding-inline: 42px 12px;
+	padding-inline: 42px 44px;
 	font-size: 14px;
 	color: #36414c;
+}
+body.pos-mobile-ui .items-mobile .items-m-clear {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	color: #5f6b78;
+}
+body.pos-mobile-ui .items-mobile .items-m-clear svg {
+	width: 18px;
+	height: 18px;
 }
 body.pos-mobile-ui .items-mobile .items-m-input:focus {
 	outline: none;
@@ -453,6 +467,37 @@ body.pos-mobile-ui .items-mobile .items-m-name {
 	font-weight: 600;
 	line-height: 1.3;
 	color: #36414c;
+}
+body.pos-mobile-ui .items-mobile .items-m-attrs {
+	margin: 2px 0 0;
+	font-size: 12px;
+	font-weight: 600;
+	color: #b83a23;
+}
+/* Item popup and stock lookup: their desktop blue becomes the app orange on a phone */
+body.pos-mobile-ui .phone-brand .bg-blue-600,
+body.pos-mobile-ui .phone-brand-solid:not(:disabled) {
+	background-color: #b83a23 !important;
+}
+body.pos-mobile-ui .phone-brand :is(.bg-blue-50, .bg-blue-100) {
+	background-color: #fbedea;
+}
+body.pos-mobile-ui .phone-brand :is(.text-blue-600, .text-blue-700, .text-blue-800) {
+	color: #b83a23;
+}
+body.pos-mobile-ui .phone-brand .text-blue-100 {
+	color: #fbedea;
+}
+body.pos-mobile-ui
+	.phone-brand
+	:is(.border-blue-200, .border-blue-300, .border-blue-500, .border-blue-600) {
+	border-color: #dc4c31;
+}
+body.pos-mobile-ui .phone-brand {
+	--tw-ring-color: #dc4c31;
+}
+body.pos-mobile-ui .phone-brand :is(.ring-blue-300, input, textarea) {
+	--tw-ring-color: #dc4c31;
 }
 body.pos-mobile-ui .items-mobile .items-m-ppn {
 	margin-inline-start: 4px;
@@ -673,6 +718,11 @@ body.pos-mobile-ui .cart-mobile .cart-item-name h4 {
 	font-weight: 600;
 	color: #36414c;
 	overflow-wrap: anywhere;
+}
+body.pos-mobile-ui .cart-mobile .cart-item-content > .cart-item-attrs {
+	order: 4;
+	margin: -4px 0 0;
+	color: #b83a23;
 }
 body.pos-mobile-ui .cart-mobile .cart-line-total {
 	order: 2;

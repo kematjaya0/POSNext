@@ -94,6 +94,18 @@
 							class="items-m-input"
 							:aria-label="__('Search items')"
 						/>
+						<button
+							v-if="searchTerm"
+							type="button"
+							class="items-m-clear"
+							data-test="search-clear"
+							:aria-label="__('Clear search')"
+							@click="clearSearch"
+						>
+							<svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+								<path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18" />
+							</svg>
+						</button>
 					</div>
 					<button
 						type="button"
@@ -154,7 +166,7 @@
 						:placeholder="searchPlaceholder"
 						:class="[
 							'w-full text-[11px] sm:text-sm border rounded-lg px-2 sm:px-3 py-2 ps-7 sm:ps-10 focus:outline-none transition-all',
-							showOrderCamera ? 'pe-24 sm:pe-32' : 'pe-16 sm:pe-24',
+							showOrderCamera ? 'pe-32 sm:pe-40' : 'pe-24 sm:pe-32',
 							autoAddEnabled
 								? 'border-blue-400 bg-blue-50 focus:ring-2 focus:ring-blue-500 focus:border-transparent'
 								: scannerEnabled
@@ -165,6 +177,25 @@
 					/>
 					<!-- Barcode Scan Icon and Auto-Add Toggle -->
 					<div class="absolute inset-y-0 end-0 pe-1 sm:pe-2 flex items-center gap-0.5">
+						<button
+							v-if="searchTerm"
+							type="button"
+							data-test="search-clear"
+							class="p-1 sm:p-1.5 rounded transition-[background-color] duration-75 touch-manipulation text-gray-500 hover:bg-gray-100 active:bg-gray-200"
+							:title="__('Clear search')"
+							:aria-label="__('Clear search')"
+							@click="clearSearch"
+						>
+							<svg
+								class="w-3.5 h-3.5 sm:w-4 sm:h-4"
+								fill="none"
+								stroke="currentColor"
+								viewBox="0 0 24 24"
+								aria-hidden="true"
+							>
+								<path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18" />
+							</svg>
+						</button>
 						<!-- Camera scan of an SPG order slip QR (nextend POS Order) -->
 						<button
 							v-if="showOrderCamera"
@@ -585,6 +616,9 @@
 							{{ item.item_name }}
 							<span v-if="cartStore.itemHasPpn(item)" class="items-m-ppn">PPN</span>
 						</h3>
+						<p v-if="attributeText(item)" class="items-m-attrs" data-test="item-attributes">
+							{{ attributeText(item) }}
+						</p>
 						<p
 							v-if="(item.is_stock_item || item.is_bundle) && !item.has_variants"
 							class="items-m-stock"
@@ -1324,6 +1358,7 @@ import { usePOSSettingsStore } from "@/stores/posSettings";
 import { useStock } from "@/composables/useStock";
 import { useDialogState } from "@/composables/useDialogState";
 import { useSearchInput } from "@/composables/useSearchInput";
+import { attributeText } from "@/composables/useItemAttributes";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
 import { bumpElement, flyToCart } from "@/composables/useCartFx";
@@ -1490,7 +1525,7 @@ const totalPages = computed(() => {
 const SEARCH_PLACEHOLDERS = Object.freeze({
 	auto: __("Auto-Add ON - Type or scan barcode"),
 	scanner: __("Scanner ON - Enable Auto for automatic addition"),
-	default: __("Search by item code, name, item group or scan barcode"),
+	default: __("Search by name, brand, size, item code or scan barcode"),
 });
 
 // Sort configuration
@@ -1813,7 +1848,7 @@ function formatCurrency(amount) {
 function showWarehouseAvailability(item) {
 	warehouseDialogItem.value = {
 		itemCode: item.item_code,
-		itemName: item.item_name,
+		itemName: [item.item_name, attributeText(item)].filter(Boolean).join(" · "),
 		uom: item.uom || item.stock_uom || "Nos",
 		company: settingsStore.company,
 	};
@@ -1855,6 +1890,12 @@ watch(viewMode, async () => {
 function setViewMode(mode) {
 	viewMode.value = mode;
 	userManuallySetView.value = true;
+}
+
+// X button: empty the box and leave the cursor in it
+function clearSearch() {
+	clearSearchAndResetInput();
+	focusSearchInput();
 }
 
 function handleAllFilterClick() {

@@ -364,3 +364,31 @@ describe("the colour question names the line", () => {
 		expect(state()).toEqual([["1002", 1]]);
 	});
 });
+
+describe("variant rows in the cart", () => {
+	const variant = (item_code) => ({ ...BASE, item_code, item_name: item_code, variant_of: "BASE-TPL" });
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		cart = usePOSCartStore();
+		tintable.value = false;
+	});
+	afterEach(() => (tintable.value = true));
+
+	it("two variants of one template are two lines, the same variant again adds quantity", () => {
+		cart.addItem(variant("BASE-TPL-25"), 1, false, PROFILE);
+		cart.addItem(variant("BASE-TPL-5"), 1, false, PROFILE);
+		cart.addItem(variant("BASE-TPL-25"), 1, false, PROFILE);
+		expect(cart.invoiceItems.map((i) => [i.item_code, i.quantity])).toEqual([
+			["BASE-TPL-25", 2],
+			["BASE-TPL-5", 1],
+		]);
+	});
+
+	it("a tinted base that is a variant still asks which colour", () => {
+		tintable.value = true;
+		const line = cart.addItem(variant("BASE-TPL-25"), 1, false, PROFILE);
+		cart.setItemTinting(line.line_id, line.uom, { job: "J1", hpp_tinta: 100 });
+		expect(cart.addItem(variant("BASE-TPL-25"), 1, false, PROFILE)).toBeNull();
+		expect(cart.pendingTintChoice.item.item_code).toBe("BASE-TPL-25");
+	});
+});

@@ -103,6 +103,35 @@ describe("Toast.vue placement (T6.7)", () => {
 	})
 })
 
+describe("snackbar and an open popup", () => {
+	it("moves above the popup's buttons when it opens, and back when it closes", async () => {
+		vi.useRealTimers()
+		setPhone(true)
+		const w = mount(Toast, { attachTo: document.body, global: { mocks: { __: globalThis.__ } } })
+		useToast().showWarning("Item Tidak Ditemukan")
+		await nextTick()
+		await nextTick()
+		const bottom = () => document.querySelector("[data-test='snackbar-host']").style.bottom
+		const before = bottom()
+		const nav = document.createElement("div")
+		nav.dataset.test = "mobile-nav"
+		nav.getBoundingClientRect = () => ({ top: window.innerHeight - 60 })
+		const popup = document.createElement("div")
+		popup.className = "dialog-content"
+		popup.innerHTML = "<div>isi</div><div>tombol</div>"
+		popup.lastChild.getBoundingClientRect = () => ({ top: window.innerHeight - 100 })
+		document.body.append(nav, popup)
+		await new Promise((r) => setTimeout(r, 320))
+		expect(bottom()).toBe("108px")
+		expect(bottom()).not.toBe(before)
+		popup.remove()
+		await new Promise((r) => setTimeout(r, 320))
+		expect(bottom()).toBe("68px")
+		nav.remove()
+		w.unmount()
+	})
+})
+
 describe("cart add/update toast (A.2)", () => {
 	it("phone: no success toast for a cart change", () => {
 		setPhone(true)

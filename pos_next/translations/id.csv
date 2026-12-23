@@ -613,6 +613,7 @@
 "Auto-Add ON - Type or scan barcode","Tambah Otomatis Item AKTIF - Ketik atau pindai barcode",""
 "Scanner ON - Enable Auto for automatic addition","Pemindai AKTIF - Aktifkan tambah otomatis item untuk penambahan otomatis",""
 "Search by item code, name or scan barcode","Cari berdasarkan kode item, nama, atau pemindaian barcode",""
+"Search by name, brand, size, item code or scan barcode","Cari nama, merek, ukuran, kode item, atau scan barcode",""
 "Item Not Found: No item found with barcode: {0}","Item Tidak Ditemukan: Tidak ada item yang ditemukan dengan barcode: {0}",""
 "Multiple Items Found: {0} items match barcode. Please refine search.","Beberapa Item Ditemukan: {0} item cocok dengan barcode. Harap perbaiki pencarian.",""
 "Multiple Items Found: {0} items match. Please select one.","Beberapa Item Ditemukan: {0} item cocok. Silakan pilih salah satu.",""

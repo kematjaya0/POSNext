@@ -20,6 +20,7 @@ from pos_next.api.utilities import get_selling_price_list
 from pos_next.promotions.scope import (
 	get_item_group_with_descendants as _get_item_group_with_descendants,
 )
+from pos_next.services.item_search import build_search
 
 ITEM_RESULT_FIELDS = [
 	"name as item_code",
@@ -694,6 +695,15 @@ def search_by_barcode(barcode, pos_profile):
 		if not item_doc.is_sales_item:
 			frappe.throw(_("Item {0} is not allowed for sales").format(item_code))
 
+		# A template cannot be sold (and has no sale details): the POS shows its variants instead
+		if item_doc.has_variants:
+			return {
+				"item_code": item_code,
+				"item_name": item_doc.item_name,
+				"stock_uom": item_doc.stock_uom,
+				"has_variants": 1,
+			}
+
 		# Prepare item dict for get_item_detail
 		item = {
 			"item_code": item_code,
@@ -727,6 +737,19 @@ def search_by_barcode(barcode, pos_profile):
 		)
 
 		item_details["uom_prices"] = uom_prices
+
+		# Same shape as get_items: the stock UOM is not an "other" UOM, and the
+		# barcode's UOM is preselected in the unit popup
+		item_details["has_variants"] = 0
+		item_details["item_uoms"] = [
+			u for u in item_details.get("item_uoms") or [] if u.get("uom") != item_doc.stock_uom
+		]
+		if barcode_uom:
+			item_details["uom"] = barcode_uom
+			item_details["barcode_uoms"] = barcode_uom
+		if item_doc.variant_of:
+			item_details["variant_of"] = item_doc.variant_of
+			item_details["attributes"] = {row.attribute: row.attribute_value for row in item_doc.attributes}
 
 		# Apply resolved barcode data (weighted/priced) to the item details
 		if resolved_barcode_data:
@@ -902,6 +925,7 @@ def get_item_variants(template_item, pos_profile):
 				"Item Variant Attribute",
 				filters={"parent": ["in", variant_codes]},
 				fields=["parent", "attribute", "attribute_value"],
+				order_by="idx",
 			)
 			for attr in attributes:
 				if attr["parent"] not in attributes_map:
@@ -1406,6 +1430,27 @@ def _get_bundle_warehouse_availability_bulk(bundle_codes, warehouses):
 	return dict(result)
 
 
+def _add_template_barcodes(items):
+	"""Give each variant its template's barcodes.
+
+	Variant rows hide the template, so a device offline can only recognise a
+	scanned template barcode through its variants.
+	"""
+	templates = {item["variant_of"] for item in items if item.get("variant_of")}
+	if not templates:
+		return
+	barcodes = defaultdict(list)
+	for row in frappe.get_all(
+		"Item Barcode",
+		filters={"parenttype": "Item", "parent": ["in", list(templates)]},
+		fields=["parent", "barcode"],
+	):
+		barcodes[row.parent].append(row.barcode)
+	for item in items:
+		if item.get("variant_of") in barcodes:
+			item["template_barcodes"] = barcodes[item["variant_of"]]
+
+
 @frappe.whitelist()
 def get_items(
 	pos_profile,
@@ -1473,46 +1518,11 @@ def get_items(
 		# For GROUP BY, extract just the column name (before " as " if present)
 		group_by_columns = ", ".join([f"i.{col.split(' as ')[0]}" for col in ITEM_RESULT_FIELDS])
 
-		# Add search conditions if search term provided
+		# Matching and ranking rules are shared with the device: pos_next.services.item_search
 		if effective_search_term and effective_search_term.strip():
-			# Split search term into words for fuzzy matching
-			search_words = [word.strip() for word in effective_search_term.split() if word.strip()]
-
-			# Word-order independent: all words must appear somewhere in item fields
-			search_text = "CONCAT(COALESCE(i.name, ''), ' ', COALESCE(i.item_name, ''), ' ', COALESCE(i.item_group, ''), ' ', COALESCE(i.description, ''))"
-			word_conditions = " AND ".join([f"{search_text} LIKE %s"] * len(search_words))
-
-			# Also match if barcode contains the search term
-			barcode_condition = "ib.barcode = %s"
-
-			# Combine: match item fields OR match barcode
-			conditions.append(f"(({word_conditions}) OR {barcode_condition})")
-			params.extend([f"%{word}%" for word in search_words])
-			params.append(effective_search_term)  # For barcode matching
-
-			# Relevance scoring with case-insensitive comparison
-			# Exact barcode match gets highest priority, use MAX() for grouping
-			prefix_pattern = f"{effective_search_term}%"
-			relevance = """
-				MAX(CASE
-					WHEN ib.barcode = %s THEN 1500
-					WHEN ib.barcode LIKE %s THEN 1200
-					WHEN LOWER(i.item_name) = LOWER(%s) THEN 1000
-					WHEN LOWER(i.name) = LOWER(%s) THEN 900
-					WHEN LOWER(i.item_name) LIKE LOWER(%s) THEN 500
-					WHEN LOWER(i.name) LIKE LOWER(%s) THEN 400
-					ELSE 100
-				END)
-			"""
-			score_params = [
-				effective_search_term,
-				prefix_pattern,
-				effective_search_term,
-				effective_search_term,
-				prefix_pattern,
-				prefix_pattern,
-			]
-			order_by = f"{relevance} DESC, i.item_name ASC"
+			condition, condition_params, order_by, score_params = build_search(effective_search_term)
+			conditions.append(condition)
+			params.extend(condition_params)
 		else:
 			# No search term - simple ordering
 			score_params = []
@@ -1611,6 +1621,7 @@ def get_items(
 					"Item Variant Attribute",
 					filters={"parent": ["in", variant_codes]},
 					fields=["parent", "attribute", "attribute_value"],
+					order_by="idx",
 				)
 				for attr in attributes:
 					attributes_map.setdefault(attr["parent"], {})[attr["attribute"]] = attr["attribute_value"]
@@ -1755,6 +1766,8 @@ def get_items(
 			if resolved_item_data:
 				items[0].update(resolved_item_data)
 
+		_add_template_barcodes(items)
+
 		# Post-filter: hide unavailable bundles
 		# The SQL-level filter exempts non-stock items (is_stock_item=0) since they
 		# have no Bin rows. Bundles are non-stock items whose availability is computed
@@ -1886,6 +1899,7 @@ def get_items_bulk(
 					"Item Variant Attribute",
 					filters={"parent": ["in", variant_codes]},
 					fields=["parent", "attribute", "attribute_value"],
+					order_by="idx",
 				)
 				for attr in attributes:
 					attributes_map.setdefault(attr["parent"], {})[attr["attribute"]] = attr["attribute_value"]
@@ -1923,6 +1937,8 @@ def get_items_bulk(
 			# Variant attributes
 			if item.get("variant_of") and item_code in attributes_map:
 				item["attributes"] = attributes_map[item_code]
+
+		_add_template_barcodes(items)
 
 		# Post-filter: hide unavailable bundles
 		if hide_unavailable and bundle_availability_map:

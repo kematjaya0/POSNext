@@ -4,6 +4,7 @@
 			<h3 class="text-lg font-semibold text-gray-900">{{ __("Stock Lookup") }}</h3>
 		</template>
 		<template #body-content>
+			<div class="phone-brand">
 			<!-- Initial Loading State - shown before any content is ready -->
 			<div
 				v-if="!isReady && loading"
@@ -181,9 +182,16 @@
 								<div class="flex-1 min-w-0 text-start">
 									<!-- Item Name with Highlighting -->
 									<p
-										class="text-sm font-medium text-gray-900 truncate"
+										class="text-sm font-medium text-gray-900 break-words line-clamp-2"
 										v-html="highlightMatch(item.item_name, searchQuery)"
 									></p>
+									<p
+										v-if="attributeText(item)"
+										class="text-xs font-semibold text-gray-700"
+										data-test="stock-attributes"
+									>
+										{{ attributeText(item) }}
+									</p>
 									<!-- Item Code with Highlighting -->
 									<p
 										class="text-xs text-gray-500 truncate"
@@ -272,7 +280,7 @@
 						</div>
 						<!-- Item Info -->
 						<div class="flex-1 min-w-0 text-start">
-							<p class="text-sm font-medium text-gray-900 truncate">
+							<p class="text-sm font-medium text-gray-900 break-words line-clamp-2">
 								{{ displayItemName }}
 							</p>
 							<p class="text-xs text-gray-500 truncate">{{ selectedItemCode }}</p>
@@ -835,6 +843,7 @@
 					</button>
 				</div>
 			</div>
+			</div>
 		</template>
 	</Dialog>
 </template>
@@ -855,6 +864,8 @@
 import { ref, computed, watch, nextTick } from "vue";
 import { call, Dialog } from "frappe-ui";
 import { __ } from "@/utils/translation";
+import { usePOSSettingsStore } from "@/stores/posSettings";
+import { attributeText } from "@/composables/useItemAttributes";
 
 const props = defineProps({
 	modelValue: Boolean,
@@ -880,6 +891,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["update:modelValue", "close"]);
+const settingsStore = usePOSSettingsStore();
 
 // v-model binding for Dialog
 const show = computed({
@@ -1095,6 +1107,8 @@ async function performSearch() {
 			search_term: searchQuery.value,
 			start: 0,
 			limit: 15, // Show more results for better autocomplete
+			// Variants as rows, as in the item list: no template step
+			show_variants_as_items: settingsStore.showVariantsAsItems ? 1 : 0,
 		});
 
 		searchResults.value = response || [];
@@ -1141,7 +1155,7 @@ async function selectItem(item) {
 	loading.value = true;
 
 	selectedItemCode.value = item.item_code;
-	selectedItemName.value = item.item_name;
+	selectedItemName.value = [item.item_name, attributeText(item)].filter(Boolean).join(" · ");
 	selectedItemImage.value = item.image || "";
 	selectedUom.value = item.stock_uom || item.uom || "Nos";
 	selectedItemHasVariants.value = item.has_variants || false;

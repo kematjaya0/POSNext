@@ -1,4 +1,10 @@
 import { db, getSetting, setSetting } from "./db";
+import { offlineWorker } from "./workerClient";
+
+// The worker keeps a search index of the items: tell it they changed
+function dropSearchIndex() {
+	offlineWorker.dropItemIndex().catch((error) => console.warn("Search index not reset:", error));
+}
 
 // Cache items in IndexedDB
 export const cacheItems = async (items, priceList = null) => {
@@ -17,6 +23,7 @@ export const cacheItems = async (items, priceList = null) => {
 
 		// Save to items table
 		await db.items.bulkPut(processedItems);
+		dropSearchIndex();
 
 		// Save prices if price list is provided
 		if (priceList) {
@@ -265,6 +272,7 @@ export const isCacheFresh = async (type = "items") => {
 export const clearItemsCache = async () => {
 	try {
 		await db.items.clear();
+		dropSearchIndex();
 		await db.item_prices.clear();
 		await setSetting("items_last_sync", null);
 		console.log("Items cache cleared");

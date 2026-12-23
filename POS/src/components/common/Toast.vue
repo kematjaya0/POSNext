@@ -74,7 +74,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useToast } from "@/composables/useToast";
 import { useLocale } from "@/composables/useLocale";
 import { FeatherIcon } from "frappe-ui";
@@ -82,19 +82,44 @@ import { FeatherIcon } from "frappe-ui";
 const { toastNotification, showToast, toastQueue, hideToast } = useToast();
 const { isRTL } = useLocale();
 
-// Sits just above the cart bar / bottom nav so it never covers a tap target there
+// Sits just above the cart bar / bottom nav, or above the button row of an open popup,
+// so it never covers a tap target there
 const snackBottom = ref("calc(env(safe-area-inset-bottom) + 76px)");
+
+function placeSnack() {
+	const popup = [...document.querySelectorAll(".dialog-content")].pop();
+	const anchor =
+		popup?.querySelector(":scope > :last-child:not(:first-child)") ||
+		document.querySelector("[data-test='mobile-cart-bar']") ||
+		document.querySelector("[data-test='mobile-nav']");
+	if (anchor) snackBottom.value = `${Math.round(window.innerHeight - anchor.getBoundingClientRect().top + 8)}px`;
+}
+
+// An error or warning stays until closed, so a popup can open or close underneath it.
+// Placed again once the popup's opening animation is over.
+let popupObserver = null;
+let placeTimer = null;
+function stopFollowing() {
+	popupObserver?.disconnect();
+	popupObserver = null;
+	clearTimeout(placeTimer);
+}
 watch(
-	() => toastNotification.value,
+	() => showToast.value && toastNotification.value,
 	async (toast) => {
+		stopFollowing();
 		if (!toast?.mobile) return;
 		await nextTick();
-		const anchor =
-			document.querySelector("[data-test='mobile-cart-bar']") ||
-			document.querySelector("[data-test='mobile-nav']");
-		if (anchor) snackBottom.value = `${Math.round(window.innerHeight - anchor.getBoundingClientRect().top + 8)}px`;
+		placeSnack();
+		if (!toast.persistent || toast !== toastNotification.value) return;
+		popupObserver = new MutationObserver(() => {
+			clearTimeout(placeTimer);
+			placeTimer = setTimeout(placeSnack, 250);
+		});
+		popupObserver.observe(document.body, { childList: true, subtree: true });
 	}
 );
+onBeforeUnmount(stopFollowing);
 
 // Swipe the snackbar sideways (80 px, or a quick flick) to dismiss it
 const snackEl = ref(null);

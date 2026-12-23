@@ -126,6 +126,11 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 	// Search debounce timer
 	let searchDebounceTimer = null;
+	// Every search is numbered: only the reply of the latest one is shown
+	let searchSeq = 0;
+	let settlePendingSearch = null;
+	// The variant mode the loaded items were fetched with
+	let loadedVariantsFlag = null;
 
 	// Real-time POS Profile update handler
 	let posProfileUpdateCleanup = null;
@@ -710,6 +715,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 		posProfile.value = profile;
 		loading.value = true;
+		loadedVariantsFlag = getShowVariantsFlag();
 
 		// Reset pagination state
 		currentOffset.value = 0;
@@ -1651,26 +1657,39 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		}
 	}
 
-	async function searchItems(term) {
-		// Clear previous debounce timer
+	/** Drop the pending search: its timer is stopped and late replies are ignored */
+	function cancelSearch() {
+		searchSeq++;
 		if (searchDebounceTimer) {
 			clearTimeout(searchDebounceTimer);
+			searchDebounceTimer = null;
 		}
+		settlePendingSearch?.([]);
+		settlePendingSearch = null;
+		searching.value = false;
+	}
+
+	async function searchItems(term) {
+		cancelSearch();
 
 		// If search term is empty, clear search results
 		if (!term || term.trim().length === 0) {
 			setSearchResults([]);
-			searching.value = false;
-			return;
+			return [];
 		}
+
+		const seq = searchSeq;
+		const isLatest = () => seq === searchSeq;
 
 		// Debounce search - wait 300ms after user stops typing
 		return new Promise((resolve) => {
+			settlePendingSearch = resolve;
 			searchDebounceTimer = setTimeout(async () => {
 				searching.value = true;
 
 				// Get search limit once for this search operation
 				const searchLimit = performanceConfig.get("searchBatchSize") || 500;
+				let cached = [];
 
 				try {
 					// CACHE-FIRST STRATEGY:
@@ -1679,16 +1698,22 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					// 3. Then search server for fresh results in background
 
 					log.debug(`Searching cache for: "${term}"`);
-					const cached = await offlineWorker.searchCachedItems(term, searchLimit);
+					try {
+						cached =
+							(await offlineWorker.searchCachedItems(term, searchLimit, 0, {
+								lookup: false,
+							})) || [];
+					} catch (cacheError) {
+						log.error("Cache search failed", cacheError);
+					}
+					if (!isLatest()) return;
 
-					if (cached && cached.length > 0) {
+					if (cached.length > 0 || isOffline()) {
 						// Show cached results immediately (instant!)
 						setSearchResults(cached);
 						searching.value = false;
-						log.success(`Found ${cached.length} items in cache`);
-
-						// Resolve with cached results
 						resolve(cached);
+						if (isOffline()) return;
 					}
 
 					// Now search server in background for fresh results
@@ -1702,46 +1727,29 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 						limit: searchLimit, // Dynamically adjusted based on device performance
 						show_variants_as_items: getShowVariantsFlag(),
 					});
+					if (!isLatest()) return;
 					const serverResults = response?.message || response || [];
 
-					if (serverResults.length > 0) {
-						// Update with fresh server results
-						setSearchResults(serverResults);
-						log.success(`Found ${serverResults.length} items on server`);
+					// The server is the truth, also when it finds nothing
+					setSearchResults(serverResults);
+					resolve(serverResults);
 
+					if (serverResults.length > 0) {
 						// Cache server results for future searches
 						await offlineWorker.cacheItems(serverResults);
-
-						// If we didn't resolve with cache, resolve with server results
-						if (!cached || cached.length === 0) {
-							resolve(serverResults);
-						}
-					} else if (!cached || cached.length === 0) {
-						// No results from either cache or server
-						setSearchResults([]);
-						resolve([]);
 					}
 				} catch (error) {
 					log.error("Error searching items", error);
-
-					// If we haven't shown cache results yet, try cache as fallback
-					if (!searchResults.value || searchResults.value.length === 0) {
-						try {
-							const cached = await offlineWorker.searchCachedItems(
-								term,
-								searchLimit
-							);
-							setSearchResults(cached || []);
-							resolve(cached || []);
-							log.info(`Fallback: found ${cached?.length || 0} items in cache`);
-						} catch (cacheError) {
-							log.error("Cache search also failed", cacheError);
-							setSearchResults([]);
-							resolve([]);
-						}
+					if (isLatest()) {
+						// Keep what the cache found for this term
+						setSearchResults(cached);
+						resolve(cached);
 					}
 				} finally {
-					searching.value = false;
+					if (isLatest()) {
+						searching.value = false;
+						settlePendingSearch = null;
+					}
 				}
 			}, performanceConfig.get("searchDebounce")); // Reactive: auto-adjusted 500ms/300ms/150ms based on device
 		});
@@ -1765,6 +1773,8 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				log.error("No POS Profile set in store");
 				throw new Error("POS Profile not set");
 			}
+
+			if (isOffline()) return await offlineWorker.findCachedItemByBarcode(barcode);
 
 			log.debug("Calling searchByBarcode API", { posProfile: posProfile.value });
 
@@ -1800,26 +1810,14 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	function setSearchTerm(term) {
 		searchTerm.value = term;
 
-		// Trigger server-side search when term is entered
-		if (term && term.trim().length > 0) {
-			searchItems(term);
-		} else {
-			// Clear search results when term is cleared
-			setSearchResults([]);
-			searching.value = false;
-		}
+		// Trigger server-side search when term is entered; an empty term clears
+		return searchItems(term);
 	}
 
 	function clearSearch() {
 		searchTerm.value = "";
+		cancelSearch();
 		setSearchResults([]);
-		searching.value = false;
-
-		// Clear debounce timer
-		if (searchDebounceTimer) {
-			clearTimeout(searchDebounceTimer);
-			searchDebounceTimer = null;
-		}
 	}
 
 	/**
@@ -1854,11 +1852,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		// Stop background sync when store is destroyed
 		stopBackgroundCacheSync();
 
-		// Clear timers
-		if (searchDebounceTimer) {
-			clearTimeout(searchDebounceTimer);
-			searchDebounceTimer = null;
-		}
+		cancelSearch();
 
 		// Clean up real-time POS Profile update handler
 		if (posProfileUpdateCleanup) {
@@ -1868,6 +1862,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	}
 
 	async function setSelectedItemGroup(group) {
+		cancelSearch(); // replies for the previous group are stale
 		selectedItemGroup.value = group;
 		selectedBrand.value = null;
 		clearBaseCache();
@@ -1934,10 +1929,6 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					loading.value = false;
 					// Re-run search with new group context if active
 					if (searchTerm.value?.trim()) {
-						if (searchDebounceTimer) {
-							clearTimeout(searchDebounceTimer);
-							searchDebounceTimer = null;
-						}
 						searchItems(searchTerm.value);
 					}
 					return;
@@ -2048,15 +2039,12 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 		// If there's an active search, re-run it with the new group context
 		if (searchTerm.value?.trim()) {
-			if (searchDebounceTimer) {
-				clearTimeout(searchDebounceTimer);
-				searchDebounceTimer = null;
-			}
 			searchItems(searchTerm.value);
 		}
 	}
 
 	async function setSelectedBrand(brand) {
+		cancelSearch(); // replies for the previous brand are stale
 		selectedBrand.value = brand;
 		selectedItemGroup.value = null;
 		clearBaseCache();
@@ -2084,6 +2072,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				currentOffset.value = pageItems.length;
 				totalServerItems.value = filtered.length;
 				hasMore.value = filtered.length > pageItems.length;
+				if (searchTerm.value?.trim()) searchItems(searchTerm.value);
 				return;
 			}
 
@@ -2128,10 +2117,6 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		}
 
 		if (searchTerm.value?.trim()) {
-			if (searchDebounceTimer) {
-				clearTimeout(searchDebounceTimer);
-				searchDebounceTimer = null;
-			}
 			searchItems(searchTerm.value);
 		}
 	}
@@ -2244,6 +2229,22 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		}
 	}
 
+	// Another variant mode needs other items in the cache: fetch them again
+	watch(
+		() => posSettingsStore.showVariantsAsItems,
+		async () => {
+			const flag = getShowVariantsFlag();
+			if (loadedVariantsFlag === null || loadedVariantsFlag === flag) return;
+			serverDataFresh.value = false;
+			if (!posProfile.value || isOffline()) return;
+
+			await loadAllItems(posProfile.value, true);
+			// The whole catalogue, also for catalogues small enough to load in one go
+			startBackgroundCacheSync(posProfile.value, profileItemGroups.value || []);
+			if (searchTerm.value?.trim()) searchItems(searchTerm.value);
+		}
+	);
+
 	function invalidateCache() {
 		// Clear caches to force UI refresh with updated stock
 		clearBaseCache();
@@ -2295,6 +2296,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		loadItemGroups,
 		loadBrands,
 		searchByBarcode,
+		showVariantsAsItems: computed(() => posSettingsStore.showVariantsAsItems),
 		getItem,
 		setSearchTerm,
 		clearSearch,

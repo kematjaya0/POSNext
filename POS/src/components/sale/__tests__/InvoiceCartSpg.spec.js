@@ -133,3 +133,15 @@ describe("InvoiceCart - SPG row on a direct sale (U5, F4)", () => {
 		expect(t(mountCart({ spgChoices: [], items: ITEMS }), "spg-picker").exists()).toBe(false);
 	});
 });
+
+describe("InvoiceCart - variant values", () => {
+	beforeEach(() => setActivePinia(createPinia()));
+
+	it("shows them on a variant row only", () => {
+		const row = (item_code, extra) => ({ item_code, item_name: item_code, uom: "Pcs", quantity: 1, rate: 1000, ...extra });
+		const w = mountCart({
+			items: [row("CAT-MRH-B", { attributes: { Warna: "Merah", Ukuran: "25 KG" } }), row("KUAS")],
+		});
+		expect(w.findAll("[data-test='cart-item-attributes']").map((p) => p.text())).toEqual(["Merah · 25 KG"]);
+	});
+});

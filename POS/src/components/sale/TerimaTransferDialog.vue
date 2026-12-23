@@ -215,6 +215,7 @@ import { computed, ref, watch } from "vue";
 import ReferensiDobelPeringatan from "@/components/sale/ReferensiDobelPeringatan.vue";
 import TransferDestination from "@/components/sale/TransferDestination.vue";
 import TransferProofInput from "@/components/sale/TransferProofInput.vue";
+import { localTime } from "@/utils/tanggal";
 import { uploadTransferProof } from "@/utils/transfer";
 import { normalisasiReferensi, payloadDobel, periksaReferensi } from "@/utils/referensiDobel";
 
@@ -276,7 +277,7 @@ function clearTransferDetails() {
 	uploadAttempt++;
 	uploading.value = false;
 	tanggal.value = setup.value.today || new Date().toISOString().slice(0, 10);
-	jam.value = "";
+	jam.value = localTime();
 	referensi.value = "";
 	bukti.value = "";
 	dobel.value = null;

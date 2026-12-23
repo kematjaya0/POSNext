@@ -6,11 +6,13 @@
  * other invoice; what still remains is always cash change to the customer.
  */
 
+import { localTime } from "./tanggal";
+
 const round = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 let nextId = 1;
 
-/** A blank row; `defaults` carries sender/date for the customer. */
+/** A blank row; `defaults` carries sender/date/time for the customer. */
 export function newRow(company, mode, amount = 0, defaults = {}) {
 	return {
 		id: nextId++,
@@ -19,6 +21,7 @@ export function newRow(company, mode, amount = 0, defaults = {}) {
 		amount: round(amount),
 		pengirim: defaults.pengirim || "",
 		tanggal: defaults.tanggal || "",
+		jam: defaults.jam || localTime(),
 		bukti: "",
 		uploading: false,
 	};
@@ -102,6 +105,7 @@ export function entriesPayload(rows, { fallbackSender = "", today = "" } = {}) {
 			amount: row.amount,
 			pengirim: (row.pengirim || "").trim() || fallbackSender,
 			tanggal: row.tanggal || today,
+			jam: row.jam || null,
 			bukti: row.bukti || null,
 		}));
 }

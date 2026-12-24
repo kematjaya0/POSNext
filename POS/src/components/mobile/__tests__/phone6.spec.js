@@ -3,6 +3,12 @@ import { flushPromises, mount } from "@vue/test-utils"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const call = vi.fn()
+vi.mock("frappe-ui", () => ({
+	FeatherIcon: { template: "<i />" },
+	call: vi.fn(),
+	createResource: vi.fn(),
+	toast: { create: vi.fn() },
+}))
 vi.mock("@/utils/apiWrapper", () => ({ call: (...a) => call(...a) }))
 vi.mock("@/composables/useToast", () => ({
 	useToast: () => ({ showError: vi.fn(), showSuccess: vi.fn() }),

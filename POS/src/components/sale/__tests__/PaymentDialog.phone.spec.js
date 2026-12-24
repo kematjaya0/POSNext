@@ -89,7 +89,7 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 		expect(w.findAll(".pay-pills > button")).toHaveLength(2);
 	});
 
-	it("shows the transfer accounts separately and submits one entry per transfer without a time", async () => {
+	it("shows the transfer accounts separately and submits one entry per transfer with its time", async () => {
 		call.mockImplementation(async (method) => method.endsWith("get_kasir_setup") ? ({
 			modes: ["Transfer BCA"],
 			rekening_mode: { "Transfer BCA": {
@@ -116,7 +116,10 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 			expect(rows[0].classes()).toContain("bg-blue-50");
 			expect(rows.map((row) => t(row, "transfer-amount").text())).toEqual([formatCurrencyId(87000, "IDR")]);
 			expect(w.findAll("input[capture='environment']")).toHaveLength(1);
-			expect(w.findAll("input[type='time']")).toHaveLength(0);
+			const jam = w.findAll("input[type='time']");
+			expect(jam).toHaveLength(1);
+			expect(jam[0].element.value).toMatch(/^\d{2}:\d{2}$/);
+			await jam[0].setValue("08:40");
 			await t(w, "pay-submit").trigger("click");
 			await flushPromises();
 			const payment = w.emitted("payment-completed")[0][0];
@@ -124,7 +127,7 @@ describe("PaymentDialog on the phone layout (Phase 8)", () => {
 			expect(data.map((entry) => [entry.company, entry.mode, entry.amount])).toEqual([
 				["PT Contoh", "Transfer BCA", 87000],
 			]);
-			expect(data.every((entry) => !("jam" in entry))).toBe(true);
+			expect(data.map((entry) => entry.jam)).toEqual(["08:40"]);
 			w.unmount();
 		} finally {
 			call.mockImplementation(async () => ({}));

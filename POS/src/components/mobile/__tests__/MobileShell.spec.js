@@ -22,9 +22,9 @@ describe("MobileShell", () => {
 		expect(w.find("#body").exists()).toBe(true)
 	})
 
-	it("kt shows exactly Beranda / Kas Kecil / Setujui / Lainnya", () => {
+	it("kt shows exactly Beranda / Pesanan / Kas Kecil / Setujui / Lainnya", () => {
 		const w = mountShell({ role: "kt", active: "beranda" })
-		expect(labels(w)).toEqual(["Beranda", "Kas Kecil", "Setujui", "Lainnya"])
+		expect(labels(w)).toEqual(["Beranda", "Pesanan", "Kas Kecil", "Setujui", "Lainnya"])
 	})
 
 	it("marks only the active tab with aria-current=page", () => {

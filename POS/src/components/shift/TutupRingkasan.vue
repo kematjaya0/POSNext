@@ -38,7 +38,7 @@
 
 		<section v-if="belumMasuk.length" id="tertahan" class="flex flex-col gap-2.5 rounded-2xl border border-[#ECEEF1] bg-white px-4 py-[18px] md:px-6" data-test="belum-masuk">
 			<h2 class="m-0 text-lg font-bold text-[#36414C]">{{ __("Belum masuk hitungan shift ini") }}</h2>
-			<p class="m-0 text-sm text-[#5F6B78]">{{ __("Transaksi ini tidak dihitung di tabel atas. Uangnya bisa sudah ada di laci, jadi pisahkan saat menghitung.") }}</p>
+			<p class="m-0 text-sm text-[#5F6B78]">{{ __("Transaksi ini tidak dihitung di tabel atas. Uangnya bisa sudah ada di laci, jadi pisahkan dari uang shift ini.") }}</p>
 			<div class="overflow-x-auto">
 				<table class="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
 					<thead>

@@ -85,6 +85,8 @@ export function useInvoice() {
 	const posOrderSalesPerson = ref(null);
 	// Display name of that SPG (cart strip)
 	const posOrderSpgName = ref(null);
+	/** Role of the loaded order's maker: "SPG" or "Kepala Toko" */
+	const posOrderPeran = ref("SPG");
 	// What the slip shows and the cashier scans: the group code of a PT/CV
 	// order (posOrder is its first order, sent as custom_pos_order)
 	const posOrderCode = ref(null);
@@ -1905,6 +1907,7 @@ export function useInvoice() {
 		posOrderApprovalState.value = editable ? null : order.approval_status || null;
 		posOrderSalesPerson.value = editable ? null : order.sales_person || null;
 		posOrderSpgName.value = editable ? null : order.spg_name || order.sales_person || null;
+		posOrderPeran.value = order.pembuat_peran || "SPG";
 		posOrderCode.value = editable ? null : order.kode || order.name;
 		spgFaktur.value = order.faktur || null;
 		// The SPG's delivery choice follows the order both ways: into the
@@ -2038,6 +2041,7 @@ export function useInvoice() {
 		posOrderApprovalState,
 		posOrderSalesPerson,
 		posOrderSpgName,
+		posOrderPeran,
 		posOrderCode,
 		directSalesPerson,
 		posOrderDelivery,

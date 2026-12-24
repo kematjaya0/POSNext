@@ -229,6 +229,8 @@ const props = defineProps({
 	modelValue: Boolean,
 	posProfile: String,
 	posOpeningShift: String,
+	// Kepala Toko / Wakil: melihat nota cabang saja, tanpa batal dan retur.
+	hanyaLihat: { type: Boolean, default: false },
 	// Naik setiap kali ada nota yang dibatalkan (realtime dari POSSale): riwayat dimuat ulang.
 	refreshToken: { type: Number, default: 0 },
 	currency: {
@@ -436,7 +438,7 @@ function canCreateReturn(invoice) {
 	// 1. Invoice is submitted (docstatus === 1)
 	// 2. Not already a return invoice
 	// 3. Status is not "Credit Note Issued" (already has a return)
-	return invoice.docstatus === 1 && !invoice.is_return && invoice.status !== 'Credit Note Issued'
+	return !props.hanyaLihat && invoice.docstatus === 1 && !invoice.is_return && invoice.status !== 'Credit Note Issued'
 }
 
 // nextend.batal_nota: kasir membatalkan nota shift yang masih terbuka; server memutuskan boleh/tidaknya.
@@ -446,6 +448,7 @@ const permohonanBatal = ref([])
 
 function canCancelNota(invoice) {
 	return (
+		!props.hanyaLihat &&
 		invoice.docstatus === 1 &&
 		!invoice.is_return &&
 		invoice.status !== "Credit Note Issued" &&

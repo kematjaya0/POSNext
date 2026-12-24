@@ -8,6 +8,10 @@ export const shiftState = ref({
 	isOpen: false,
 	/** SPG (nextend POS Order): runs on a cashier's shift, saves orders instead of paying */
 	spgMode: false,
+	/** Kepala Toko / Wakil in the same order mode (spgMode is true as well) */
+	kepalaToko: false,
+	/** Their own cashier shift from before order mode, still to be closed */
+	shiftLama: null,
 	/** Initial elapsed ms at the moment shift data was received from server */
 	_initialElapsedMs: 0,
 	/** Local timestamp (Date.now()) when shift data was received */
@@ -36,6 +40,8 @@ export function applyShiftData(data) {
 			company: data.company,
 			isOpen: true,
 			spgMode: !!data.spg_mode,
+			kepalaToko: !!data.kepala_toko,
+			shiftLama: data.shift_lama || null,
 			_initialElapsedMs: initialElapsedMs,
 			_receivedAt: Date.now(),
 		};
@@ -55,6 +61,8 @@ export function applyShiftData(data) {
 			company: null,
 			isOpen: false,
 			spgMode: !!data?.spg_mode,
+			kepalaToko: !!data?.kepala_toko,
+			shiftLama: data?.shift_lama || null,
 			_initialElapsedMs: 0,
 			_receivedAt: 0,
 		};
@@ -81,6 +89,8 @@ export function useShift() {
 						company: data.company,
 						isOpen: true,
 						spgMode: !!data.spg_mode,
+						kepalaToko: !!data.kepala_toko,
+						shiftLama: data.shift_lama || null,
 						_initialElapsedMs: data._initialElapsedMs || 0,
 						_receivedAt: data._receivedAt || Date.now(),
 					};
@@ -114,6 +124,8 @@ export function useShift() {
 				company: data.company,
 				isOpen: true,
 				spgMode: false,
+				kepalaToko: false,
+				shiftLama: null,
 				_initialElapsedMs: 0,
 				_receivedAt: Date.now(),
 			};
@@ -154,6 +166,8 @@ export function useShift() {
 				company: null,
 				isOpen: false,
 				spgMode: false,
+				kepalaToko: false,
+				shiftLama: null,
 				_initialElapsedMs: 0,
 				_receivedAt: 0,
 			};
@@ -170,6 +184,8 @@ export function useShift() {
 	const currentProfile = computed(() => shiftState.value.pos_profile);
 	const currentCompany = computed(() => shiftState.value.company);
 	const isSpgMode = computed(() => shiftState.value.spgMode);
+	const isKepalaToko = computed(() => Boolean(shiftState.value.kepalaToko));
+	const shiftLama = computed(() => shiftState.value.shiftLama || null);
 
 	return {
 		// State
@@ -179,6 +195,8 @@ export function useShift() {
 		currentProfile,
 		currentCompany,
 		isSpgMode,
+		isKepalaToko,
+		shiftLama,
 
 		// Resources
 		checkOpeningShift,

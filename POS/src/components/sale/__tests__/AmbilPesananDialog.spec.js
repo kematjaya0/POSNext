@@ -198,6 +198,25 @@ const DAFTAR = [
 ];
 
 describe("AmbilPesananDialog", () => {
+	it("Kepala Toko: isi pesanan terlihat, tanpa kirim, bayar, maupun hitung stok", async () => {
+		const wrapper = await open();
+		await wrapper.setProps({ tanpaBayar: true });
+		await cari(wrapper);
+
+		expect(wrapper.text()).toContain("Pail");
+		expect(wrapper.find('[data-test="tanpa-bayar"]').text()).toContain(
+			"Pengiriman dan pembayaran pesanan ini diselesaikan kasir. Sebutkan kode SOG5 ke kasir."
+		);
+		expect(wrapper.find('[data-test="kirim-SOD-PT"]').exists()).toBe(false);
+		const tombol = wrapper.findAll("button").map((b) => b.text());
+		for (const label of ["Bayar", "Checkout", "Kirim tanpa bayar", "Dikirim"]) {
+			expect(tombol).not.toContain(label);
+		}
+		expect(tombol).toContain("Tutup Pesanan");
+		const dipanggil = call.mock.calls.map(([method]) => method);
+		expect(dipanggil.some((m) => /stok_gudang_pengiriman|pratinjau_pengiriman/.test(m))).toBe(false);
+	});
+
 	it("menampilkan Sales Order aktif cabang dan membuka grup yang diklik", async () => {
 		call.mockImplementation(async (method) => {
 			if (method.endsWith("daftar_pesanan_aktif")) return DAFTAR;

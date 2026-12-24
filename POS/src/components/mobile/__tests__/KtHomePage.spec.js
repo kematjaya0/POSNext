@@ -155,9 +155,20 @@ describe("KtHomePage", () => {
 		const w = await mountPage()
 		await w.find("[data-action='catat']").trigger("click")
 		await w.find("[data-action='periode']").trigger("click")
-		await w.find("[data-action='bantu-jual']").trigger("click")
+		await w.find("[data-action='buat-pesanan']").trigger("click")
 		expect(w.emitted("open-kaskecil")).toHaveLength(2)
-		expect(w.emitted("bantu-jual")).toHaveLength(1)
+		expect(w.emitted("buat-pesanan")).toHaveLength(1)
+		expect(w.text()).toContain("Pembayaran diselesaikan kasir.")
+	})
+
+	it("asks to close an own cashier shift that is still open, and only then", async () => {
+		expect((await mountPage()).find("[data-test='shift-lama']").exists()).toBe(false)
+		const w = await mountPage({ shiftLama: { name: "POSA-22", pos_profile: "UTAMA 1" } })
+		const notice = w.find("[data-test='shift-lama']")
+		expect(notice.text()).toContain("Shift kasir Anda masih terbuka")
+		expect(notice.text()).toContain("UTAMA 1 · POSA-22. Tutup shift ini; pembayaran sekarang diterima kasir.")
+		await w.find("[data-action='tutup-shift-lama']").trigger("click")
+		expect(w.emitted("tutup-shift-lama")).toHaveLength(1)
 	})
 
 	it("offline: no request, message shown, kas kecil buttons disabled", async () => {

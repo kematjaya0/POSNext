@@ -1,5 +1,7 @@
 <template>
 	<div class="flex flex-col gap-4 p-4" data-test="kt-home">
+		<ShiftLamaNotice v-if="shiftLama" :shift="shiftLama" @tutup="emit('tutup-shift-lama')" />
+
 		<p v-if="offline" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-test="offline">
 			{{ __("Kas Kecil hanya bisa dibuka saat online.") }}
 		</p>
@@ -126,19 +128,25 @@
 			</p>
 		</section>
 
-		<button
-			type="button"
-			class="min-h-[48px] rounded-xl border-2 border-dashed border-gray-300 px-4 text-sm font-medium text-[#5F6B78]"
-			data-action="bantu-jual"
-			@click="emit('bantu-jual')"
-		>
-			{{ __("Bantu jual (bila perlu)") }}
-		</button>
+		<section class="flex flex-col gap-2">
+			<button
+				type="button"
+				class="min-h-[48px] rounded-xl bg-[#B83A23] px-4 text-sm font-semibold text-white"
+				data-action="buat-pesanan"
+				@click="emit('buat-pesanan')"
+			>
+				{{ __("Buat pesanan") }}
+			</button>
+			<p class="px-1 text-center text-xs text-[#5F6B78]">
+				{{ __("Pembayaran diselesaikan kasir.") }}
+			</p>
+		</section>
 	</div>
 </template>
 
 <script setup>
 import MobileIcon from "@/components/mobile/MobileIcon.vue"
+import ShiftLamaNotice from "@/components/mobile/ShiftLamaNotice.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
 import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
@@ -148,8 +156,16 @@ const props = defineProps({
 	// { total, jenis: [{ key, label, jumlah }] } from nextend.persetujuan.ringkasan
 	persetujuan: { type: Object, default: () => ({ total: 0, jenis: [] }) },
 	offline: { type: Boolean, default: false },
+	// Own cashier shift that is still open: { name, pos_profile }
+	shiftLama: { type: Object, default: null },
 })
-const emit = defineEmits(["open-kaskecil", "open-setujui", "open-pesanan-cek", "bantu-jual"])
+const emit = defineEmits([
+	"open-kaskecil",
+	"open-setujui",
+	"open-pesanan-cek",
+	"buat-pesanan",
+	"tutup-shift-lama",
+])
 
 const progress = useTopProgress()
 const nf = new Intl.NumberFormat("id-ID")

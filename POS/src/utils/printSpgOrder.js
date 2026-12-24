@@ -163,7 +163,7 @@ export function buildSpgOrderSlipHTML(order, currency) {
 	}
 	<div class="center">${escapeHtml(order.pos_profile)}</div>
 	<div class="sep"></div>
-	<div class="row"><span>${__("SPG")}</span><span>${escapeHtml(
+	<div class="row"><span>${__(order.pembuat_peran || "SPG")}</span><span>${escapeHtml(
 		order.spg_name || order.spg_user
 	)}</span></div>
 	<div class="row"><span>${__("Waktu")}</span><span>${escapeHtml(

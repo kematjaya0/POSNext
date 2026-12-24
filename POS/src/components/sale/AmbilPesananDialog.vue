@@ -4,7 +4,7 @@
 			<div class="flex flex-col gap-4 text-start text-gray-900">
 				<p class="text-sm leading-relaxed text-gray-600">
 					{{
-						__(
+						tanpaBayar ? __("Pilih Sales Order untuk melihat isinya. Pengiriman dan pembayaran dibuat kasir.") : __(
 							"Pilih Sales Order dari daftar, atau ketik/pindai kode grupnya. Isi qty yang dikirim sekarang; sisanya bisa dikirim lain kali. Uang muka dikurangi otomatis."
 						)
 					}}
@@ -424,8 +424,10 @@
 										<th class="text-start font-medium px-3 py-2">{{ __("Barang") }}</th>
 										<th class="text-end font-medium px-3 py-2">{{ __("Sisa") }}</th>
 										<th class="text-end font-medium px-3 py-2">{{ __("Harga") }}</th>
-										<th class="text-start font-medium px-3 py-2">{{ __("Gudang asal") }}</th>
-										<th class="text-end font-medium px-3 py-2">{{ __("Kirim") }}</th>
+										<template v-if="!tanpaBayar">
+											<th class="text-start font-medium px-3 py-2">{{ __("Gudang asal") }}</th>
+											<th class="text-end font-medium px-3 py-2">{{ __("Kirim") }}</th>
+										</template>
 									</tr>
 								</thead>
 								<tbody>
@@ -441,7 +443,7 @@
 										<td class="px-3 py-2 text-end tabular-nums text-gray-600">
 											{{ formatCurrency(item.rate) }}
 										</td>
-										<td class="px-3 py-2 align-top" :data-test="`gudang-${item.so_detail}`">
+										<td v-if="!tanpaBayar" class="px-3 py-2 align-top" :data-test="`gudang-${item.so_detail}`">
 											<template v-if="infoGudang(item)">
 												<div
 													v-if="infoGudang(item).alokasi.length"
@@ -491,7 +493,7 @@
 											</template>
 											<span v-else class="text-xs text-gray-400">-</span>
 										</td>
-										<td class="px-3 py-2 text-end align-top">
+										<td v-if="!tanpaBayar" class="px-3 py-2 text-end align-top">
 											<input
 												:data-test="`kirim-${item.so_detail}`"
 												type="number"
@@ -531,7 +533,7 @@
 						</section>
 
 						<!-- Diambil di toko atau dikirim sopir -->
-						<section class="rounded-xl border border-gray-200 p-3 flex flex-col gap-3">
+						<section v-if="!tanpaBayar" class="rounded-xl border border-gray-200 p-3 flex flex-col gap-3">
 							<div class="flex flex-col gap-1.5">
 								<span class="text-sm font-semibold text-gray-800">{{
 									__("Cara barang diterima customer")
@@ -651,7 +653,17 @@
 							</p>
 						</section>
 						<p
-							v-if="blockReason"
+							v-if="tanpaBayar"
+							data-test="tanpa-bayar"
+							class="flex items-start gap-2 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700"
+						>
+							<FeatherIcon name="info" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+							<span>{{
+								__("Pengiriman dan pembayaran pesanan ini diselesaikan kasir. Sebutkan kode {0} ke kasir.", [grup.kode_grup])
+							}}</span>
+						</p>
+						<p
+							v-else-if="blockReason"
 							data-test="kirim-blok"
 							class="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700"
 						>
@@ -671,7 +683,7 @@
 								<template #prefix><FeatherIcon name="x-circle" class="h-4 w-4" /></template>
 								{{ __("Tutup Pesanan") }}
 							</Button>
-							<div class="ms-auto flex flex-wrap gap-2">
+							<div v-if="!tanpaBayar" class="ms-auto flex flex-wrap gap-2">
 								<Button
 									v-if="bolehTanpaBayar"
 									variant="outline"
@@ -711,6 +723,7 @@
 
 	<!-- Dialog bayar POS yang sama dipakai untuk melunasi sisa pesanan grup. -->
 	<PaymentDialog
+		v-if="!tanpaBayar"
 		v-model="showPayment"
 		:grand-total="totalTagihan"
 		:subtotal="totalTagihan"
@@ -756,6 +769,8 @@ const props = defineProps({
 	currency: { type: String, default: "IDR" },
 	// Open straight on this group (SO Siap Kirim -> Kirim).
 	initialKode: { type: String, default: "" },
+	// Kepala Toko / Wakil: view, check and decide only; delivery and payment are the cashier's.
+	tanpaBayar: { type: Boolean, default: false },
 });
 const emit = defineEmits(["update:modelValue", "print-invoice", "menunggu"]);
 const show = computed({
@@ -1089,7 +1104,7 @@ async function cari() {
 	try {
 		grup.value = await call(`${METHOD}.get_pesanan_grup`, { kode_grup: kodeGrup });
 		resetKirim();
-		muatStok(true);
+		if (!props.tanpaBayar) muatStok(true);
 	} catch (err) {
 		error.value = err.message || __("Kode grup tidak ditemukan.");
 		showError(error.value);

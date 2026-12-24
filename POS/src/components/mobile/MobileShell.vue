@@ -76,6 +76,7 @@ const tabs = computed(() =>
 			]
 		: [
 				{ key: "beranda", label: __("Beranda"), icon: "home" },
+				{ key: "pesanan", label: __("Pesanan"), icon: "clipboard" },
 				{ key: "kaskecil", label: __("Kas Kecil"), icon: "wallet" },
 				{ key: "setujui", label: __("Setujui"), icon: "check-circle" },
 				{ key: "lainnya", label: __("Lainnya"), icon: "more" },

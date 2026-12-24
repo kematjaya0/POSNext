@@ -77,7 +77,7 @@
 					data-test="order-strip-spg"
 					class="text-xs font-semibold bg-teal-600 text-white px-2 py-0.5 rounded-full"
 				>
-					{{ __("SPG: {0}", [cartStore.posOrderSpgName]) }}
+					{{ __("{0}: {1}", [__(cartStore.posOrderPeran || "SPG"), cartStore.posOrderSpgName]) }}
 				</span>
 				<button
 					type="button"
@@ -94,9 +94,9 @@
 			<SpgFakturStatus :faktur="spgFaktur" />
 			<div class="text-xs text-teal-800 mt-0.5">
 				{{
-					__("Omset Sales Invoice ini otomatis tercatat untuk {0}.", [
-						cartStore.posOrderSpgName,
-					])
+					cartStore.posOrderPeran === "Kepala Toko" && !cartStore.posOrderSalesPerson
+						? __("Dibuat Kepala Toko: nota ini tidak masuk omset SPG.")
+						: __("Omset Sales Invoice ini otomatis tercatat untuk {0}.", [cartStore.posOrderSpgName])
 				}}
 			</div>
 			<div
@@ -104,7 +104,7 @@
 			>
 				{{
 					__(
-						"Isi pesanan SPG dikunci. Barang tambahan dibuat di Sales Invoice terpisah."
+						"Isi pesanan dikunci. Barang tambahan dibuat di Sales Invoice terpisah."
 					)
 				}}
 			</div>
@@ -1830,7 +1830,7 @@
 				data-test="spg-locked"
 				class="flex items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 mb-1.5"
 			>
-				<span class="text-xs font-bold text-gray-900">{{ __("SPG") }}</span>
+				<span class="text-xs font-bold text-gray-900">{{ __(cartStore.posOrderPeran || "SPG") }}</span>
 				<span class="flex items-center gap-1.5 min-w-0 text-sm font-semibold text-teal-900">
 					<svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
 						<rect x="5" y="11" width="14" height="10" rx="2" />

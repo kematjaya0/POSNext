@@ -11,7 +11,6 @@ config.global.mocks = { __: globalThis.__ };
 import { buatLabelCompany, hitungKartu } from "@/utils/tutupShift";
 import KartuRingkasan from "../KartuRingkasan.vue";
 import ShiftSteps from "../ShiftSteps.vue";
-import TutupHitung from "../TutupHitung.vue";
 import TutupKirim from "../TutupKirim.vue";
 import TutupRekap from "../TutupRekap.vue";
 import TutupRingkasan from "../TutupRingkasan.vue";
@@ -47,15 +46,15 @@ const CV = {
 };
 const DATA = { companies: [PT, CV] };
 const label = buatLabelCompany(DATA.companies);
-const kartuDari = (total, data = DATA) => hitungKartu(data.companies, "Cash", total);
+const kartuDari = (data = DATA) => hitungKartu(data.companies, "Cash");
 const teks = (w, sel) => w.find(`[data-test="${sel}"]`).text().replace(/\u00a0/g, " ");
 
 beforeEach(() => call.mockReset());
 
 describe("KartuRingkasan", () => {
-	const pasang = (props) => mount(KartuRingkasan, { props: { kartu: kartuDari(9600000), labelCompany: label, ...props } });
+	const pasang = (props) => mount(KartuRingkasan, { props: { kartu: kartuDari(), labelCompany: label, ...props } });
 
-	it("empat kartu dengan angka utama dan sub teks", () => {
+	it("tiga kartu dengan angka utama dan sub teks", () => {
 		const w = pasang();
 		expect(teks(w, "kartu-omset-angka")).toContain("18.270.000");
 		expect(teks(w, "kartu-omset-sub")).toBe("PT Rp 13.750.000 · CV Rp 4.520.000".replace(/Rp /g, (m) => m));
@@ -64,39 +63,22 @@ describe("KartuRingkasan", () => {
 		expect(teks(w, "kartu-cash-sub")).toContain("500.000");
 		expect(teks(w, "kartu-nontunai-angka")).toContain("9.150.000");
 		expect(teks(w, "kartu-nontunai-sub")).toContain("PT");
-		expect(teks(w, "kartu-selisih-angka")).toContain("-");
-		expect(teks(w, "kartu-selisih-angka")).toContain("20.000");
-		expect(teks(w, "kartu-selisih-sub")).toContain("Dihitung");
-		expect(teks(w, "kartu-selisih-sub")).toContain("9.600.000");
-		expect(teks(w, "kartu-selisih-sub")).toContain("9.620.000");
+		expect(w.find('[data-test="kartu-selisih"]').exists()).toBe(false);
+		expect(w.text()).not.toMatch(/Selisih|Dihitung/);
 	});
-	it("kartu omset memakai warna aksen dan selisih negatif merah", () => {
+	it("kartu omset memakai warna aksen", () => {
 		const w = pasang();
 		expect(w.find('[data-test="kartu-omset"]').classes()).toContain("bg-[#B83A23]");
-		expect(w.find('[data-test="kartu-selisih"]').classes()).toContain("bg-[#FDF1EE]");
-		expect(w.find('[data-test="kartu-selisih-angka"]').classes()).toContain("text-[#B42318]");
 	});
-	it("tanpa selisih: hijau dan kartu putih", () => {
-		const w = pasang({ kartu: kartuDari(9620000) });
-		expect(w.find('[data-test="kartu-selisih"]').classes()).not.toContain("bg-[#FDF1EE]");
-		expect(w.find('[data-test="kartu-selisih-angka"]').classes()).toContain("text-[#067647]");
-	});
-	it("hideExpectedAmount: total cash Disembunyikan, selisih tanpa nominal", () => {
+	it("hideExpectedAmount: total cash Disembunyikan", () => {
 		const w = pasang({ sembunyi: true });
 		expect(teks(w, "kartu-cash-angka")).toBe("Disembunyikan");
 		expect(w.find('[data-test="kartu-cash-sub"]').exists()).toBe(false);
-		expect(teks(w, "kartu-selisih-angka")).toBe("Ada selisih");
-		expect(teks(w, "kartu-selisih-sub")).not.toMatch(/\d/);
 		expect(w.find('[data-test="kartu-cash"]').text()).not.toMatch(/9\.620|500\.000/);
-		expect(w.find('[data-test="kartu-selisih"]').text()).not.toMatch(/20\.000|9\.6/);
-	});
-	it("hideExpectedAmount tanpa selisih", () => {
-		const w = pasang({ sembunyi: true, kartu: kartuDari(9620000) });
-		expect(teks(w, "kartu-selisih-angka")).toBe("Tidak ada selisih");
 	});
 	it("CV tanpa transaksi tetap tampil Rp 0", () => {
 		const kosong = { companies: [PT, { company: "BUANA, CV", payment_reconciliation: [p("Cash", 0, 0)], rincian: [] }] };
-		const w = pasang({ kartu: kartuDari(6850000, kosong), labelCompany: buatLabelCompany(kosong.companies) });
+		const w = pasang({ kartu: kartuDari(kosong), labelCompany: buatLabelCompany(kosong.companies) });
 		expect(teks(w, "kartu-omset-sub")).toContain("CV Rp 0");
 	});
 });
@@ -104,7 +86,7 @@ describe("KartuRingkasan", () => {
 describe("TutupRingkasan", () => {
 	const pasang = (props = {}) =>
 		mount(TutupRingkasan, {
-			props: { data: DATA, kartu: kartuDari(9600000), cashMode: "Cash", labelCompany: label, ...props },
+			props: { data: DATA, kartu: kartuDari(), cashMode: "Cash", labelCompany: label, ...props },
 		});
 
 	it("kartu di atas tabel metode; total tabel = omset", () => {
@@ -145,7 +127,7 @@ describe("TutupRingkasan", () => {
 });
 
 describe("TutupRekap", () => {
-	const pasang = () => mount(TutupRekap, { props: { data: DATA, kartu: kartuDari(9600000), labelCompany: label } });
+	const pasang = () => mount(TutupRekap, { props: { data: DATA, kartu: kartuDari(), labelCompany: label } });
 
 	it("dua sub-tab dengan total company di label", () => {
 		const w = pasang();
@@ -183,49 +165,21 @@ describe("TutupRekap", () => {
 	});
 });
 
-describe("TutupHitung (langkah 1)", () => {
-	it("tidak membocorkan angka seharusnya", () => {
-		const w = mount(TutupHitung, { props: { modelValue: "", held: { count: 0, total: 0 }, urutan: "PT" } });
-		expect(w.text()).not.toMatch(/\d{1,3}(\.\d{3})+/);
-		expect(w.find("[data-test='step-hitung']").text()).toContain("Angka seharusnya baru tampil di langkah berikutnya");
-	});
-});
-
-describe("TutupHitung: alasan hitung ulang dari HP Kepala Toko", () => {
-	it("menampilkan nama dan alasan", () => {
-		const w = mount(TutupHitung, {
-			props: { modelValue: "", urutan: "CV", ditolak: { nama: "Bu Kepala", alasan: "Uang receh belum dihitung" } },
-		});
-		expect(teks(w, "hitung-ulang-alasan")).toContain("Bu Kepala minta hitung ulang");
-		expect(teks(w, "hitung-ulang-alasan")).toContain("Uang receh belum dihitung");
-	});
-	it("tanpa penolakan atau alasan kosong: tidak ada kotak", () => {
-		expect(mount(TutupHitung, { props: { modelValue: "" } }).find('[data-test="hitung-ulang-alasan"]').exists()).toBe(false);
-		const w = mount(TutupHitung, { props: { modelValue: "", ditolak: { nama: "X", alasan: "" } } });
-		expect(w.find('[data-test="hitung-ulang-alasan"]').exists()).toBe(false);
-	});
-	it("nama kosong: pakai Kepala Toko", () => {
-		const w = mount(TutupHitung, { props: { modelValue: "", ditolak: { alasan: "Hitung lagi" } } });
-		expect(teks(w, "hitung-ulang-alasan")).toContain("Kepala Toko minta hitung ulang");
-	});
-});
-
-describe("ShiftSteps (4 langkah)", () => {
+describe("ShiftSteps (3 langkah)", () => {
 	const steps = [
-		{ key: "hitung", label: "Hitung uang", sub: "Belum diisi" },
 		{ key: "ringkasan", label: "Ringkasan", sub: "2 nota" },
 		{ key: "rekap", label: "Rekap", sub: "PT · CV" },
 		{ key: "kirim", label: "Setujui & kirim", sub: "PIN Kepala Toko" },
 	];
-	it("empat tombol; langkah di depan maxStep nonaktif dengan alasan", () => {
+	it("tiga tombol; langkah di depan maxStep nonaktif dengan alasan", () => {
 		const w = mount(ShiftSteps, { props: { steps, current: 0, maxStep: 0 } });
-		expect(w.findAll("button")).toHaveLength(4);
+		expect(w.findAll("button")).toHaveLength(3);
 		expect(w.find('[data-test="step-1"]').attributes("disabled")).toBeDefined();
 		expect(w.find('[data-test="step-1"]').attributes("title")).toContain("Lanjut");
 		expect(w.text()).not.toMatch(/Selisih/);
 	});
 	it("mengirim pilihan langkah yang boleh", async () => {
-		const w = mount(ShiftSteps, { props: { steps, current: 1, maxStep: 2 } });
+		const w = mount(ShiftSteps, { props: { steps, current: 0, maxStep: 2 } });
 		await w.find('[data-test="step-2"]').trigger("click");
 		expect(w.emitted("pilih")[0]).toEqual([2]);
 	});
@@ -240,76 +194,100 @@ describe("TutupKirim", () => {
 		});
 		return mount(TutupKirim, {
 			props: {
-				openingShift: "S-1", totalTunai: 9600000, hasil: { adaSelisih: true, difference: -20000 },
-				kartu: kartuDari(9600000), labelCompany: label, bagian: { PT: 6850000, CV: 2750000 }, ...props,
+				openingShift: "S-1", totalTunai: 9620000,
+				kartu: kartuDari(), labelCompany: label, ...props,
 			},
 		});
 	};
 
-	it("kartu yang sama, catatan wajib bila ada selisih, dan persetujuan Kepala Toko", async () => {
+	it("kartu yang sama dan persetujuan Kepala Toko; tanpa catatan selisih dan tombol hitung ulang", async () => {
 		const w = pasang();
 		await flushPromises();
 		expect(w.find('[data-test="kartu-ringkasan"]').exists()).toBe(true);
 		expect(teks(w, "kartu-omset-angka")).toContain("18.270.000");
-		expect(teks(w, "catatan-wajib")).toContain("wajib");
+		expect(w.find("textarea").exists()).toBe(false);
+		expect(w.find('[data-test="hitung-ulang"]').exists()).toBe(false);
+		expect(w.text()).not.toMatch(/selisih|hitung ulang/i);
 		expect(w.text()).toContain("Persetujuan Kepala Toko");
 		expect(w.find('[data-test="pin"]').exists()).toBe(true);
 		expect(w.find('[data-test="blok-hp"]').exists()).toBe(true);
 	});
 	it("tombol PIN dan Kirim ke HP nonaktif disertai alasan", async () => {
-		const w = pasang({ alasanHp: "Isi catatan selisih" });
+		const w = pasang({ alasanHp: "Tunggu 1 transfer selesai dicek treasury" });
 		await flushPromises();
 		expect(w.find('[data-test="tombol-pin"]').attributes("disabled")).toBeDefined();
 		expect(w.text()).toContain("Ketik 4 angka PIN");
 		expect(w.find('[data-test="kirim-hp"]').attributes("disabled")).toBeDefined();
-		expect(teks(w, "alasan-hp")).toBe("Isi catatan selisih");
+		expect(teks(w, "alasan-hp")).toBe("Tunggu 1 transfer selesai dicek treasury");
 	});
-	it("mode sembunyi: kartu tidak menampilkan nominal seharusnya, catatan menyebut lokasi", async () => {
-		const w = pasang({ sembunyi: true, lokasiSelisih: ["Tunai CV"] });
+	it("mode sembunyi: kartu tidak menampilkan nominal seharusnya", async () => {
+		const w = pasang({ sembunyi: true });
 		await flushPromises();
 		expect(teks(w, "kartu-cash-angka")).toBe("Disembunyikan");
-		expect(teks(w, "catatan-wajib")).toContain("Tunai CV");
-		expect(teks(w, "catatan-wajib")).not.toMatch(/\d/);
 	});
-	it("tanpa selisih: catatan tidak wajib", async () => {
-		const w = pasang({ hasil: { adaSelisih: false, difference: 0 }, kartu: kartuDari(9620000) });
-		await flushPromises();
-		expect(w.find('[data-test="catatan-wajib"]').exists()).toBe(false);
-		expect(w.text()).toContain("tidak ada selisih");
-	});
-	it("Menunggu lalu Ditolak dari HP: kirim ditolak-hp sekali dengan alasan", async () => {
-		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-		let status = { status: "Menunggu" };
+	// Layar dengan satu permohonan Menunggu; `ubah` mengganti jawaban server lalu menunggu polling.
+	const pasangMenunggu = async () => {
+		let status = { status: "Menunggu", total_tunai: 9620000 };
 		call.mockImplementation(async (url = "") => {
 			if (url.endsWith("penyetuju")) return { penyetuju: [{ user: "kt@x", full_name: "Kepala" }], pin_length: 4 };
 			if (url.endsWith("status_permohonan")) return status;
+			if (url.endsWith("batalkan_permohonan")) return (status = { status: "Dibatalkan", alasan: "Dibatalkan kasir." });
 			return {};
 		});
 		const w = mount(TutupKirim, {
-			props: { openingShift: "S-1", totalTunai: 1, hasil: { adaSelisih: false, difference: 0 }, kartu: kartuDari(9620000), labelCompany: label },
+			props: { openingShift: "S-1", totalTunai: 9620000, kartu: kartuDari(), labelCompany: label },
 		});
 		await flushPromises();
-		expect(w.emitted("ditolak-hp")).toBeUndefined();
-		status = { status: "Ditolak", alasan: "Receh belum dihitung", diputuskan_oleh: "kt@x", diputuskan_oleh_nama: "Kepala" };
-		vi.advanceTimersByTime(4000);
-		await flushPromises();
-		expect(w.emitted("ditolak-hp")).toEqual([[{ oleh: "kt@x", nama: "Kepala", alasan: "Receh belum dihitung" }]]);
-		vi.advanceTimersByTime(8000);
-		await flushPromises();
-		expect(w.emitted("ditolak-hp")).toHaveLength(1);
+		const ubah = async (baru) => {
+			status = baru;
+			vi.advanceTimersByTime(4000);
+			await flushPromises();
+		};
+		return { w, ubah };
+	};
+	it("ditolak dari HP saat menunggu: alasan tampil di sini dan bisa kirim lagi", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const { w, ubah } = await pasangMenunggu();
+		await ubah({ status: "Ditolak", alasan: "Setor dulu ke brankas", diputuskan_oleh_nama: "Kepala" });
+		expect(teks(w, "hp-ditolak")).toBe("Ditolak Kepala: Setor dulu ke brankas");
+		expect(w.find('[data-test="kirim-hp"]').attributes("disabled")).toBeUndefined();
+		expect(w.emitted("data-berubah")).toBeUndefined();
 		vi.useRealTimers();
 	});
-	it("sudah Ditolak saat layar dibuka: tidak kirim ulang ditolak-hp", async () => {
+	it("dibatalkan server karena transaksi baru: minta angka terbaru sekali", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const { w, ubah } = await pasangMenunggu();
+		await ubah({ status: "Dibatalkan", alasan: "Ada transaksi baru di shift ini." });
+		await ubah({ status: "Dibatalkan", alasan: "Ada transaksi baru di shift ini." });
+		expect(w.emitted("data-berubah")).toHaveLength(1);
+		expect(teks(w, "hp-dibatalkan")).toContain("transaksi baru");
+		vi.useRealTimers();
+	});
+	it("total berubah saat permohonan jalan: permohonan dibatalkan; total sama: tidak", async () => {
+		const { w } = await pasangMenunggu();
+		await w.setProps({ totalTunai: 9620000.001 });
+		await flushPromises();
+		expect(call.mock.calls.some(([u]) => u.endsWith("batalkan_permohonan"))).toBe(false);
+		await w.setProps({ totalTunai: 9700000 });
+		await flushPromises();
+		expect(call.mock.calls.some(([u]) => u.endsWith("batalkan_permohonan"))).toBe(true);
+		expect(teks(w, "hp-dibatalkan")).toContain("Angka berubah");
+	});
+	it("kirim ke HP hanya membawa shift dan total; gagal = alasan tampil dan angka dimuat ulang", async () => {
+		const w = pasang();
+		await flushPromises();
+		await w.find('[data-test="kirim-hp"]').trigger("click");
+		await flushPromises();
+		const ajukan = call.mock.calls.find(([u]) => u.endsWith("ajukan_hp"));
+		expect(ajukan[1]).toEqual({ opening_shift: "S-1", total_tunai: 9620000 });
 		call.mockImplementation(async (url = "") => {
-			if (url.endsWith("penyetuju")) return { penyetuju: [], pin_length: 4 };
-			if (url.endsWith("status_permohonan")) return { status: "Ditolak", alasan: "x" };
+			if (url.endsWith("ajukan_hp")) throw new Error("Angka tutup shift sudah berubah");
 			return {};
 		});
-		const w = mount(TutupKirim, {
-			props: { openingShift: "S-1", totalTunai: 1, hasil: { adaSelisih: false, difference: 0 }, kartu: kartuDari(9620000), labelCompany: label },
-		});
+		await w.find('[data-test="kirim-hp"]').trigger("click");
 		await flushPromises();
-		expect(w.emitted("ditolak-hp")).toBeUndefined();
+		expect(teks(w, "hp-galat")).toContain("sudah berubah");
+		expect(w.emitted("data-berubah")).toHaveLength(1);
 	});
 	it("permohonan HP ditolak: alasan penolak tampil", async () => {
 		call.mockImplementation(async (url = "") => {
@@ -318,7 +296,7 @@ describe("TutupKirim", () => {
 			return {};
 		});
 		const w = mount(TutupKirim, {
-			props: { openingShift: "S-1", totalTunai: 1, hasil: { adaSelisih: false, difference: 0 }, kartu: kartuDari(9620000), labelCompany: label },
+			props: { openingShift: "S-1", totalTunai: 1, kartu: kartuDari(), labelCompany: label },
 		});
 		await flushPromises();
 		expect(teks(w, "hp-ditolak")).toContain("Hitung ulang");

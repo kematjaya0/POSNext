@@ -32,15 +32,8 @@
 
 					<ShiftSteps :steps="steps" :current="step" :max-step="maxStep" @pilih="pindah" />
 
-					<TutupHitung
-						v-if="step === 0"
-						v-model="totalText"
-						:held="heldApprovals"
-						:urutan="labelCompany(pertama)"
-						:ditolak="ditolakHp"
-					/>
 					<TutupRingkasan
-						v-else-if="step === 1"
+						v-if="step === 0"
 						:data="closingData"
 						:kartu="kartu"
 						:cash-mode="cashMode"
@@ -51,30 +44,25 @@
 						@buka-menunggu="emit('open-menunggu')"
 					/>
 					<TutupRekap
-						v-else-if="step === 2"
+						v-else-if="step === 1"
 						:data="closingData"
 						:kartu="kartu"
 						:label-company="labelCompany"
 					/>
 					<TutupKirim
 						v-else
-						v-model:catatan="catatan"
 						:opening-shift="openingShift"
 						:total-tunai="totalTunai"
-						:hasil="hasil"
 						:kartu="kartu"
 						:label-company="labelCompany"
 						:grant="grant"
 						:menunggu="cekMenunggu"
 						:sembunyi="hideExpectedAmount"
-						:bagian="bagian"
-						:lokasi-selisih="lokasiSelisihTeks"
 						:alasan-hp="alasanHp"
 						@granted="(g) => (grant = g)"
 						@batal-setuju="grant = null"
 						@status-hp="(s) => (statusHp = s)"
-						@ditolak-hp="mintaHitungUlangHp"
-						@hitung-ulang="hitungUlang"
+						@data-berubah="segarkanData"
 						@buka-menunggu="emit('open-menunggu')"
 					/>
 
@@ -100,21 +88,17 @@
 						<p class="m-0 font-semibold text-[#067647]">{{ __("Shift berhasil ditutup") }}</p>
 					</div>
 					<div class="overflow-x-auto rounded-2xl border border-[#E6E8EB] bg-white">
-						<table class="w-full min-w-[520px] border-separate border-spacing-0 text-sm">
+						<table class="w-full border-separate border-spacing-0 text-sm">
 							<thead>
 								<tr class="bg-[#FAFAFB] text-xs font-semibold text-[#5F6B76]">
 									<th class="p-2.5 text-start">{{ __("Metode bayar") }}</th>
-									<th class="p-2.5 text-end">{{ __("Seharusnya") }}</th>
-									<th class="p-2.5 text-end">{{ __("Dihitung") }}</th>
-									<th class="p-2.5 text-end">{{ __("Selisih") }}</th>
+									<th class="p-2.5 text-end">{{ __("Saldo akhir") }}</th>
 								</tr>
 							</thead>
 							<tbody>
 								<tr v-for="r in saldo" :key="r.mode_of_payment">
 									<td class="border-b border-[#E6E8EB] p-2.5 font-semibold">{{ r.mode_of_payment }}</td>
-									<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ formatRupiah(r.expected) }}</td>
-									<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ formatRupiah(r.counted) }}</td>
-									<td class="border-b border-[#E6E8EB] p-2.5 text-end font-bold tabular-nums" :class="sama(r.difference, 0) ? 'text-[#067647]' : 'text-[#B42318]'">{{ formatRupiah(r.difference) }}</td>
+									<td class="border-b border-[#E6E8EB] p-2.5 text-end tabular-nums">{{ formatRupiah(r.total) }}</td>
 								</tr>
 							</tbody>
 						</table>
@@ -166,19 +150,16 @@
 						{{ __("Print EOD Report") }}
 					</button>
 					<template v-if="closingData && !showSuccessReport">
-						<div v-if="!terakhir" class="flex flex-col items-end gap-1">
-							<button
-								type="button"
-								class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#DC4C31] px-[22px] text-[15px] font-bold text-white disabled:bg-[#E9B5AA]"
-								:disabled="!!alasanLanjut"
-								data-test="tutup-lanjut"
-								@click="pindah(step + 1)"
-							>
-								{{ __("Lanjut ke {0}", [steps[step + 1].label.toLowerCase()]) }}
-								<FeatherIcon name="arrow-right" class="h-4 w-4" />
-							</button>
-							<span v-if="alasanLanjut" class="text-[13px] text-[#8A4B0F]" data-test="alasan-lanjut">{{ alasanLanjut }}</span>
-						</div>
+						<button
+							v-if="!terakhir"
+							type="button"
+							class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[10px] bg-[#DC4C31] px-[22px] text-[15px] font-bold text-white"
+							data-test="tutup-lanjut"
+							@click="pindah(step + 1)"
+						>
+							{{ __("Lanjut ke {0}", [steps[step + 1].label.toLowerCase()]) }}
+							<FeatherIcon name="arrow-right" class="h-4 w-4" />
+						</button>
 						<div v-else class="flex flex-col items-end gap-1">
 							<button
 								type="button"
@@ -212,21 +193,8 @@ import { formatRupiah } from "../utils/angkaId";
 import { call } from "../utils/apiWrapper";
 import { serverMessage } from "../utils/errorHandler";
 import { printEODReport } from "../utils/printEod";
-import {
-	alasanBelumBisaKirim,
-	lokasiSelisih,
-	bacaRupiah,
-	bagiTunai,
-	companyPenampung,
-	buatLabelCompany,
-	hitungKartu,
-	hitungSelisih,
-	saldoPerMetode,
-	sama,
-	tulisRupiah,
-} from "../utils/tutupShift";
+import { alasanBelumBisaKirim, buatLabelCompany, hitungKartu } from "../utils/tutupShift";
 import ShiftSteps from "./shift/ShiftSteps.vue";
-import TutupHitung from "./shift/TutupHitung.vue";
 import TutupKirim from "./shift/TutupKirim.vue";
 import TutupRekap from "./shift/TutupRekap.vue";
 import TutupRingkasan from "./shift/TutupRingkasan.vue";
@@ -306,32 +274,24 @@ let _idleWarningTimer = null;
 
 const step = ref(0);
 const maxStep = ref(0);
-const totalText = ref("");
-const catatan = ref("");
 const grant = ref(null);
 const statusHp = ref("");
-// Alasan "Minta hitung ulang" dari HP Kepala Toko; tampil di langkah 1 sampai kasir mengajukan lagi.
-const ditolakHp = ref(null);
-watch(statusHp, (s) => {
-	if (s === "Menunggu" || s === "Disetujui") ditolakHp.value = null;
-});
 
 const companies = computed(() => closingData.value?.companies || []);
 const cashMode = computed(() => closingData.value?.cash_mode || "Cash");
-const totalTunai = computed(() => bacaRupiah(totalText.value) ?? 0);
-const totalDiisi = computed(() => totalText.value !== "");
-// Pembagian tunai otomatis: company lain = seharusnya, seluruh selisih laci di CV
-// (company selain POS Profile); tidak bisa diedit.
-const bagian = computed(() =>
-	bagiTunai(totalTunai.value, companies.value, cashMode.value, closingData.value?.company_profil)
-);
-
-const pertama = computed(() =>
-	companyPenampung(companies.value, closingData.value?.company_profil)
-);
-const hasil = computed(() => hitungSelisih(companies.value, cashMode.value, bagian.value));
-const saldo = computed(() => saldoPerMetode(hasil.value));
-const kartu = computed(() => hitungKartu(companies.value, cashMode.value, totalTunai.value));
+const kartu = computed(() => hitungKartu(companies.value, cashMode.value));
+// Kasir tidak menghitung uang: total tunai = angka sistem (saldo awal + tunai masuk bersih).
+const totalTunai = computed(() => kartu.value.tunaiSistem);
+// Saldo akhir gabungan per metode, ditampilkan setelah shift ditutup.
+const saldo = computed(() => {
+	const per = new Map();
+	for (const c of companies.value) {
+		for (const p of c.payment_reconciliation || []) {
+			per.set(p.mode_of_payment, (per.get(p.mode_of_payment) || 0) + (Number(p.expected_amount) || 0));
+		}
+	}
+	return [...per].map(([mode_of_payment, total]) => ({ mode_of_payment, total }));
+});
 
 const labelCompany = (nama) => buatLabelCompany(companies.value)(nama);
 
@@ -339,7 +299,6 @@ const steps = computed(() => {
 	if (!closingData.value) return [];
 	const jumlahNota = companies.value.reduce((s, c) => s + (c.pos_transactions?.length || 0), 0);
 	return [
-		{ key: "hitung", label: __("Hitung uang"), sub: totalDiisi.value ? formatRupiah(totalTunai.value) : __("Belum diisi") },
 		{ key: "ringkasan", label: __("Ringkasan"), sub: __("{0} nota", [jumlahNota]) },
 		{ key: "rekap", label: __("Rekap"), sub: companies.value.map((c) => labelCompany(c.company)).join(" · ") },
 		{ key: "kirim", label: __("Setujui & kirim"), sub: __("PIN Kepala Toko") },
@@ -348,17 +307,9 @@ const steps = computed(() => {
 
 const terakhir = computed(() => step.value === steps.value.length - 1);
 
-const alasanLanjut = computed(() =>
-	step.value === 0 && !totalDiisi.value ? __("Isi total uang tunai di laci dulu") : ""
-);
-const lokasiSelisihTeks = computed(() => lokasiSelisih(hasil.value, (nama) => labelCompany(nama)));
 const syaratKirim = computed(() => ({
 	menunggu: cekMenunggu.value.jumlah,
-	totalDiisi: totalDiisi.value,
-	adaSelisih: hasil.value.adaSelisih,
-	catatan: catatan.value,
 	adaCompany: companies.value.length > 0,
-	lokasiSelisih: lokasiSelisihTeks.value,
 }));
 const alasanKirim = computed(() =>
 	alasanBelumBisaKirim({
@@ -375,32 +326,24 @@ const tickTimer = setInterval(() => {
 	nowMs.value = Date.now();
 }, 1000);
 
-// paksa: kartu "Lihat rekap" di Ringkasan boleh melompat ke rekap company mana pun.
-function pindah(i, paksa = false) {
-	if (i < 0 || i >= steps.value.length) return;
-	if (!paksa && i > maxStep.value + 1) return;
-	if (i > step.value && alasanLanjut.value) return;
+function pindah(i) {
+	if (i < 0 || i >= steps.value.length || i > maxStep.value + 1) return;
 	step.value = i;
 	maxStep.value = Math.max(maxStep.value, i);
 	errorMessage.value = "";
 }
 
 // Angka berubah -> persetujuan yang sudah ada tidak berlaku lagi.
-watch([totalTunai, catatan], () => {
+watch(totalTunai, () => {
 	grant.value = null;
 });
 
-// Permohonan ke HP yang masih berjalan (kasir menutup layar lalu membukanya lagi):
-// isian dipulihkan supaya angkanya sama dengan yang diajukan, dan layar langsung ke langkah kirim.
+// Permohonan ke HP yang masih berjalan atau baru ditolak (kasir menutup layar lalu membukanya
+// lagi): layar langsung ke langkah persetujuan, tempat status dan alasannya tampil.
 async function pulihPermohonan() {
 	try {
 		const p = (await call("nextend.tutup_shift.status_permohonan", { opening_shift: props.openingShift })) || {};
-		if (p.status === "Ditolak" && p.alasan) {
-			ditolakHp.value = { oleh: p.diputuskan_oleh || "", nama: p.diputuskan_oleh_nama || p.diputuskan_oleh || "", alasan: p.alasan };
-		}
-		if (!["Menunggu", "Disetujui"].includes(p.status) || !companies.value.length) return;
-		totalText.value = tulisRupiah(p.total_tunai);
-		catatan.value = p.catatan_selisih || "";
+		if (!["Menunggu", "Disetujui", "Ditolak"].includes(p.status) || !companies.value.length) return;
 		step.value = steps.value.length - 1;
 		maxStep.value = step.value;
 	} catch (error) {
@@ -408,27 +351,14 @@ async function pulihPermohonan() {
 	}
 }
 
-async function mintaHitungUlangHp(d) {
-	ditolakHp.value = d;
-	await hitungUlang(d.oleh);
-}
-
-async function hitungUlang(mintaOleh) {
-	// Tombol di kasir (tanpa HP): alasan HP yang lama tidak berlaku lagi.
-	if (typeof mintaOleh !== "string") ditolakHp.value = null;
-	// Hitung ulang membatalkan permohonan HP yang masih jalan (angkanya akan berubah).
-	await call("nextend.tutup_shift.batalkan_permohonan", { opening_shift: props.openingShift }).catch(() => {});
+// Angka terbaru tanpa meninggalkan langkah yang sedang dibuka.
+async function segarkanData() {
 	try {
-		await call("nextend.tutup_shift.catat_hitung_ulang", {
-			opening_shift: props.openingShift,
-			catatan: catatan.value,
-			selisih: hasil.value.difference,
-			...(typeof mintaOleh === "string" && mintaOleh ? { minta_oleh: mintaOleh } : {}),
-		});
+		const data = await call("nextend.tutup_shift.get_data", { opening_shift: props.openingShift });
+		if (data && closingData.value) closingData.value = data;
 	} catch (error) {
-		console.warn("[tutup-shift] riwayat hitung ulang gagal disimpan", error);
+		console.warn("[tutup-shift] angka terbaru tidak bisa dimuat", error);
 	}
-	await loadClosingData();
 	loadHeldApprovals();
 	loadCekMenunggu();
 }
@@ -436,8 +366,6 @@ async function hitungUlang(mintaOleh) {
 function resetIsian() {
 	step.value = 0;
 	maxStep.value = 0;
-	totalText.value = "";
-	catatan.value = "";
 	grant.value = null;
 	errorMessage.value = "";
 }
@@ -452,7 +380,6 @@ watch(open, async (isOpen) => {
 		}, 60_000);
 
 		resetIsian();
-		ditolakHp.value = null;
 		// Refresh POS settings to get latest hideExpectedAmount value
 		await posSettingsStore.reloadSettings();
 		loadHeldApprovals();
@@ -500,14 +427,11 @@ async function submitClosing() {
 		for (const company of payload.companies) {
 			company.rincian = undefined;
 			for (const row of company.payment_reconciliation) {
-				// Tunai = bagian kasir; transfer/QRIS diisi ulang server dari angka treasury.
-				row.closing_amount =
-					row.mode_of_payment === cashMode.value ? bagian.value[company.company] : row.expected_amount;
+				row.closing_amount = row.expected_amount;
 			}
 		}
 		payload.tutup = {
 			total_tunai: totalTunai.value,
-			catatan_selisih: catatan.value.trim(),
 			grant_token: grant.value?.cara === "hp" ? undefined : grant.value?.token,
 			permohonan: grant.value?.cara === "hp" ? true : undefined,
 		};
@@ -538,6 +462,7 @@ async function submitClosing() {
 		errorMessage.value = serverMessage(error) || __("Failed to close shift. Please verify all amounts and try again.");
 		// Persetujuan yang ditolak server (kedaluwarsa/angka berubah) tidak boleh dipakai lagi.
 		grant.value = null;
+		segarkanData();
 	}
 }
 

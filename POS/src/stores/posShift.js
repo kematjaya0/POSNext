@@ -5,7 +5,7 @@ import { computed, ref } from "vue";
 
 export const usePOSShiftStore = defineStore("posShift", () => {
 	// Use the existing shift composable
-	const { currentProfile, currentShift, hasOpenShift, isSpgMode, checkOpeningShift } =
+	const { currentProfile, currentShift, hasOpenShift, isSpgMode, isKepalaToko, shiftLama, checkOpeningShift } =
 		useShift();
 
 	// Additional shift state
@@ -92,6 +92,8 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 		currentShift,
 		hasOpenShift,
 		isSpgMode,
+		isKepalaToko,
+		shiftLama,
 		currentTime,
 		shiftDuration,
 		shiftTimerPaused,

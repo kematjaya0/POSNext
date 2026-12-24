@@ -379,7 +379,15 @@
 														</div>
 													</div>
 												</div>
+												<span
+													v-if="orderOnly"
+													data-test="bayar-di-kasir"
+													class="text-sm font-medium text-gray-600"
+												>
+													{{ __("Dibayar di kasir") }}
+												</span>
 												<button
+													v-else
 													@click="selectInvoiceForPayment(invoice)"
 													:disabled="
 														loadingInvoiceDetails || isOffline()
@@ -1050,6 +1058,8 @@ const { formatDate, formatDateTime, formatTime } = useFormatters();
 const props = defineProps({
 	modelValue: Boolean,
 	posProfile: String,
+	// SPG / Kepala Toko / Wakil: orders only, payments are taken by the cashier
+	orderOnly: { type: Boolean, default: false },
 	currency: {
 		type: String,
 		default: DEFAULT_CURRENCY,

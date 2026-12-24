@@ -49,7 +49,7 @@ async function novel(page, { menunggu = 0, hp = { status: "" } } = {}) {
 		else if (method === "nextend.tutup_shift.status_permohonan") result = state.hp
 		else if (method === "nextend.tutup_shift.ajukan_hp") {
 			const a = JSON.parse(raw)
-			state.hp = { status: "Menunggu", total_tunai: a.total_tunai, bagian: JSON.parse(a.bagian), catatan_selisih: a.catatan_selisih }
+			state.hp = { status: "Menunggu", total_tunai: a.total_tunai }
 			result = state.hp
 		} else if (method === "nextend.tutup_shift.batalkan_permohonan") {
 			state.hp = { status: "Dibatalkan", alasan: "Dibatalkan kasir." }
@@ -133,22 +133,11 @@ async function noOverflow(page, label) {
 			const calls = await novel(page, { menunggu: 1 })
 			await page.goto(`${origin}/tests/fixtures/tutup-shift.html`)
 			await page.getByTestId("buka").click()
-			await page.getByTestId("step-hitung").waitFor()
 
-			// Langkah 1: hitung buta. Angka seharusnya tidak terlihat.
-			const teks1 = await page.locator("body").innerText()
-			assert(!/9\.420\.000|6\.850\.000|6\.350\.000|15\.970\.000|Selisih/.test(teks1), "angka seharusnya bocor di langkah 1: " + teks1)
-			assert(await page.getByTestId("tutup-lanjut").isDisabled(), "Lanjut harus mati sebelum total diisi")
-			assert((await page.getByTestId("alasan-lanjut").innerText()).length > 0, "alasan Lanjut harus tampil")
-			assert(await page.getByTestId("hitung-held").isVisible(), "info nota menunggu approval harga")
-			await page.getByTestId("total-tunai").fill("9400000")
-			assert.equal(await page.getByTestId("total-tunai").inputValue(), "9.400.000")
-			await noOverflow(page, `${name} hitung`)
-			await page.screenshot({ path: `${OUT}/${name}-1-hitung.png`, fullPage: true })
-			await page.getByTestId("tutup-lanjut").click()
-
-			// Langkah 2: empat kartu, tabel per metode, blokir; tanpa kotak pembagian.
+			// Langkah 1: ringkasan langsung tampil; tidak ada tab maupun isian hitung uang.
 			await page.getByTestId("step-ringkasan").waitFor()
+			assert.equal(await page.getByTestId("step-3").count(), 0, "hanya tiga langkah")
+			assert(!/Hitung uang|Selisih/i.test(await page.locator("body").innerText()), "sisa langkah hitung uang")
 			const rp = (t) => t.replace(/\u00a0/g, " ")
 			assert(rp(await page.getByTestId("kartu-omset-angka").innerText()).includes("15.970.000"), "omset")
 			const subOmset = rp(await page.getByTestId("kartu-omset-sub").innerText())
@@ -156,9 +145,7 @@ async function noOverflow(page, label) {
 			assert(rp(await page.getByTestId("kartu-cash-angka").innerText()).includes("9.420.000"), "total cash akhir")
 			assert(rp(await page.getByTestId("kartu-cash-sub").innerText()).includes("500.000"), "saldo awal shift")
 			assert(rp(await page.getByTestId("kartu-nontunai-angka").innerText()).includes("7.050.000"), "non tunai")
-			const selisih = rp(await page.getByTestId("kartu-selisih").innerText())
-			assert(selisih.includes("20.000") && selisih.includes("9.400.000") && selisih.includes("9.420.000"), "selisih " + selisih)
-			assert.equal(await page.locator('[data-test="step-ringkasan"] input').count(), 0, "tidak ada kotak pembagian")
+			assert.equal(await page.locator('[data-test="step-ringkasan"] input').count(), 0, "tidak ada isian")
 			assert(!(await page.locator("body").innerText()).includes("Kembalian ke pelanggan"), "kartu kembalian dihapus")
 			assert(await page.getByTestId("closing-cek-menunggu").isVisible(), "blokir transfer menunggu")
 			assert(await page.getByTestId("belum-masuk").isVisible(), "tabel transaksi tertahan")
@@ -190,13 +177,13 @@ async function noOverflow(page, label) {
 			await page.screenshot({ path: `${OUT}/${name}-4-rekap-cv.png`, fullPage: true })
 
 			// Kembali ke langkah lama lewat klik.
-			await page.getByTestId("step-1").click()
+			await page.getByTestId("step-0").click()
 			await page.getByTestId("step-ringkasan").waitFor()
-			await page.getByTestId("step-2").click()
+			await page.getByTestId("step-1").click()
 			await page.getByTestId("step-rekap").waitFor()
 			await page.getByTestId("tutup-lanjut").click()
 
-			// Langkah 4: blokir transfer + kartu + alasan tombol mati.
+			// Langkah 3: blokir transfer + kartu + alasan tombol mati.
 			await page.getByTestId("step-kirim").waitFor()
 			assert(await page.getByTestId("kartu-ringkasan").isVisible(), "kartu juga di langkah kirim")
 			assert(await page.getByTestId("tutup-kirim").isDisabled())
@@ -208,7 +195,7 @@ async function noOverflow(page, label) {
 			await page.close()
 		}
 
-		// Alur penuh tanpa blokir: catatan wajib, PIN, kirim, payload.
+		// Alur penuh tanpa blokir: PIN, kirim, payload.
 		{
 			const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 			page.setDefaultTimeout(20000)
@@ -217,19 +204,11 @@ async function noOverflow(page, label) {
 			const calls = await novel(page)
 			await page.goto(`${origin}/tests/fixtures/tutup-shift.html`)
 			await page.getByTestId("buka").click()
-			await page.getByTestId("total-tunai").fill("9400000")
-			await page.getByTestId("tutup-lanjut").click()
-			await page.getByTestId("tutup-lanjut").click()
-			await page.getByTestId("tutup-lanjut").click()
+			for (let i = 0; i < 2; i++) await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("step-kirim").waitFor()
-			assert((await page.getByTestId("alasan-kirim").innerText()).includes("Tunai CV"), "catatan wajib, menyebut Tunai CV (selisih laci selalu di CV)")
-			assert(await page.getByTestId("alasan-hp").isVisible(), "alasan kirim HP tampil dekat tombol")
-			assert(await page.getByTestId("kirim-hp").isDisabled(), "kirim HP mati tanpa catatan")
-			assert((await page.getByTestId("alasan-hp").innerText()).includes("catatan"), "kirim HP menyebut alasannya")
-			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip")
 			assert((await page.getByTestId("alasan-kirim").innerText()).includes("persetujuan"), "perlu persetujuan")
 			assert(await page.getByTestId("tombol-pin").isDisabled())
-			assert(await page.getByTestId("kirim-hp").isEnabled(), "kirim HP aktif setelah catatan diisi")
+			assert(await page.getByTestId("kirim-hp").isEnabled(), "kirim HP langsung aktif")
 			assert((await page.locator("body").innerText()).includes("Saldo awal shift"), "saldo awal asli tampil di kartu cash")
 			await page.getByTestId("pin").fill("0000")
 			await page.getByTestId("tombol-pin").click()
@@ -239,52 +218,33 @@ async function noOverflow(page, label) {
 			await page.getByTestId("sudah-disetujui").waitFor()
 			assert(await page.getByTestId("tutup-kirim").isEnabled(), "Kirim aktif setelah disetujui")
 			await page.screenshot({ path: `${OUT}/desktop-5-kirim-siap.png`, fullPage: true })
-			// Ubah catatan membatalkan persetujuan.
-			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip!")
-			assert(await page.getByTestId("tutup-kirim").isDisabled(), "ubah catatan mencabut persetujuan")
-			await page.getByTestId("pin").fill("1234")
-			await page.getByTestId("tombol-pin").click()
-			await page.getByTestId("sudah-disetujui").waitFor()
 			await page.getByTestId("tutup-kirim").click()
 			await page.getByTestId("closed").waitFor()
 			const kirim = calls.find((c) => c.method === "pos_next.api.shifts.submit_closing_shift")
 			assert(kirim, "submit terkirim")
 			const payload = JSON.parse(JSON.parse(kirim.raw).closing_shift)
-			assert.equal(payload.tutup.total_tunai, 9400000)
+			assert.equal(payload.tutup.total_tunai, 9420000)
 			assert.equal(payload.tutup.grant_token, "tok")
-			assert.equal(payload.tutup.catatan_selisih, "Pecahan 20.000 terselip!")
 			const tunai = payload.companies.map((c) => c.payment_reconciliation[0].closing_amount)
-			assert.deepEqual(tunai, [6850000, 2550000])
+			assert.deepEqual(tunai, [6850000, 2570000])
 			assert.equal(payload.companies[0].rincian, undefined)
 
-			// Hitung ulang: kembali ke langkah 1, isian kosong, riwayat disimpan.
-			await page.getByTestId("buka").click()
-			await page.getByTestId("total-tunai").fill("9400000")
-			for (let i = 0; i < 3; i++) await page.getByTestId("tutup-lanjut").click()
-			await page.getByTestId("catatan-selisih").fill("catatan lama")
-			await page.getByTestId("hitung-ulang").click()
-			await page.getByTestId("step-hitung").waitFor()
-			assert.equal(await page.getByTestId("total-tunai").inputValue(), "")
-			const riwayat = calls.find((c) => c.method === "nextend.tutup_shift.catat_hitung_ulang")
-			assert(riwayat && JSON.parse(riwayat.raw).catatan === "catatan lama", "catatan lama disimpan")
 			assert(errors.length === 0, errors.join("\n"))
 			await page.close()
 		}
 
-		// Langkah 4 (kotak PIN, catatan, tombol bawah) di HP: tidak ada yang terpotong.
+		// Langkah 3 (kotak PIN, tombol bawah) di HP: tidak ada yang terpotong.
 		for (const [name, width, height] of [["hp360", 360, 780], ["hp", 390, 844], ["hp412", 412, 915]]) {
 			const page = await browser.newPage({ viewport: { width, height } })
 			page.setDefaultTimeout(20000)
 			await novel(page)
 			await page.goto(`${origin}/tests/fixtures/tutup-shift.html`)
 			await page.getByTestId("buka").click()
-			await page.getByTestId("total-tunai").fill("9400000")
-			for (let i = 0; i < 3; i++) await page.getByTestId("tutup-lanjut").click()
+			for (let i = 0; i < 2; i++) await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("step-kirim").waitFor()
 			await noOverflow(page, `${name} kirim kosong`)
-			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip")
 			await page.getByTestId("pin").fill("1234")
-			await noOverflow(page, `${name} kirim catatan+pin`)
+			await noOverflow(page, `${name} kirim pin`)
 			await page.screenshot({ path: `${OUT}/${name}-5b-kirim-pin.png`, fullPage: true })
 			await page.getByTestId("tombol-pin").click()
 			await page.getByTestId("sudah-disetujui").waitFor()
@@ -302,15 +262,13 @@ async function noOverflow(page, label) {
 			const calls = await novel(page)
 			await page.goto(`${origin}/tests/fixtures/tutup-shift.html`)
 			await page.getByTestId("buka").click()
-			await page.getByTestId("total-tunai").fill("9400000")
-			for (let i = 0; i < 3; i++) await page.getByTestId("tutup-lanjut").click()
-			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip")
+			for (let i = 0; i < 2; i++) await page.getByTestId("tutup-lanjut").click()
 			await page.getByTestId("kirim-hp").click()
 			await page.getByTestId("hp-menunggu").waitFor()
 			assert(await page.getByTestId("tutup-kirim").isDisabled(), "kirim mati selama menunggu")
 			assert((await page.getByTestId("alasan-kirim").innerText()).includes("HP"), "alasan: menunggu HP")
 			const ajukan = calls.find((c) => c.method === "nextend.tutup_shift.ajukan_hp")
-			assert.deepEqual(JSON.parse(JSON.parse(ajukan.raw).bagian), { "MAJU JAYA PT": 6850000, "BUANA INDAH SENTOSA, CV": 2550000 })
+			assert.equal(JSON.parse(ajukan.raw).total_tunai, 9420000)
 			await noOverflow(page, `${name} menunggu`)
 			await page.screenshot({ path: `${OUT}/${name}-6-hp-menunggu.png`, fullPage: true })
 
@@ -320,29 +278,31 @@ async function noOverflow(page, label) {
 			await noOverflow(page, `${name} hp dibatalkan`)
 			await page.screenshot({ path: `${OUT}/${name}-7-hp-dibatalkan.png`, fullPage: true })
 
-			// Kepala Toko minta hitung ulang dari HP: kasir kembali ke langkah 1 dan membaca alasannya.
+			// Kepala Toko menolak dari HP: kasir tetap di langkah persetujuan dan membaca alasannya.
 			await page.getByTestId("kirim-hp").click()
 			await page.getByTestId("hp-menunggu").waitFor()
-			calls.state.hp = { ...calls.state.hp, status: "Ditolak", alasan: "Hitung lagi laci kiri", diputuskan_oleh: "kt@example.com", diputuskan_oleh_nama: "Hendra Kepala Toko" }
-			await page.getByTestId("hitung-ulang-alasan").waitFor({ timeout: 8000 })
-			const alasanTeks = await page.getByTestId("hitung-ulang-alasan").innerText()
-			assert(alasanTeks.includes("Hitung lagi laci kiri") && alasanTeks.includes("Hendra Kepala Toko"), "alasan hitung ulang tampil di langkah 1")
-			assert(await page.getByTestId("step-hitung").isVisible(), "kasir kembali ke langkah 1")
-			const riwayat = calls.find((c) => c.method === "nextend.tutup_shift.catat_hitung_ulang")
-			assert(riwayat && riwayat.raw.includes("kt@example.com"), "riwayat hitung ulang mencatat peminta")
-			await noOverflow(page, `${name} hp minta hitung ulang`)
-			await page.screenshot({ path: `${OUT}/${name}-8-hp-hitung-ulang.png`, fullPage: true })
-			// Hitung lagi sampai langkah kirim; alasan tetap terlihat sampai permohonan baru dikirim.
-			await page.getByTestId("total-tunai").fill("9400000")
-			for (let i = 0; i < 3; i++) await page.getByTestId("tutup-lanjut").click()
-			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip")
+			calls.state.hp = { ...calls.state.hp, status: "Ditolak", alasan: "Setor dulu ke brankas", diputuskan_oleh: "kt@example.com", diputuskan_oleh_nama: "Hendra Kepala Toko" }
+			await page.getByTestId("hp-ditolak").waitFor({ timeout: 8000 })
+			const alasanTeks = await page.getByTestId("hp-ditolak").innerText()
+			assert(alasanTeks.includes("Setor dulu ke brankas") && alasanTeks.includes("Hendra Kepala Toko"), "alasan penolakan")
+			assert(await page.getByTestId("step-kirim").isVisible(), "kasir tetap di langkah persetujuan")
+			await noOverflow(page, `${name} hp ditolak`)
+			await page.screenshot({ path: `${OUT}/${name}-8-hp-ditolak.png`, fullPage: true })
+			// Tutup lalu buka lagi: langsung ke langkah persetujuan dengan alasan yang sama.
+			await page.getByTestId("tutup-batal").click()
+			await page.getByTestId("buka").click()
+			await page.getByTestId("hp-ditolak").waitFor()
 
 			// Transaksi baru: dibatalkan otomatis, kasir diberi tahu.
 			await page.getByTestId("kirim-hp").click()
 			await page.getByTestId("hp-menunggu").waitFor()
-			calls.state.hp = { ...calls.state.hp, status: "Dibatalkan", alasan: "Ada transaksi baru, hitung ulang lalu kirim lagi." }
+			calls.state.hp = { ...calls.state.hp, status: "Dibatalkan", alasan: "Ada transaksi baru di shift ini. Periksa angka terbaru lalu kirim lagi." }
+			const muatSebelum = calls.filter((c) => c.method === "nextend.tutup_shift.get_data").length
 			await page.getByTestId("hp-dibatalkan").waitFor({ timeout: 8000 })
 			assert((await page.getByTestId("hp-dibatalkan").innerText()).includes("transaksi baru"))
+			for (let i = 0; i < 20 && calls.filter((c) => c.method === "nextend.tutup_shift.get_data").length === muatSebelum; i++) await delay(100)
+			assert(calls.filter((c) => c.method === "nextend.tutup_shift.get_data").length > muatSebelum, "angka terbaru dimuat")
+			assert(await page.getByTestId("step-kirim").isVisible(), "tetap di langkah persetujuan")
 			await page.screenshot({ path: `${OUT}/${name}-9-hp-batal-otomatis.png`, fullPage: true })
 
 			// Disetujui: kirim memakai persetujuan HP (tanpa token PIN).
@@ -354,14 +314,6 @@ async function noOverflow(page, label) {
 			assert(await page.getByTestId("tutup-kirim").isEnabled())
 			await noOverflow(page, `${name} hp disetujui`)
 			await page.screenshot({ path: `${OUT}/${name}-10-hp-disetujui.png`, fullPage: true })
-			// Mengubah catatan membatalkan permohonan.
-			await page.getByTestId("catatan-selisih").fill("Pecahan 20.000 terselip!")
-			await page.getByTestId("hp-dibatalkan").waitFor()
-			assert(await page.getByTestId("tutup-kirim").isDisabled())
-			await page.getByTestId("kirim-hp").click()
-			await page.getByTestId("hp-menunggu").waitFor()
-			calls.state.hp = { ...calls.state.hp, status: "Disetujui", diputuskan_oleh: "kt@example.com", diputuskan_oleh_nama: "Hendra Kepala Toko" }
-			await page.getByTestId("sudah-disetujui").waitFor({ timeout: 8000 })
 			await page.getByTestId("tutup-kirim").click()
 			await page.getByTestId("closed").waitFor()
 			const kirim = calls.find((c) => c.method === "pos_next.api.shifts.submit_closing_shift")
@@ -384,10 +336,9 @@ async function noOverflow(page, label) {
 			await page.getByTestId("detail-header").waitFor()
 			const teks = await page.getByTestId("detail-header").locator("xpath=ancestor::*[1]").innerText()
 			assert(teks.includes("Rina Puspita"), "nama kasir")
-			assert(teks.includes("9.400.000") && teks.includes("terselip"), "total dan catatan")
 			const kartu = (await page.getByTestId("detail-kartu").innerText()).replace(/\u00a0/g, " ")
 			assert(kartu.includes("15.970.000") && kartu.includes("9.420.000") && kartu.includes("500.000") && kartu.includes("7.050.000"), "kartu HP: " + kartu)
-			assert(kartu.includes("9.400.000") && kartu.includes("terselip"), "selisih: dihitung, sistem, catatan kasir")
+			assert(!/selisih|dihitung/i.test(kartu), "kartu tanpa selisih: " + kartu)
 			const rincian = page.getByTestId("detail-collapse")
 			assert(!(await rincian.evaluate((el) => el.open)), "rincian per metode tertutup awalnya")
 			await rincian.locator("summary").click()

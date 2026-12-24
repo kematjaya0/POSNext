@@ -122,3 +122,18 @@ describe("InvoiceHistoryDialog: nota yang dibatalkan", () => {
 		expect(resource.reload).toHaveBeenCalled();
 	});
 });
+
+describe("InvoiceHistoryDialog: Kepala Toko hanya melihat", () => {
+	const nota = { ...SEHAT, posa_pos_opening_shift: "SHIFT-1" };
+
+	it("kasir punya Batalkan Nota dan retur, Kepala Toko tidak", async () => {
+		const wrapper = await mountRiwayat([nota]);
+		const retur = () => wrapper.findAll("button").filter((b) => b.attributes("title") === "Create Return");
+		expect(t(wrapper, "batalkan-nota").exists()).toBe(true);
+		expect(retur()).toHaveLength(1);
+		await wrapper.setProps({ hanyaLihat: true });
+		expect(t(wrapper, "batalkan-nota").exists()).toBe(false);
+		expect(retur()).toHaveLength(0);
+		expect(wrapper.text()).toContain("SINV-1");
+	});
+});

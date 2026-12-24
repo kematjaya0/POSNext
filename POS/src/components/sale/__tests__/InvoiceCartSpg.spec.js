@@ -97,10 +97,24 @@ describe("InvoiceCart - SPG order strip (U4)", () => {
 		expect(t(w, "order-strip-spg").text()).toBe("SPG: Rina Wati");
 		expect(strip.text()).toContain("Pelanggan: Toko Maju");
 		expect(strip.text()).toContain("Omset Sales Invoice ini otomatis tercatat untuk Rina Wati.");
-		expect(strip.text()).toContain("Isi pesanan SPG dikunci");
+		expect(strip.text()).toContain("Isi pesanan dikunci");
 
 		await t(w, "order-strip-release").trigger("click");
 		expect(w.emitted("clear-cart")).toHaveLength(1);
+	});
+
+	it("an order by Kepala Toko without a sales person says no SPG gets the omset", () => {
+		cartStore.loadPosOrder({
+			name: "SPO-10",
+			sales_person: null,
+			spg_name: "Pak Hendra",
+			pembuat_peran: "Kepala Toko",
+			items: [],
+		});
+		const w = mountCart();
+		expect(t(w, "order-strip-spg").text()).toBe("Kepala Toko: Pak Hendra");
+		expect(t(w, "order-strip").text()).toContain("Dibuat Kepala Toko: nota ini tidak masuk omset SPG.");
+		expect(t(w, "order-strip").text()).not.toContain("otomatis tercatat");
 	});
 
 	it("is absent without an order", () => {

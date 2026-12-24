@@ -4,26 +4,7 @@
 
 		<KartuRingkasan :kartu="kartu" :sembunyi="sembunyi" :label-company="labelCompany" />
 
-		<section class="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-5 rounded-2xl border border-[#E6E8EB] bg-white px-4 py-5 md:px-6">
-			<div class="flex flex-col gap-1.5">
-				<label for="tutup-catatan" class="font-semibold">
-					{{ __("Catatan selisih") }}
-					<span v-if="hasil.adaSelisih && sembunyi" class="text-[#B42318]" data-test="catatan-wajib">{{ __("(wajib, ada selisih di {0})", [lokasiSelisih.join(", ")]) }}</span>
-					<span v-else-if="hasil.adaSelisih" class="text-[#B42318]" data-test="catatan-wajib">{{ __("(wajib, ada selisih {0})", [rupiahRapat(hasil.difference)]) }}</span>
-					<span v-else-if="sembunyi" class="text-[#5F6B76]">{{ __("(wajib bila ada selisih)") }}</span>
-					<span v-else class="text-[#5F6B76]">{{ __("(tidak ada selisih)") }}</span>
-				</label>
-				<textarea
-					id="tutup-catatan"
-					:value="catatan"
-					rows="3"
-					data-test="catatan-selisih"
-					class="resize-y rounded-[10px] border border-[#C9CED4] px-3 py-2.5 text-base text-[#1F2933] focus:border-[#DC4C31] focus:ring-0"
-					@input="emit('update:catatan', $event.target.value)"
-				></textarea>
-				<p class="m-0 text-[13px] text-[#5F6B76]">{{ __("Catatan ini ikut tercetak di laporan dan terlihat oleh auditor.") }}</p>
-			</div>
-
+		<section class="rounded-2xl border border-[#E6E8EB] bg-white px-4 py-5 md:px-6">
 			<div class="flex flex-col gap-2.5">
 				<p class="m-0 font-semibold">{{ cadangan ? __("Persetujuan finance / administrator") : __("Persetujuan Kepala Toko") }}</p>
 				<p v-if="cadangan" class="m-0 text-[13px] text-[#5F6B76]" data-test="info-cadangan">{{ __("Cabang ini tidak punya Kepala Toko/wakil lain yang bisa menyetujui, jadi persetujuan oleh finance atau administrator.") }}</p>
@@ -107,10 +88,7 @@
 					</div>
 				</div>
 
-				<button type="button" class="min-h-[44px] self-start rounded-[10px] border border-[#C9CED4] bg-white px-3 text-sm font-semibold text-[#36414C]" data-test="hitung-ulang" @click="emit('hitung-ulang')">
-					{{ __("Kepala Toko minta hitung ulang") }}
-				</button>
-				<p class="m-0 text-[13px] text-[#5F6B76]">{{ __("Nama, jam, dan cara persetujuan ikut tercetak di laporan sebagai bukti. Hitung ulang membawa kasir kembali ke langkah 1; catatan selisih yang lama tetap tersimpan sebagai riwayat.") }}</p>
+				<p class="m-0 text-[13px] text-[#5F6B76]">{{ __("Nama, jam, dan cara persetujuan ikut tercetak di laporan sebagai bukti.") }}</p>
 			</div>
 		</section>
 	</div>
@@ -120,26 +98,21 @@
 import { FeatherIcon } from "frappe-ui";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { call } from "@/utils/apiWrapper";
-import { rupiahRapat } from "@/utils/tutupShift";
 import KartuRingkasan from "./KartuRingkasan.vue";
 import TutupBlokir from "./TutupBlokir.vue";
 
 const props = defineProps({
 	openingShift: { type: String, required: true },
 	totalTunai: { type: Number, default: 0 },
-	hasil: { type: Object, required: true },
 	kartu: { type: Object, required: true },
 	labelCompany: { type: Function, default: (nama) => nama },
-	catatan: { type: String, default: "" },
 	grant: { type: Object, default: null },
 	menunggu: { type: Object, default: () => ({ jumlah: 0, rows: [] }) },
 	sembunyi: { type: Boolean, default: false },
-	bagian: { type: Object, default: () => ({}) },
-	lokasiSelisih: { type: Array, default: () => [] },
 	// Alasan permohonan HP belum bisa dikirim ("" = boleh); dihitung dialog.
 	alasanHp: { type: String, default: "" },
 });
-const emit = defineEmits(["update:catatan", "granted", "batal-setuju", "hitung-ulang", "buka-menunggu", "status-hp", "ditolak-hp"]);
+const emit = defineEmits(["granted", "batal-setuju", "buka-menunggu", "status-hp", "data-berubah"]);
 
 const penyetuju = ref([]);
 const adaPenyetujuCabang = ref(false);
@@ -190,25 +163,14 @@ onBeforeUnmount(() => {
 	clearInterval(pollHp);
 });
 
-// Angka yang diajukan = angka layar sekarang? Selain itu permohonan lama tidak berlaku.
-const kunci = computed(() => JSON.stringify([props.totalTunai, props.bagian, props.catatan.trim()]));
-const kunciHp = computed(() =>
-	JSON.stringify([hp.value.total_tunai, hp.value.bagian, (hp.value.catatan_selisih || "").trim()])
-);
-const nilaiAda = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-
 async function muatHp() {
 	try {
 		const data = (await call("nextend.tutup_shift.status_permohonan", { opening_shift: props.openingShift })) || {};
 		const sebelumnya = hp.value.status;
 		hp.value = data;
-		if (data.status === "Ditolak" && sebelumnya === "Menunggu") {
-			// Kepala Toko minta hitung ulang dari HP: kasir kembali ke langkah 1 dengan alasannya.
-			emit("ditolak-hp", {
-				oleh: data.diputuskan_oleh || "",
-				nama: data.diputuskan_oleh_nama || data.diputuskan_oleh || "",
-				alasan: data.alasan || "",
-			});
+		if (data.status === "Dibatalkan" && sebelumnya === "Menunggu") {
+			// Dibatalkan server karena ada transaksi baru: angka di layar harus dimuat ulang.
+			emit("data-berubah");
 		} else if (data.status === "Disetujui" && !props.grant) {
 			emit("granted", { cara: "hp", token: "", user: data.diputuskan_oleh, nama: data.diputuskan_oleh_nama || data.diputuskan_oleh, berlakuSampai: Number.MAX_SAFE_INTEGER });
 		} else if (data.status !== "Disetujui" && props.grant?.cara === "hp") {
@@ -226,11 +188,15 @@ watch(
 );
 onBeforeUnmount(() => emit("status-hp", ""));
 
-watch(kunci, () => {
-	if (["Menunggu", "Disetujui"].includes(hp.value.status) && !nilaiAda(JSON.parse(kunci.value), JSON.parse(kunciHp.value))) {
-		batalkanHp(__("Angka berubah, permohonan dibatalkan. Kirim lagi setelah selesai."));
-	}
-});
+// Angka di layar berubah: permohonan yang masih jalan memuat angka lama.
+watch(
+	() => props.totalTunai,
+	(total) => {
+		if (["Menunggu", "Disetujui"].includes(hp.value.status) && Math.abs(total - hp.value.total_tunai) >= 0.01) {
+			batalkanHp(__("Angka berubah, permohonan dibatalkan. Periksa lalu kirim lagi."));
+		}
+	},
+);
 
 async function kirimHp() {
 	mengirimHp.value = true;
@@ -239,11 +205,11 @@ async function kirimHp() {
 		hp.value = (await call("nextend.tutup_shift.ajukan_hp", {
 			opening_shift: props.openingShift,
 			total_tunai: props.totalTunai,
-			bagian: JSON.stringify(props.bagian),
-			catatan_selisih: props.catatan.trim(),
 		})) || { status: "" };
 	} catch (error) {
 		galatHp.value = error?.message || __("Permohonan gagal dikirim. Coba lagi.");
+		// Penolakan bisa karena ada transaksi baru: tampilkan angka terbaru.
+		emit("data-berubah");
 	} finally {
 		mengirimHp.value = false;
 	}

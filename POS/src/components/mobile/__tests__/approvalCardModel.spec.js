@@ -36,13 +36,13 @@ const ROWS = {
 	},
 	tutup_shift: {
 		name: "SHIFT-1", opening_shift: "SHIFT-1", kasir: "rina@x.id", kasir_nama: "Rina", pos_profile: "Toko Pusat",
-		diajukan_pada: "2026-12-19 16:05:00", total_tunai: 9100000, selisih: -20000, catatan_selisih: "Pecahan 20.000 terselip",
+		diajukan_pada: "2026-12-19 16:05:00", total_tunai: 9620000,
 		omset: 18270000, saldo_awal: 500000,
 		metode: [
-			{ mode: "Cash", is_cash: true, seharusnya: 9620000, dihitung: 9600000, selisih: -20000, company: [{ company: "MAJU JAYA PT", nominal: 6350000 }, { company: "BUANA, CV", nominal: 2770000 }] },
-			{ mode: "Transfer BCA", is_cash: false, seharusnya: 9150000, dihitung: 9150000, selisih: 0, company: [{ company: "MAJU JAYA PT", nominal: 7400000 }, { company: "BUANA, CV", nominal: 1750000 }] },
+			{ mode: "Cash", is_cash: true, seharusnya: 9620000, company: [{ company: "MAJU JAYA PT", nominal: 6350000 }, { company: "BUANA, CV", nominal: 2770000 }] },
+			{ mode: "Transfer BCA", is_cash: false, seharusnya: 9150000, company: [{ company: "MAJU JAYA PT", nominal: 7400000 }, { company: "BUANA, CV", nominal: 1750000 }] },
 		],
-		per_company: [{ company: "MAJU JAYA PT", tunai_dihitung: 6850000, tunai_seharusnya: 6850000, omset: 13750000 }, { company: "BUANA, CV", tunai_dihitung: 2750000, tunai_seharusnya: 2770000, omset: 4520000 }],
+		per_company: [{ company: "MAJU JAYA PT", tunai_seharusnya: 6850000, omset: 13750000 }, { company: "BUANA, CV", tunai_seharusnya: 2770000, omset: 4520000 }],
 		cadangan: false,
 	},
 	referensi_dobel: {
@@ -143,15 +143,16 @@ describe("approvalCardModel", () => {
 		expect(c.reject.required).toBe(true)
 	})
 
-	it("tutup_shift: omset, total cash akhir, non tunai, selisih, rincian per metode", () => {
+	it("tutup_shift: omset, total cash akhir, non tunai, rincian per metode; tanpa selisih", () => {
 		const c = buildCard("tutup_shift", ROWS.tutup_shift)
 		expect(c.id).toBe("SHIFT-1")
 		expect(c.subject).toContain("Rina")
 		expect(c.amount).toBe(18270000)
-		expect(c.snippet).toBe("Pecahan 20.000 terselip")
-		expect(c.chips[0].tone).toBe("warn")
-		expect(c.kartu.map((k) => k.key)).toEqual(["omset", "cash", "nontunai", "selisih"])
-		const [omset, cash, nontunai, selisih] = c.kartu
+		expect(c.snippet).toContain("9.620.000")
+		expect(c.chips).toEqual([])
+		expect(JSON.stringify(c)).not.toMatch(/hitung ulang|Dihitung/i)
+		expect(c.kartu.map((k) => k.key)).toEqual(["omset", "cash", "nontunai"])
+		const [omset, cash, nontunai] = c.kartu
 		expect(omset).toMatchObject({ tone: "emphasis" })
 		expect(omset.value).toContain("18.270.000")
 		expect(omset.sub).toContain("PT")
@@ -160,10 +161,6 @@ describe("approvalCardModel", () => {
 		expect(cash.sub).toContain("500.000")
 		expect(nontunai.value).toContain("9.150.000")
 		expect(nontunai.sub).toContain("7.400.000")
-		expect(selisih.tone).toBe("danger")
-		expect(selisih.sub).toContain("9.600.000")
-		expect(selisih.sub).toContain("9.620.000")
-		expect(selisih.note).toContain("Pecahan 20.000 terselip")
 		const rincian = c.sections[0]
 		expect(rincian.collapsible).toBe(true)
 		expect(rincian.lines.map((l) => l.title)).toEqual(["Cash", "Transfer BCA"])
@@ -171,27 +168,19 @@ describe("approvalCardModel", () => {
 		expect(rincian.lines[0].sub).toContain("CV")
 		expect(rincian.lines[0].right).toContain("9.120.000")
 		expect(c.approve.label).toBe("Setujui")
-		expect(c.reject.required).toBe(true)
-	})
-
-	it("tutup_shift lebih dari sistem: selisih bertanda plus", () => {
-		const c = buildCard("tutup_shift", { ...ROWS.tutup_shift, selisih: 30000 })
-		expect(c.kartu[3].value.startsWith("+")).toBe(true)
+		expect(c.reject).toMatchObject({ label: "Tolak", required: true })
 	})
 
 	it("tutup_shift server lama tanpa omset/company: omset dihitung dari metode, tanpa error", () => {
 		const { omset, saldo_awal, per_company, ...lama } = ROWS.tutup_shift
 		const c = buildCard("tutup_shift", { ...lama, metode: lama.metode.map(({ company, ...m }) => m) })
-		expect(c.kartu).toHaveLength(4)
+		expect(c.kartu).toHaveLength(3)
 		expect(c.amount).toBe(0)
 	})
 
-	it("tutup_shift tanpa selisih: chip ok, tanpa catatan", () => {
-		const c = buildCard("tutup_shift", { ...ROWS.tutup_shift, selisih: 0, catatan_selisih: "" })
-		expect(c.chips[0].tone).toBe("ok")
-		expect(c.snippet).toBe("Tidak ada selisih")
-		expect(c.kartu[3].tone).toBe("ok")
-		expect(c.kartu[3].note).toBe("")
+	it("tutup_shift penyetuju cadangan ditandai", () => {
+		const c = buildCard("tutup_shift", { ...ROWS.tutup_shift, cadangan: true })
+		expect(c.chips).toEqual([{ text: "Penyetuju cadangan", tone: "warn" }])
 	})
 
 	it("tutup_so tanpa sisa uang muka tidak meminta pilihan dana", () => {

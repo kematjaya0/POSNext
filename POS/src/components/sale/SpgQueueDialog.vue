@@ -133,7 +133,7 @@
 									<SpgFakturStatus :faktur="order.faktur" />
 								</div>
 								<div class="mt-1.5 text-sm text-gray-700">
-									{{ __("SPG") }} <b>{{ order.spg_name }}</b> ·
+									{{ __(order.pembuat_peran || "SPG") }} <b>{{ order.spg_name }}</b> ·
 									{{ order.total_qty }} {{ __("barang") }}
 								</div>
 								<div class="mt-0.5 text-xs text-gray-500">

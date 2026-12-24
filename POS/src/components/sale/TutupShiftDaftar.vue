@@ -16,21 +16,16 @@
 						<div class="text-xs text-gray-500">{{ doc.opening_shift }}</div>
 					</div>
 					<div class="text-end">
-						<div class="text-xs text-gray-500">{{ __("Total diserahkan") }}</div>
-						<div class="font-semibold text-gray-900">{{ uang(totalDihitung(doc)) }}</div>
-						<div class="text-xs" :class="doc.selisih ? 'text-red-700' : 'text-green-700'" data-test="selisih">
-							{{ doc.selisih ? __("Selisih {0}", [uang(doc.selisih)]) : __("Selisih 0") }}
-						</div>
+						<div class="text-xs text-gray-500">{{ __("Total cash akhir") }}</div>
+						<div class="font-semibold text-gray-900">{{ uang(totalTunai(doc)) }}</div>
 					</div>
 				</div>
 				<ul class="rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-700">
 					<li v-for="m in doc.metode" :key="m.mode" class="flex gap-2">
 						<span class="flex-1 truncate">{{ m.mode }}</span>
-						<span class="text-gray-500">{{ __("Seharusnya {0}", [uang(m.seharusnya)]) }}</span>
-						<span class="font-medium" :class="m.selisih ? 'text-red-700' : ''">{{ uang(m.dihitung) }}</span>
+						<span class="font-medium">{{ uang(m.seharusnya) }}</span>
 					</li>
 				</ul>
-				<p v-if="doc.catatan_selisih" class="text-sm text-gray-700" data-test="catatan">{{ __("Catatan kasir: {0}", [doc.catatan_selisih]) }}</p>
 				<div v-if="tolak === doc.opening_shift" class="flex flex-col gap-2">
 					<textarea
 						v-model="alasan"
@@ -42,12 +37,12 @@
 					<div class="flex justify-end gap-2">
 						<Button variant="subtle" @click="tolak = ''">{{ __("Batal") }}</Button>
 						<Button variant="solid" theme="red" data-test="konfirmasi-tolak" :loading="acting === doc.opening_shift" :disabled="!alasan.trim()" @click="putuskan(doc, 'tolak')">
-							{{ __("Kirim ke kasir") }}
+							{{ __("Tolak tutup shift") }}
 						</Button>
 					</div>
 				</div>
 				<div v-else class="flex flex-wrap items-center justify-end gap-3">
-					<Button variant="subtle" data-test="tolak" @click="mulaiTolak(doc)">{{ __("Minta hitung ulang") }}</Button>
+					<Button variant="subtle" data-test="tolak" @click="mulaiTolak(doc)">{{ __("Tolak") }}</Button>
 					<Button variant="solid" theme="blue" data-test="setuju" :loading="acting === doc.opening_shift" @click="putuskan(doc, 'setuju')">
 						{{ __("Setujui") }}
 					</Button>
@@ -59,7 +54,7 @@
 
 <script setup>
 /**
- * Kotak Persetujuan: hitungan tutup shift kasir yang dikirim ke HP (nextend.tutup_shift).
+ * Kotak Persetujuan: permohonan tutup shift kasir yang dikirim ke HP (nextend.tutup_shift).
  * Satu baris = satu shift. Menolak wajib beralasan supaya kasir tahu harus apa.
  */
 import { pesanDari, shiftSetujui, shiftSetujuiPesan, shiftTolak, shiftTolakPesan } from "@/composables/approvalActions";
@@ -75,7 +70,7 @@ const tolak = ref("");
 const alasan = ref("");
 
 const uang = formatRupiah;
-const totalDihitung = (doc) => doc.metode.reduce((sum, m) => sum + Number(m.dihitung || 0), 0);
+const totalTunai = (doc) => doc.metode.filter((m) => m.is_cash).reduce((sum, m) => sum + Number(m.seharusnya || 0), 0);
 
 function mulaiTolak(doc) {
 	tolak.value = doc.opening_shift;

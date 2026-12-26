@@ -162,9 +162,9 @@
 					>
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-[15px] font-semibold text-[#36414C]">{{ shortName(row.item_name, brand) }}</div>
-							<div v-if="row.error" class="text-xs text-red-700">{{ __("Kemasan belum diatur di data item") }}</div>
+							<div v-if="row.error" class="text-xs text-red-700">{{ __("Kemasan tinta ini belum diatur. Minta admin mengisi Satuan Beli dan isinya di data barang.") }}</div>
 							<div v-else class="text-xs" :class="hampirHabis(row) ? 'font-semibold text-[#B45309]' : 'text-[#5F6B78]'">
-								<template v-if="ada(row)">{{ __("Di mesin ± {0} ml", [isiMesin(row)]) }} · </template>
+								<template v-if="ada(row)">{{ __("Di mesin ± {0} {1}", [isiMesin(row), satuan(row.stock_uom)]) }} · </template>
 								<span v-if="hampirHabis(row)" data-test="hampir-habis">{{ __("Hampir habis") }} · </span>
 								{{ row.stok_kemasan ? __("Stok {0} {1}", [row.stok_kemasan, row.uom]) : __("Stok habis") }}
 							</div>
@@ -217,10 +217,10 @@
 							<div class="font-semibold text-gray-900">{{ shortName(row.item_name, brand) }}</div>
 							<div class="text-xs text-gray-400">{{ row.item_code }}</div>
 						</div>
-						<div v-if="row.error" class="mt-1 text-xs text-red-600">{{ __("Kemasan belum diatur di data item") }}</div>
+						<div v-if="row.error" class="mt-1 text-xs text-red-600">{{ __("Kemasan tinta ini belum diatur. Minta admin mengisi Satuan Beli dan isinya di data barang.") }}</div>
 						<div v-else class="mt-1 text-xs leading-5">
 							<div v-if="hampirHabis(row) || ada(row)" :class="hampirHabis(row) ? 'font-semibold text-orange-600' : 'text-gray-600'" data-test="isi-mesin">
-								<template v-if="ada(row)">{{ __("Di mesin ± {0} ml", [isiMesin(row)]) }}</template>
+								<template v-if="ada(row)">{{ __("Di mesin ± {0} {1}", [isiMesin(row), satuan(row.stock_uom)]) }}</template>
 								<span v-if="hampirHabis(row)" :class="{ block: ada(row) }" data-test="hampir-habis">{{ __("Hampir habis") }}</span>
 							</div>
 							<div class="text-gray-500">
@@ -378,15 +378,19 @@ const bisaAjukan = computed(
 );
 const ringkasan = computed(() => {
 	const perUom = {};
-	let ml = 0;
+	const isiPerSatuan = {};
 	for (const row of dipilih.value) {
+		const unit = satuan(row.stock_uom);
 		perUom[row.uom] = (perUom[row.uom] || 0) + qty[row.item_code];
-		ml += qty[row.item_code] * row.isi;
+		isiPerSatuan[unit] = (isiPerSatuan[unit] || 0) + qty[row.item_code] * row.isi;
 	}
-	const kemasan = Object.entries(perUom)
-		.map(([uom, n]) => `${n} ${uom}`)
-		.join(", ");
-	return __("{0} tinta · {1} ({2} ml) dari {3}", [dipilih.value.length, kemasan, angka(ml), gudangLabel.value]);
+	const gabung = (data, teks) => Object.entries(data).map(teks).join(", ");
+	let kemasan = gabung(perUom, ([uom, n]) => `${n} ${uom}`);
+	// Kemasan = satuan stok (mis. Kg): totalnya sama dengan jumlah kemasan, tidak perlu diulang.
+	if (dipilih.value.some((row) => row.uom !== row.stock_uom)) {
+		kemasan += ` (${gabung(isiPerSatuan, ([unit, n]) => `${angka(n)} ${unit}`)})`;
+	}
+	return __("{0} tinta · {1} dari {2}", [dipilih.value.length, kemasan, gudangLabel.value]);
 });
 
 watch(
@@ -427,6 +431,10 @@ function angka(value) {
 	return Number(value || 0).toLocaleString("id-ID", { maximumFractionDigits: 3 });
 }
 
+function satuan(stockUom) {
+	return !stockUom || stockUom === "Mililiter" ? "ml" : stockUom;
+}
+
 // "TINTA PROPAN  BLUE" -> "BLUE": nama brand sudah tampil di atasnya.
 function shortName(name, brandName) {
 	const words = String(name || "").split(/\s+/).filter(Boolean);
@@ -441,7 +449,9 @@ function ada(row) {
 
 function isiMesin(row) {
 	// Negatif = pemakaian mesin belum ada tuangannya; itu urusan laporan, bagi SPG kanister kosong.
-	return angka(Math.max(0, Math.round(row.saldo_kanister || 0)));
+	// Mililiter dibulatkan; satuan lain (Kg) tidak, supaya 0,4 Kg tidak tampil 0.
+	const isi = Math.max(0, row.saldo_kanister || 0);
+	return angka(satuan(row.stock_uom) === "ml" ? Math.round(isi) : isi);
 }
 
 // Dihitung server (kurang dari seperempat kemasan: saatnya menuang lagi).

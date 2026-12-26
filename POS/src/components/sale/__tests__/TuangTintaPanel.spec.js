@@ -20,8 +20,8 @@ import { lampirkanFoto, mockUpload } from "./fotoUpload.js";
 const M = "nextend.tuang_tinta";
 // Penyetuju menerima angka saldo; SPG hanya tanda hampir_habis (server tidak mengirim saldo_kanister).
 const TINTA_PENYETUJU = [
-	{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", uom: "Liter", isi: 1000, stok_kemasan: 3, saldo_kanister: 1250.4, hampir_habis: false, error: null },
-	{ item_code: "PRP-RED", item_name: "TINTA PROPAN  RED", uom: "Liter", isi: 1000, stok_kemasan: 1, saldo_kanister: -40, hampir_habis: true, error: null },
+	{ item_code: "PRP-BLUE", item_name: "TINTA PROPAN  BLUE", stock_uom: "Mililiter", uom: "Liter", isi: 1000, stok_kemasan: 3, saldo_kanister: 1250.4, hampir_habis: false, error: null },
+	{ item_code: "PRP-RED", item_name: "TINTA PROPAN  RED", stock_uom: "Mililiter", uom: "Liter", isi: 1000, stok_kemasan: 1, saldo_kanister: -40, hampir_habis: true, error: null },
 	{ item_code: "PRP-BLACK", item_name: "TINTA PROPAN  BLACK", uom: null, isi: null, stok_kemasan: 0, hampir_habis: false, error: "belum punya kemasan" },
 ];
 const TINTA_SPG = TINTA_PENYETUJU.map(({ saldo_kanister, ...row }) => row);
@@ -103,7 +103,7 @@ describe("TuangTintaPanel", () => {
 		expect(call).toHaveBeenCalledWith(`${M}.get_tinta`, { warehouse_group: "G1", brand: "PROPAN", warehouse: "Gudang - MJP" });
 
 		const black = wrapper.find('[data-test="tinta-PRP-BLACK"]');
-		expect(black.text()).toContain("Kemasan belum diatur");
+		expect(black.text()).toContain("Kemasan tinta ini belum diatur. Minta admin mengisi Satuan Beli dan isinya di data barang.");
 		await black.trigger("click");
 		expect(wrapper.find('[data-test="pilih-PRP-BLACK"]').exists()).toBe(false);
 
@@ -286,6 +286,54 @@ describe("TuangTintaPanel", () => {
 		await wrapper.find('[data-test="konfirmasi-batal"]').trigger("click");
 		await flushPromises();
 		expect(call).toHaveBeenCalledWith(`${M}.batalkan`, { name: "TT-0001", alasan: "" });
+	});
+});
+
+describe("TuangTintaPanel tinta bersatuan Kg", () => {
+	const KG = [
+		{ item_code: "AVN-RED", item_name: "TINTA AVIAN RED", stock_uom: "Kg", uom: "Kg", isi: 1, stok_kemasan: 3, saldo_kanister: 0.4, hampir_habis: false, error: null },
+		{ item_code: "AVN-BLUE", item_name: "TINTA AVIAN BLUE", stock_uom: "Kg", uom: "Kaleng", isi: 0.8, stok_kemasan: 2, saldo_kanister: 1.25, hampir_habis: false, error: null },
+		{ item_code: "AVN-BLACK", item_name: "TINTA AVIAN BLACK", stock_uom: "Kg", uom: null, isi: null, stok_kemasan: 0, hampir_habis: false, error: "belum punya kemasan" },
+	];
+
+	beforeEach(() => {
+		call.mockReset();
+		TINTA = KG;
+	});
+
+	async function bukaKg(props) {
+		respond();
+		const wrapper = await mountPanel(props);
+		await wrapper.find(props?.mobile ? '[data-test="tuang-baru-mobile"]' : '[data-test="tuang-baru"]').trigger("click");
+		await flushPromises();
+		return wrapper;
+	}
+
+	it("isi mesin dalam Kg tidak dibulatkan ke 0 dan tidak menyebut ml", async () => {
+		const wrapper = await bukaKg();
+		expect(wrapper.find('[data-test="tinta-AVN-RED"] [data-test="isi-mesin"]').text()).toBe("Di mesin ± 0,4 Kg");
+		expect(wrapper.find('[data-test="tinta-grid"]').text()).not.toMatch(/\bml\b/);
+	});
+
+	it("ringkasan memakai satuan stok, tanpa mengulang bila kemasan = satuan stok", async () => {
+		const wrapper = await bukaKg();
+		await wrapper.find('[data-test="tinta-AVN-RED"]').trigger("click");
+		const ringkasan = () => wrapper.find('[data-test="ringkasan"]').text();
+		expect(ringkasan()).toContain("1 tinta · 1 Kg dari Gudang (PT · MJP)");
+		await wrapper.find('[data-test="tinta-AVN-BLUE"]').trigger("click");
+		expect(ringkasan()).toContain("2 tinta · 1 Kg, 1 Kaleng (1,8 Kg) dari");
+		expect(ringkasan()).not.toContain("ml");
+	});
+
+	it("tinta yang kemasannya belum diatur tidak bisa dipilih, di komputer dan HP", async () => {
+		for (const mobile of [false, true]) {
+			const wrapper = await bukaKg({ mobile });
+			const black = wrapper.find('[data-test="tinta-AVN-BLACK"]');
+			expect(black.text()).toContain("Minta admin mengisi Satuan Beli");
+			await black.trigger("click");
+			expect(wrapper.find('[data-test="pilih-AVN-BLACK"]').exists()).toBe(false);
+			expect(wrapper.find('[data-test="tambah-AVN-BLACK"]').exists()).toBe(false);
+		}
 	});
 });
 

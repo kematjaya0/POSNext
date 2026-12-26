@@ -374,6 +374,22 @@ describe("previewWarehousePick", () => {
 		]);
 		expect(pick.shortfall).toBe(0);
 	});
+
+	it("takes whole units per warehouse for a UOM that cannot be split", () => {
+		const boxes = [
+			{ warehouse: "TOKO", tier: "native", stock_qty: 1.5, whole_uom: 1 },
+			{ warehouse: "GUDANG", tier: "branch", stock_qty: 2.5, whole_uom: 1 },
+		];
+		expect(previewWarehousePick(boxes, 4)).toEqual({
+			chunks: [
+				{ warehouse: "TOKO", qty: 1 },
+				{ warehouse: "GUDANG", qty: 2 },
+			],
+			shortfall: 1,
+		});
+		const kilos = boxes.map((row) => ({ ...row, whole_uom: 0 }));
+		expect(previewWarehousePick(kilos, 4).shortfall).toBe(0);
+	});
 });
 
 describe("transferByCompany", () => {

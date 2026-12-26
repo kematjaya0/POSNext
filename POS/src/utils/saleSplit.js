@@ -129,6 +129,16 @@ export function allocateQty(qty, factor, warehouses, remaining, shortfallTo = wa
 }
 
 /**
+ * What one warehouse can supply towards `qty`: whole units only when the UOM cannot be
+ * split (mirrors _split_row). A fractional `qty` mixes the item's UOMs across cart rows,
+ * so it is not rounded.
+ */
+export function usableStock(row, qty) {
+	const stock = Math.max(0, Number(row.stock_qty) || 0);
+	return row.whole_uom && Number.isInteger(Number(qty)) ? Math.floor(stock + 1e-9) : stock;
+}
+
+/**
  * Where `qty` of one item would be drawn from, for the warehouse picker of the
  * add/edit item dialogs (WarehouseStockList) - same order as previewSaleSplit.
  *
@@ -147,7 +157,7 @@ export function previewWarehousePick(
 	const companyByWarehouse = {};
 	let native = null;
 	for (const row of warehouses || []) {
-		stockByWarehouse[row.warehouse] = Math.max(0, Number(row.stock_qty) || 0);
+		stockByWarehouse[row.warehouse] = usableStock(row, qty);
 		if (row.tier === "outside") continue;
 		companyByWarehouse[row.warehouse] = {};
 		if (row.tier === "native") native = row.warehouse;

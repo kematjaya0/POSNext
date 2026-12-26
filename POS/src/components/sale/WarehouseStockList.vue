@@ -98,7 +98,7 @@
 			class="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-2"
 		>
 			{{
-				__("Stok semua gudang kurang {0} untuk qty {1}.", [
+				__("Stok kurang {0} dari jumlah {1} yang diminta.", [
 					formatQty(pick.shortfall) + (uom ? " " + uom : ""),
 					formatQty(qty),
 				])
@@ -179,7 +179,7 @@
  */
 import { call } from "@/utils/apiWrapper";
 import { usePOSSettingsStore } from "@/stores/posSettings";
-import { previewWarehousePick } from "@/utils/saleSplit";
+import { previewWarehousePick, usableStock } from "@/utils/saleSplit";
 import { pickSessionWarehouse } from "@/utils/stockValidator";
 import { computed, ref, watch } from "vue";
 
@@ -227,7 +227,7 @@ const sections = computed(() =>
 const branchStock = computed(() =>
 	warehouses.value
 		.filter((w) => w.tier !== "outside")
-		.reduce((sum, w) => sum + (Number(w.stock_qty) || 0), 0)
+		.reduce((sum, w) => sum + usableStock(w, props.qty), 0)
 );
 
 const outsideAllowed = computed(() => branchStock.value < props.qty);
@@ -235,7 +235,7 @@ const outsideAllowed = computed(() => branchStock.value < props.qty);
 const nativeStock = computed(() =>
 	warehouses.value
 		.filter((w) => w.tier === "native")
-		.reduce((sum, w) => sum + (Number(w.stock_qty) || 0), 0)
+		.reduce((sum, w) => sum + usableStock(w, props.qty), 0)
 );
 
 // The session warehouse alone covers what the cart row needs

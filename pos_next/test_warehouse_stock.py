@@ -200,6 +200,12 @@ class TestGetItemWarehouseStock(FrappeTestCase):
 		# 100 Nos / 10 (conversion_factor) = 10 Box
 		self.assertEqual(result[0]["stock_qty"], 10)
 
+	def test_whole_uom_flag_follows_the_requested_uom(self):
+		for whole in (1, 0):
+			frappe.db.set_value("UOM", UOM_BOX, "must_be_whole_number", whole)
+			result = get_item_warehouse_stock(ITEM, UOM_BOX, self.pos_profile)
+			self.assertEqual(result[0]["whole_uom"], whole)
+
 	def test_session_tiers_order(self):
 		self._join_branch()
 		result = get_item_warehouse_stock(ITEM, "Nos", self.pos_profile)

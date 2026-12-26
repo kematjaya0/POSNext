@@ -355,6 +355,11 @@ def get_item_warehouse_stock(item_code, uom=None, pos_profile=None):
 	)
 
 	conversion_factor = _get_uom_conversion_factor(item_code, uom)
+	whole_uom = cint(
+		frappe.db.get_value(
+			"UOM", uom or frappe.db.get_value("Item", item_code, "stock_uom"), "must_be_whole_number"
+		)
+	)
 
 	Bin = DocType("Bin")
 	stock_rows = (
@@ -379,6 +384,8 @@ def get_item_warehouse_stock(item_code, uom=None, pos_profile=None):
 			"tier": tier_by_warehouse[warehouse.name],
 			"is_native_company": warehouse.company == profile.company,
 			"stock_qty": flt(stock_by_warehouse.get(warehouse.name, 0.0) / conversion_factor),
+			# The allocation takes whole units per warehouse (split_invoice._split_row)
+			"whole_uom": whole_uom,
 		}
 		for warehouse in candidates
 	]

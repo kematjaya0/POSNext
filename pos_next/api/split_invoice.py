@@ -270,12 +270,16 @@ def check_allocation(items, expected):
 		frappe.throw(
 			_("Pembagian gudang berubah karena stok berubah: {0}. Periksa keranjang lalu ulangi.").format(
 				"; ".join(
-					f"{item_code} {warehouse}: {flt(shown[(item_code, warehouse)], 3)} → "
-					f"{flt(actual[(item_code, warehouse)], 3)}"
+					_("{0} dari gudang {1}: {2} menjadi {3}").format(
+						frappe.db.get_value("Item", item_code, "item_name") or item_code,
+						warehouse,
+						f"{flt(shown[(item_code, warehouse)], 3):.12g}",
+						f"{flt(actual[(item_code, warehouse)], 3):.12g}",
+					)
 					for item_code, warehouse in changed
 				)
 			),
-			title=_("Alokasi Gudang Berubah"),
+			title=_("Pembagian Gudang Berubah"),
 		)
 
 

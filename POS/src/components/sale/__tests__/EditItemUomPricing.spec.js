@@ -24,7 +24,6 @@ vi.mock("@/stores/posCart", () => ({
 }))
 vi.mock("@/utils/stockValidator", () => ({
 	cartStockQty: () => 1,
-	getItemStock: vi.fn(),
 }))
 vi.mock("@/utils/itemAddons", () => ({ isOpenPriceItem: () => false }))
 vi.mock("@/composables/useToast", () => ({
@@ -117,6 +116,17 @@ async function save() {
 	await wrapper.findAll("button").at(-1).trigger("click")
 	return wrapper.emitted("update-item")?.at(-1)?.[0]
 }
+describe("warehouse in the item editor", () => {
+	it("saves a warehouse that covers only part of the quantity", async () => {
+		await open({ ...ITEM, quantity: 3, warehouse: "LONTAR" });
+		const list = wrapper.findComponent({ name: "WarehouseStockList" });
+		await list.vm.$emit("picked-by-hand", true);
+		await list.vm.$emit("update:modelValue", "UTAMA");
+		await flushPromises();
+		expect(wrapper.findAll("button").at(-1).attributes("disabled")).toBeUndefined();
+		expect(await save()).toMatchObject({ warehouse: "UTAMA", warehouse_manual: true, quantity: 3 });
+	});
+});
 describe("selected price list in the item editor", () => {
 	it("uses the discounted line price to change its reference", async () => {
 		await open();

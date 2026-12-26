@@ -190,28 +190,6 @@ export function hasWarehouseChoice(item) {
 }
 
 /**
- * Sellable stock of an item in one warehouse, from the same source as the warehouse
- * list (WarehouseStockList). Reading Bin directly is filtered by the user's Warehouse
- * permissions and returns nothing, which looks like zero stock.
- *
- * Throws when the check itself fails, so the caller never mistakes that for zero stock.
- *
- * @param {string} itemCode - Item code
- * @param {string} warehouse - Warehouse
- * @param {{uom?: string, posProfile?: string}} [options] - Quantity UOM and POS session scope
- * @returns {Promise<number>} - Available quantity in `uom`
- */
-export async function getItemStock(itemCode, warehouse, { uom, posProfile } = {}) {
-	const rows = await call("pos_next.api.items.get_item_warehouse_stock", {
-		item_code: itemCode,
-		uom,
-		pos_profile: posProfile,
-	});
-	const row = (rows || []).find((candidate) => candidate.warehouse === warehouse);
-	return Number.parseFloat(row?.stock_qty || 0);
-}
-
-/**
  * Format stock error message for user
  * @param {string} itemName - Item name
  * @param {number} requested - Requested quantity

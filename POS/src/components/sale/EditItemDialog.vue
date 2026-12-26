@@ -261,7 +261,6 @@
 												:pos-profile="editItemPosProfile"
 												:qty="neededQty"
 												:manual="Boolean(localItem?.warehouse_manual)"
-												@update:model-value="handleWarehouseChange"
 												@picked-by-hand="warehousePickedByHand = $event"
 											/>
 
@@ -502,15 +501,9 @@
 									<Button
 										variant="solid"
 										@click="updateItem"
-										:disabled="!hasStock || isCheckingStock || isLoadingUomPrice || isLoadingPriceLists || !!uomPriceError"
+										:disabled="isLoadingUomPrice || isLoadingPriceLists || !!uomPriceError"
 									>
-										<span v-if="isCheckingStock">{{
-											__("Checking Stock...")
-										}}</span>
-										<span v-else-if="!hasStock">{{
-											__("No Stock Available")
-										}}</span>
-										<span v-else>{{ __("Update Item") }}</span>
+										<span>{{ __("Update Item") }}</span>
 									</Button>
 								</div>
 							</div>
@@ -528,7 +521,7 @@ import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSOffersStore } from "@/stores/posOffers";
 import { usePOSShiftStore } from "@/stores/posShift";
 import { useSerialNumberStore } from "@/stores/serialNumber";
-import { cartStockQty, getItemStock } from "@/utils/stockValidator";
+import { cartStockQty } from "@/utils/stockValidator";
 import { usePOSCartStore } from "@/stores/posCart";
 import {
 	formatCurrency as formatCurrencyUtil,
@@ -545,7 +538,7 @@ import WarehouseStockList from "./WarehouseStockList.vue";
 import ItemPriceListPicker from "./ItemPriceListPicker.vue";
 import { pricingDiscountFactor } from "@/utils/itemPricing";
 
-const { showSuccess, showError, showWarning } = useToast();
+const { showError } = useToast();
 const settingsStore = usePOSSettingsStore();
 const offersStore = usePOSOffersStore();
 const shiftStore = usePOSShiftStore();
@@ -649,8 +642,6 @@ const discountValue = ref(0);
 const calculatedSubtotal = ref(0);
 const calculatedDiscount = ref(0);
 const calculatedTotal = ref(0);
-const hasStock = ref(true);
-const isCheckingStock = ref(false);
 const isInitializingItem = ref(false);
 const uomRateRequestId = ref(0);
 const isLoadingUomPrice = ref(false);
@@ -850,10 +841,6 @@ watch(
 			// Lock discount only when current qty qualifies for the promo
 			checkItemPromotion(newItem.item_code, localQuantity.value);
 
-			// Reset stock check state
-			hasStock.value = true;
-			isCheckingStock.value = false;
-
 			calculateTotals();
 			isInitializingItem.value = false;
 		} else {
@@ -1014,49 +1001,6 @@ async function handleUomChange(newUom) {
 		}
 	} finally {
 		if (requestId === uomRateRequestId.value) isLoadingUomPrice.value = false;
-	}
-}
-
-async function handleWarehouseChange() {
-	if (!localItem.value || !localWarehouse.value) return;
-
-	isCheckingStock.value = true;
-	try {
-		// Check stock availability in the new warehouse
-		const availableStock = await getItemStock(localItem.value.item_code, localWarehouse.value, {
-			uom: localUom.value,
-			posProfile: editItemPosProfile.value,
-		});
-
-		if (availableStock <= 0) {
-			hasStock.value = false;
-			showError(
-				__('"{0}" is not available in warehouse "{1}". Please select another warehouse.', [
-					localItem.value.item_name,
-					localWarehouse.value,
-				])
-			);
-		} else if (availableStock < localQuantity.value) {
-			hasStock.value = false;
-			showWarning(
-				__('Only {0} units of "{1}" available in "{2}". Current quantity: {3}', [
-					availableStock,
-					localItem.value.item_name,
-					localWarehouse.value,
-					localQuantity.value,
-				])
-			);
-		} else {
-			hasStock.value = true;
-			showSuccess(
-				__('{0} units available in "{1}"', [availableStock, localWarehouse.value])
-			);
-		}
-	} catch (error) {
-		console.error("Error checking warehouse stock:", error);
-		hasStock.value = true; // Allow update if stock check fails
-	} finally {
-		isCheckingStock.value = false;
 	}
 }
 

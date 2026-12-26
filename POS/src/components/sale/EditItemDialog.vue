@@ -1023,9 +1023,12 @@ async function handleWarehouseChange() {
 	isCheckingStock.value = true;
 	try {
 		// Check stock availability in the new warehouse
-		const availableStock = await getItemStock(localItem.value.item_code, localWarehouse.value);
+		const availableStock = await getItemStock(localItem.value.item_code, localWarehouse.value, {
+			uom: localUom.value,
+			posProfile: editItemPosProfile.value,
+		});
 
-		if (availableStock === 0) {
+		if (availableStock <= 0) {
 			hasStock.value = false;
 			showError(
 				__('"{0}" is not available in warehouse "{1}". Please select another warehouse.', [

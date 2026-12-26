@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("frappe-ui", () => ({ call: vi.fn() }));
 
-import { cartStockQty, hasWarehouseChoice, pickSessionWarehouse } from "../stockValidator";
+import { call } from "frappe-ui";
+import { cartStockQty, getItemStock, hasWarehouseChoice, pickSessionWarehouse } from "../stockValidator";
 
 describe("cartStockQty", () => {
 	const cart = [
@@ -216,5 +217,36 @@ describe("SPG short rows as loaded by the cashier (loadPosOrder)", () => {
 		const { shouldValidateItemStock } = await import("../stockValidator");
 		expect(shouldValidateItemStock(loaded)).toBe(false);
 		expect(orderOnlyItems([loaded], () => 0)).toEqual([]);
+	});
+});
+
+describe("getItemStock", () => {
+	const options = { uom: "Dus", posProfile: "Kasir Lontar" };
+	beforeEach(() => {
+		call.mockReset();
+	});
+
+	it("reads another branch's stock from the session warehouse list", async () => {
+		call.mockResolvedValue([
+			{ warehouse: "LONTAR - PBJ", stock_qty: 0, tier: "native" },
+			{ warehouse: "UTAMA - PBJ", stock_qty: 47, tier: "outside" },
+		]);
+		expect(await getItemStock("A", "UTAMA - PBJ", options)).toBe(47);
+		expect(call).toHaveBeenCalledWith("pos_next.api.items.get_item_warehouse_stock", {
+			item_code: "A",
+			uom: "Dus",
+			pos_profile: "Kasir Lontar",
+		});
+	});
+
+	it("is 0 for an empty warehouse or one outside the session", async () => {
+		call.mockResolvedValue([{ warehouse: "UTAMA - PBJ", stock_qty: 0 }]);
+		expect(await getItemStock("A", "UTAMA - PBJ", options)).toBe(0);
+		expect(await getItemStock("A", "JEMBER - PBJ", options)).toBe(0);
+	});
+
+	it("throws instead of reporting zero stock when the check fails", async () => {
+		call.mockRejectedValue(new Error("offline"));
+		await expect(getItemStock("A", "UTAMA - PBJ", options)).rejects.toThrow("offline");
 	});
 });

@@ -164,18 +164,6 @@
 									>
 										{{ __("Batalkan Nota") }}
 									</Button>
-									<Button
-										v-if="canCreateReturn(invoice)"
-										variant="ghost"
-										theme="orange"
-										size="sm"
-										@click="openReturnModal(invoice)"
-										:title="__('Create Return')"
-									>
-										<svg class="w-4 h-4 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
-										</svg>
-									</Button>
 								</div>
 							</div>
 						</div>
@@ -199,15 +187,6 @@
 
 	<BatalNotaDialog v-model="showBatalNota" :invoice="batalNotaInvoice" @changed="loadPermohonanBatal" />
 
-	<!-- Return Invoice Dialog -->
-	<ReturnInvoiceDialog
-		v-model="showReturnDialog"
-		:pos-profile="posProfile"
-		:pos-opening-shift="posOpeningShift"
-		:currency="currency"
-		:preselected-invoice="selectedInvoiceForReturn"
-		@return-created="handleReturnCreated"
-	/>
 </template>
 
 <script setup>
@@ -220,7 +199,6 @@ import { teksAlasanBatal, teksPenyetujuBatal } from "@/utils/riwayatBatal"
 import { Button, Dialog, Input, call, createResource } from "frappe-ui"
 import { computed, ref, watch } from "vue"
 import BatalNotaDialog from "./BatalNotaDialog.vue"
-import ReturnInvoiceDialog from "./ReturnInvoiceDialog.vue"
 
 const { showError, showSuccess, showWarning } = useToast();
 const { formatDate, formatTime } = useFormatters();
@@ -229,7 +207,7 @@ const props = defineProps({
 	modelValue: Boolean,
 	posProfile: String,
 	posOpeningShift: String,
-	// Kepala Toko / Wakil: melihat nota cabang saja, tanpa batal dan retur.
+	// Kepala Toko / Wakil: melihat nota cabang saja, tanpa batal.
 	hanyaLihat: { type: Boolean, default: false },
 	// Naik setiap kali ada nota yang dibatalkan (realtime dari POSSale): riwayat dimuat ulang.
 	refreshToken: { type: Number, default: 0 },
@@ -245,10 +223,8 @@ function formatCurrency(amount) {
 
 const emit = defineEmits([
 	"update:modelValue",
-	"create-return",
 	"view-invoice",
 	"print-invoice",
-	"return-created",
 ]);
 
 const show = ref(props.modelValue)
@@ -301,10 +277,6 @@ const requestFaktur = async (invoice) => {
 		fakturLoading.value = "";
 	}
 };
-
-// Return dialog state
-const showReturnDialog = ref(false);
-const selectedInvoiceForReturn = ref(null);
 
 // Track if we're loading more (appending) vs fresh load (replacing)
 const isLoadingMore = ref(false)
@@ -376,13 +348,6 @@ watch(show, (val) => {
 	}
 })
 
-// Clear selected invoice when return dialog closes
-watch(showReturnDialog, (val) => {
-	if (!val) {
-		selectedInvoiceForReturn.value = null
-	}
-})
-
 const filteredInvoices = computed(() => {
 	if (!searchTerm.value) return invoices.value
 
@@ -431,14 +396,6 @@ function viewInvoice(invoice) {
 
 function printInvoice(invoice) {
 	emit("print-invoice", invoice);
-}
-
-function canCreateReturn(invoice) {
-	// Can create return if:
-	// 1. Invoice is submitted (docstatus === 1)
-	// 2. Not already a return invoice
-	// 3. Status is not "Credit Note Issued" (already has a return)
-	return !props.hanyaLihat && invoice.docstatus === 1 && !invoice.is_return && invoice.status !== 'Credit Note Issued'
 }
 
 // nextend.batal_nota: kasir membatalkan nota shift yang masih terbuka; server memutuskan boleh/tidaknya.
@@ -503,18 +460,6 @@ function statusBatal(invoice) {
 	return row.status === "Baru"
 		? __("Menunggu keputusan Kepala Toko untuk dibatalkan")
 		: __("Pembatalan ditolak: {0}", [row.alasan_keputusan])
-}
-
-function openReturnModal(invoice) {
-	selectedInvoiceForReturn.value = invoice;
-	showReturnDialog.value = true;
-}
-
-function handleReturnCreated(returnInvoice) {
-	// Refresh the invoice list to show updated statuses
-	invoicesResource.reload()
-	// Emit the event to parent
-	emit("return-created", returnInvoice)
 }
 
 function formatDateTime(date, time) {

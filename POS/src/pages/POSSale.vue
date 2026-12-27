@@ -356,24 +356,13 @@
 						</span>
 					</button>
 					<button
-						v-if="canAccessShiftActions"
-						@click="openReturnDialog"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-red-50 flex items-center gap-3 transition-colors"
+						v-if="shiftStore.isKepalaToko"
+						data-test="menu-retur-barang"
+						@click="bukaRetur"
+						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-orange-50 flex items-center gap-3 transition-colors"
 					>
-						<svg
-							class="w-5 h-5 text-red-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"
-							/>
-						</svg>
-						<span>{{ __("Return Invoice") }}</span>
+						<FeatherIcon name="corner-up-left" class="w-5 h-5 text-[#B83A23]" />
+						<span>{{ __("Retur barang") }}</span>
 					</button>
 					<button
 						v-if="canAccessShiftActions && canSwitchToDesk"
@@ -532,12 +521,12 @@
 			>
 				<template #header>
 					<button
-						v-if="['tinta', 'status-kiriman', 'status-pajak', 'stok-gudang'].includes(mobileTab)"
+						v-if="TAB_LAINNYA.includes(mobileTab)"
 						type="button"
 						class="-ms-2 flex h-11 w-11 items-center justify-center rounded-lg text-[#36414C]"
 						:aria-label="__('Kembali')"
-						:data-test="mobileTab === 'tinta' ? 'mobile-back-tinta' : mobileTab === 'stok-gudang' ? 'mobile-back-stok' : mobileTab === 'status-pajak' ? 'mobile-back-pajak' : 'mobile-back-kiriman'"
-						@click="mobileTab === 'tinta' ? tintaBack() : mobileTab === 'stok-gudang' ? stokBack() : goMobileTab('lainnya')"
+						:data-test="`mobile-back-${BACK_TEST[mobileTab]}`"
+						@click="mobileBack"
 					>
 						<FeatherIcon name="chevron-left" class="h-6 w-6" />
 					</button>
@@ -664,7 +653,6 @@
 								@show-drafts="uiStore.showDraftDialog = true"
 								@show-spg-orders="goMobileTab('pesanan')"
 								@show-history="openHistoryDialog"
-								@show-return="uiStore.showReturnDialog = true"
 								@close-shift="handleCloseShift()"
 								@show-shift-history="navigateToShiftHistory"
 							/>
@@ -734,6 +722,15 @@
 					v-else-if="mobileTab === 'stok-gudang'"
 					ref="stokPageRef"
 					@title="(value) => (stokTitle = value)"
+				/>
+				<ReturPage
+					v-else-if="mobileTab === 'retur' && shiftStore.isKepalaToko"
+					ref="returPageRef"
+					:offline="offlineStore.isOffline"
+					:bisa-retur-supplier="bisaReturSupplier"
+					@title="(value) => (returTitle = value)"
+					@retur-supplier="handleReturSupplier"
+					@selesai="goMobileTab('lainnya')"
 				/>
 				<BranchDeliveryStatus
 					v-else-if="mobileTab === 'status-kiriman'"
@@ -989,7 +986,6 @@
 								@show-drafts="uiStore.showDraftDialog = true"
 								@show-spg-orders="showSpgOrdersDialog = true"
 								@show-history="openHistoryDialog"
-								@show-return="uiStore.showReturnDialog = true"
 								@close-shift="handleCloseShift()"
 								@show-shift-history="navigateToShiftHistory"
 							/>
@@ -1291,13 +1287,12 @@
 				@drafts-updated="draftsStore.updateDraftsCount"
 			/>
 
-			<!-- Return Invoice Dialog -->
-			<ReturnInvoiceDialog
-				v-model="uiStore.showReturnDialog"
-				:pos-profile="shiftStore.profileName"
-				:pos-opening-shift="shiftStore.currentShift?.name"
-				:currency="shiftStore.profileCurrency"
-				@return-created="handleReturnCreated"
+			<ReturDialog
+				v-if="showReturDialog"
+				v-model="showReturDialog"
+				:offline="offlineStore.isOffline"
+				:bisa-retur-supplier="bisaReturSupplier"
+				@retur-supplier="handleReturSupplier"
 			/>
 
 			<!-- Sales Approval Dialog (nextend) -->
@@ -1420,7 +1415,6 @@
 				:currency="shiftStore.profileCurrency"
 				@view-invoice="handleViewInvoice"
 				@print-invoice="handlePrintInvoice"
-				@return-created="handleReturnCreated"
 			/>
 
 			<!-- Shift History Dialog -->
@@ -1872,6 +1866,8 @@ import SpgOmsetPage from "@/components/mobile/SpgOmsetPage.vue";
 import SpgOrdersPage from "@/components/mobile/SpgOrdersPage.vue";
 import TintaPage from "@/components/mobile/tinta/TintaPage.vue";
 import StokGudangPage from "@/components/mobile/stok/StokGudangPage.vue";
+import ReturPage from "@/components/mobile/retur/ReturPage.vue";
+import ReturDialog from "@/components/mobile/retur/ReturDialog.vue";
 import PemakaianTintaDialog from "@/components/sale/PemakaianTintaDialog.vue";
 import PersetujuanDialog from "@/components/sale/PersetujuanDialog.vue";
 import KasKecilDialog from "@/components/sale/KasKecilDialog.vue";
@@ -1923,7 +1919,6 @@ import OffersDialog from "@/components/sale/OffersDialog.vue";
 import OfflineInvoicesDialog from "@/components/sale/OfflineInvoicesDialog.vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
 import PromotionManagement from "@/components/sale/PromotionManagement.vue";
-import ReturnInvoiceDialog from "@/components/sale/ReturnInvoiceDialog.vue";
 import WarehouseAvailabilityDialog from "@/components/sale/WarehouseAvailabilityDialog.vue";
 import POSSettings from "@/components/settings/POSSettings.vue";
 import InvoiceManagement from "@/components/invoices/InvoiceManagement.vue";
@@ -2696,8 +2691,9 @@ const mobileRole = computed(() => {
 
 // --- Phone layout state (components/mobile) ---
 const mobileTab = ref("jual");
-watch(mobileTab, (tab) => {
+watch(mobileTab, (tab, lama) => {
 	if (tab !== "setujui") setujuiJenis.value = "";
+	if (lama === "retur" && dibukaDariAlamat) buangAlamat();
 });
 // SPG: order saved on this phone, shown first (with its QR) in "Pesanan Saya"
 const lastSavedSpgOrder = ref(null);
@@ -2737,6 +2733,58 @@ function stokBack() {
 	if (!stokPageRef.value?.back()) goMobileTab("lainnya");
 }
 
+// Retur barang (components/mobile/retur): tab di HP, dialog di layar lebar. Kepala Toko/Wakil.
+const returPageRef = ref(null);
+const returTitle = ref("Retur barang");
+const showReturDialog = ref(false);
+const bisaReturSupplier = computed(() =>
+	Boolean(operationsContext.value?.capabilities?.supplier_return_requests)
+);
+function bukaRetur() {
+	if (mobileRole.value) goMobileTab("retur");
+	else showReturDialog.value = true;
+}
+function handleReturSupplier() {
+	showReturDialog.value = false;
+	handleMobileMenu("retur-supplier");
+}
+// /pos/?buka=retur (alamat lama /retur): buka sekali, parameternya dibuang saat ditinggalkan.
+let dibukaDariAlamat = false;
+function bukaDariAlamat() {
+	if (new URLSearchParams(window.location.search).get("buka") !== "retur") return;
+	if (!shiftStore.isKepalaToko) {
+		showWarning(__("Retur barang hanya bisa diproses Kepala Toko atau Wakil cabang penjual."));
+		buangAlamat();
+		return;
+	}
+	dibukaDariAlamat = true;
+	bukaRetur();
+}
+function buangAlamat() {
+	dibukaDariAlamat = false;
+	const url = new URL(window.location.href);
+	url.searchParams.delete("buka");
+	window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+}
+watch(showReturDialog, (buka) => {
+	if (!buka && dibukaDariAlamat) buangAlamat();
+});
+
+// Halaman di bawah "Lainnya": tombol kembali di kepala layar.
+const TAB_LAINNYA = ["tinta", "status-kiriman", "status-pajak", "stok-gudang", "retur"];
+const BACK_TEST = {
+	tinta: "tinta",
+	"status-kiriman": "kiriman",
+	"status-pajak": "pajak",
+	"stok-gudang": "stok",
+	retur: "retur",
+};
+function mobileBack() {
+	if (mobileTab.value === "tinta") tintaBack();
+	else if (mobileTab.value === "stok-gudang") stokBack();
+	else if (mobileTab.value !== "retur" || !returPageRef.value?.back()) goMobileTab("lainnya");
+}
+
 // The page is re-created when translations load (router-view :key); the new instance sets
 // the body class before the old one unmounts, so count owners instead of removing blindly.
 let ownsMobileUi = false;
@@ -2760,7 +2808,7 @@ onUnmounted(() => setMobileUiOwner(false));
 const mobileActiveTab = computed(() =>
 	mobileRole.value === "kt" && mobileTab.value === "jual"
 		? "pesanan"
-		: ["tinta", "status-kiriman", "status-pajak", "stok-gudang"].includes(mobileTab.value)
+		: TAB_LAINNYA.includes(mobileTab.value)
 			? "lainnya"
 			: mobileTab.value
 );
@@ -2786,7 +2834,9 @@ const mobileTitle = computed(() =>
 			? tintaTitle.value
 			: mobileTab.value === "stok-gudang"
 				? stokTitle.value
-				: __(MOBILE_TITLES[mobileTab.value] || "")
+				: mobileTab.value === "retur"
+					? returTitle.value
+					: __(MOBILE_TITLES[mobileTab.value] || "")
 );
 
 // The desktop banners are hidden on the phone: show each one's news once as a toast
@@ -2865,6 +2915,7 @@ const mobileMenuGroups = computed(() => {
 					show: shiftStore.hasOpenShift,
 				},
 				{ key: "riwayat-nota", label: __("Riwayat nota cabang"), icon: "file-text", show: shiftStore.hasOpenShift },
+				{ key: "retur", label: __("Retur barang"), icon: "undo", show: shiftStore.isKepalaToko },
 				{ key: "operasional", label: __("Operasional · Permintaan / Cek barang"), icon: "clipboard", show: Boolean(operationsContext.value) },
 			],
 		},
@@ -2922,6 +2973,7 @@ function handleMobileMenu(key) {
 			break;
 		case "status-kiriman":
 		case "stok-gudang":
+		case "retur":
 			goMobileTab(key);
 			break;
 		case "tinta":
@@ -3416,6 +3468,7 @@ onMounted(async () => {
 		log.error("Error checking shift:", error);
 	} finally {
 		uiStore.setLoading(false);
+		bukaDariAlamat();
 	}
 
 	function askForShift() {
@@ -3492,7 +3545,6 @@ watch(
 
 		uiStore.showDraftDialog = false;
 		uiStore.showHistoryDialog = false;
-		uiStore.showReturnDialog = false;
 	}
 );
 
@@ -4798,14 +4850,6 @@ function openHistoryDialog() {
 	uiStore.showHistoryDialog = true;
 }
 
-function openReturnDialog() {
-	if (!canAccessShiftActions.value) {
-		return;
-	}
-
-	uiStore.showReturnDialog = true;
-}
-
 function switchToDesk() {
 	if (!canAccessShiftActions.value || !canSwitchToDesk.value || typeof window === "undefined") {
 		return;
@@ -4894,11 +4938,6 @@ async function handleLoadDraft(draft) {
 	} catch (error) {
 		log.error("Error loading draft:", error);
 	}
-}
-
-function handleReturnCreated(returnInvoice) {
-	// Success message is already shown by ReturnInvoiceDialog
-	log.debug("Return invoice created:", returnInvoice.name);
 }
 
 function handleDiscountApplied(discount) {

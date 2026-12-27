@@ -40,9 +40,7 @@
 // privat; nama File-nya dikirim bersama pengajuan dan dilampirkan oleh server.
 import { FeatherIcon } from "frappe-ui";
 import { reactive, watch } from "vue";
-
-// Foto kamera HP bisa 5-10 MB: diperkecil dulu supaya cepat terunggah di jaringan toko.
-const SISI_MAKS = 1600;
+import { kompresFoto } from "@/utils/kompresFoto";
 
 const props = defineProps({
 	judul: { type: String, required: true },
@@ -59,23 +57,6 @@ watch(foto, (baru, lama = []) => {
 
 function newKey() {
 	return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-async function kompres(file) {
-	if (typeof createImageBitmap !== "function" || !file.type.startsWith("image/")) return file;
-	try {
-		const bitmap = await createImageBitmap(file);
-		const skala = Math.min(1, SISI_MAKS / Math.max(bitmap.width, bitmap.height));
-		if (skala === 1 && file.size < 1_500_000) return file;
-		const canvas = document.createElement("canvas");
-		canvas.width = Math.round(bitmap.width * skala);
-		canvas.height = Math.round(bitmap.height * skala);
-		canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-		const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
-		return blob ? new File([blob], `${file.name.replace(/\.\w+$/, "")}.jpg`, { type: "image/jpeg" }) : file;
-	} catch {
-		return file;
-	}
 }
 
 async function unggah(file) {
@@ -106,7 +87,7 @@ async function pilih(event) {
 	await Promise.all(
 		rows.map(async (row) => {
 			try {
-				row.name = await unggah(await kompres(row.file));
+				row.name = await unggah(await kompresFoto(row.file));
 			} catch (err) {
 				hapus(row);
 				emit("error", err?.message || String(err));

@@ -31,6 +31,13 @@
 							>
 								{{ __("Kembalian {0}", [formatCurrency(hasil.change_amount)]) }}
 							</div>
+							<div
+								v-if="Number(hasil.saldo) > 0"
+								data-test="saldo-terpakai"
+								class="text-sm text-green-800 tabular-nums"
+							>
+								{{ __("Saldo pelanggan dipakai {0}", [formatCurrency(hasil.saldo)]) }}
+							</div>
 							<div v-if="hasil.terakhir" class="text-sm text-green-800">
 								{{ __("Semua barang pesanan sudah dikirim.") }}
 							</div>
@@ -647,6 +654,33 @@
 							</template>
 						</section>
 
+						<!-- Saldo pelanggan (retur, uang muka dititip); nominalnya dihitung server -->
+						<section
+							v-if="!tanpaBayar && pratinjau && (Number(pratinjau.saldo_bisa) > 0 || pratinjau.saldo_alasan)"
+							data-test="saldo"
+							class="rounded-xl border border-gray-200 p-3 text-sm"
+						>
+							<label
+								v-if="Number(pratinjau.saldo_bisa) > 0"
+								class="flex min-h-[44px] cursor-pointer items-center gap-3"
+							>
+								<input
+									v-model="pakaiSaldo"
+									type="checkbox"
+									data-test="pakai-saldo"
+									class="h-5 w-5 rounded"
+									:disabled="saving"
+								/>
+								<span class="flex flex-col">
+									<span class="font-semibold text-gray-900">{{ __("Pakai saldo pelanggan") }}</span>
+									<span class="text-gray-600">{{
+										__("Bisa dipakai {0}", [formatCurrency(pratinjau.saldo_bisa)])
+									}}</span>
+								</span>
+							</label>
+							<p v-else data-test="saldo-alasan" class="text-amber-800">{{ pratinjau.saldo_alasan }}</p>
+						</section>
+
 						<!-- Tagihan pengiriman ini, dari server (PPN dan uang muka sudah dihitung) -->
 						<section
 							v-if="pratinjau"
@@ -662,7 +696,9 @@
 							</div>
 							<div class="flex justify-between gap-3 text-gray-700">
 								<span>{{ __("Tagihan pengiriman ini") }}</span>
-								<b class="font-semibold tabular-nums text-gray-900">{{ formatCurrency(pratinjau.tagihan_baru) }}</b>
+								<b data-test="tagihan-kirim" class="font-semibold tabular-nums text-gray-900">{{
+									formatCurrency(tagihanKirim)
+								}}</b>
 							</div>
 							<div
 								v-if="Number(pratinjau.tagihan_nota_lama) > 0"
@@ -672,9 +708,19 @@
 								<b class="font-semibold tabular-nums text-gray-900">{{ formatCurrency(pratinjau.tagihan_nota_lama) }}</b>
 							</div>
 							<div
+								v-if="Number(pratinjau.saldo_dipakai) > 0"
+								data-test="saldo-dipakai"
+								class="flex justify-between gap-3 text-gray-700"
+							>
+								<span>{{ __("Dipotong saldo pelanggan") }}</span>
+								<b class="font-semibold tabular-nums text-gray-900">−{{ formatCurrency(pratinjau.saldo_dipakai) }}</b>
+							</div>
+							<div
 								class="flex items-baseline justify-between gap-3 border-t border-blue-200 pt-2 text-base"
 							>
-								<span class="font-semibold text-blue-900">{{ __("Total ditagih") }}</span>
+								<span class="font-semibold text-blue-900">{{
+									Number(pratinjau.saldo_dipakai) > 0 ? __("Sisa yang harus dibayar") : __("Total ditagih")
+								}}</span>
 								<b class="text-xl font-bold tabular-nums text-blue-900">{{
 									formatCurrency(pratinjau.total_tagihan)
 								}}</b>
@@ -733,6 +779,21 @@
 								</Button>
 								<!-- Always through the checkout popup, even when the down payment covers it (2026-11-28) -->
 								<Button
+									v-if="lunasSaldo"
+									variant="solid"
+									theme="blue"
+									size="lg"
+									class="min-w-32"
+									data-test="simpan-saldo"
+									:loading="saving"
+									:disabled="Boolean(blockReason)"
+									@click="simpan([])"
+								>
+									<template #prefix><FeatherIcon name="check-circle" class="h-4 w-4" /></template>
+									{{ __("Simpan nota, lunas dari saldo") }}
+								</Button>
+								<Button
+									v-else
 									variant="solid"
 									theme="blue"
 									size="lg"
@@ -845,6 +906,9 @@ const catatan = ref("");
 const bayarDiTempat = ref(false);
 const pratinjau = ref(null);
 const errorPratinjau = ref("");
+const pakaiSaldo = ref(false);
+// Bumped to ask the server for the bill again after a refused save.
+const hitungUlang = ref(0);
 // Stock per branch warehouse for this delivery (nextend gudang_kirim): the server splits
 // each line over the warehouses; pilihGudang = {so_detail: warehouse} picked by the cashier.
 const stokGudang = ref(null);
@@ -903,6 +967,14 @@ const gudangPayload = computed(() =>
 const totalTagihan = computed(() => Number(pratinjau.value?.total_tagihan || 0));
 const uangMukaKirim = computed(() =>
 	(pratinjau.value?.notas || []).reduce((sum, nota) => sum + Number(nota.uang_muka || 0), 0)
+);
+// Server mengembalikan tagihan yang sudah dipotong saldo; baris tagihan menampilkan sebelum potongan.
+const tagihanKirim = computed(
+	() => Number(pratinjau.value?.tagihan_baru || 0) + Number(pratinjau.value?.saldo_dipakai || 0),
+);
+// The customer's credit covers the whole bill: saved without the payment popup.
+const lunasSaldo = computed(
+	() => Number(pratinjau.value?.saldo_dipakai) > 0 && totalTagihan.value <= 0
 );
 // Nothing to pay now although something is owed: customer cicil or Bayar di Tempat
 const bolehTanpaBayar = computed(
@@ -1023,6 +1095,7 @@ function resetKirim() {
 	jalurKirim.value = "Pusat";
 	catatan.value = "";
 	bayarDiTempat.value = false;
+	pakaiSaldo.value = false;
 	pratinjau.value = null;
 	errorPratinjau.value = "";
 	stokGudang.value = null;
@@ -1132,6 +1205,8 @@ watch(
 			bayarDiTempat.value,
 			pilihGudang.value,
 			Boolean(stokGudang.value),
+			pakaiSaldo.value,
+			hitungUlang.value,
 		]),
 	() => {
 		clearTimeout(pratinjauTimer);
@@ -1151,6 +1226,7 @@ watch(
 						: null,
 					pos_profile: props.posProfile,
 					...(gudangPayload.value ? { gudang: gudangPayload.value } : {}),
+					...(pakaiSaldo.value ? { pakai_saldo: 1 } : {}),
 				});
 				if (token === pratinjauToken) pratinjau.value = result;
 			} catch (err) {
@@ -1283,6 +1359,9 @@ async function simpan(payments, transfer = null) {
 				: {}),
 			pengiriman: pengirimanPayload.value ? JSON.stringify(pengirimanPayload.value) : null,
 			transfer: transfer ? JSON.stringify(transfer) : null,
+			...(Number(pratinjau.value?.saldo_dipakai) > 0
+				? { saldo: pratinjau.value.saldo_dipakai }
+				: {}),
 		});
 		showPayment.value = false;
 		if (hasil.value?.requires_approval) {
@@ -1302,6 +1381,8 @@ async function simpan(payments, transfer = null) {
 	} catch (err) {
 		error.value = err.message || __("Nota pengiriman gagal dibuat.");
 		showError(error.value);
+		// The credit may have changed since the preview: show the new figures.
+		if (pakaiSaldo.value) hitungUlang.value += 1;
 	} finally {
 		saving.value = false;
 	}

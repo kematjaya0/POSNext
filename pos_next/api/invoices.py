@@ -1719,6 +1719,9 @@ def update_invoice(data):
 			# discount itself is preserved via the discount_percentage /
 			# discount_amount fields we already set above.
 			if item.get("pricing_rules"):
+				if item.get("is_free_item") and item.meta.has_field("nextend_aturan_promo"):
+					# Kept for returns: which promo gave this bonus (nextend.retur_nilai).
+					item.nextend_aturan_promo = next(iter(_item_pricing_rule_names(item)), None)
 				if erpnext_get_applied_pricing_rules:
 					applied_rule_names_seen.update(
 						erpnext_get_applied_pricing_rules(item.pricing_rules) or []

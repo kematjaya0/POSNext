@@ -955,3 +955,104 @@ describe("AmbilPesananDialog - gudang cabang lain", () => {
 		expect(pilih.text()).toContain("cabang lain");
 	});
 });
+
+describe("AmbilPesananDialog: saldo pelanggan", () => {
+	// The server answers with bills already net of the credit when pakai_saldo is sent.
+	const pakaiSaldo = (penuh) => {
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("get_pesanan_grup")) return GRUP;
+			if (method.endsWith("buat_nota_dari_grup")) return { ...NOTA, saldo: penuh ? 1000000 : 300000 };
+			if (method.endsWith("pratinjau_pengiriman")) {
+				const dipakai = args.pakai_saldo ? (penuh ? 1000000 : 300000) : 0;
+				return pratinjau({
+					tagihan_baru: 1000000 - dipakai,
+					total_tagihan: 1000000 - dipakai,
+					minimal_bayar: 1000000 - dipakai,
+					saldo_bisa: penuh ? 1000000 : 300000,
+					saldo_alasan: null,
+					saldo_dipakai: dipakai,
+				});
+			}
+		});
+	};
+	const centang = async (wrapper) => {
+		await wrapper.find('[data-test="pakai-saldo"]').setValue(true);
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+	};
+	const tombol = (wrapper, label) => wrapper.findAll("button").find((b) => b.text() === label);
+
+	it("sebagian: menampilkan saldo, yang dipakai, sisa bayar, lalu mengirim nominalnya", async () => {
+		pakaiSaldo(false);
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(wrapper.find('[data-test="saldo"]').text()).toContain("Bisa dipakai Rp 300.000");
+		expect(wrapper.find('[data-test="saldo-dipakai"]').exists()).toBe(false);
+		await centang(wrapper);
+		expect(wrapper.find('[data-test="saldo-dipakai"]').text()).toContain("Rp 300.000");
+		expect(wrapper.text()).toContain("Sisa yang harus dibayar");
+		expect(wrapper.text()).toContain("Rp 700.000");
+		// 1.000.000 dikurangi saldo 300.000 = 700.000: baris tagihan tetap sebelum potongan.
+		expect(wrapper.find('[data-test="tagihan-kirim"]').text()).toBe("Rp 1.000.000");
+
+		await tombol(wrapper, "Bayar").trigger("click");
+		await flushPromises();
+		expect(wrapper.find(".stub-payment").attributes("data-grand-total")).toBe("700000");
+		await tombol(wrapper, "Selesaikan pembayaran").trigger("click");
+		await flushPromises();
+		const payload = call.mock.calls.find(([m]) => m.endsWith("buat_nota_dari_grup"))[1];
+		expect(payload.saldo).toBe(300000);
+		expect(wrapper.find('[data-test="saldo-terpakai"]').text()).toContain("Rp 300.000");
+	});
+
+	it("lunas dari saldo: disimpan tanpa dialog bayar", async () => {
+		pakaiSaldo(true);
+		const wrapper = await open();
+		await cari(wrapper);
+		await centang(wrapper);
+		expect(tombol(wrapper, "Bayar")).toBeUndefined();
+		await wrapper.find('[data-test="simpan-saldo"]').trigger("click");
+		await flushPromises();
+		expect(wrapper.find(".stub-payment").exists()).toBe(false);
+		const payload = call.mock.calls.find(([m]) => m.endsWith("buat_nota_dari_grup"))[1];
+		expect(payload.payments).toEqual([]);
+		expect(payload.saldo).toBe(1000000);
+	});
+
+	it("saldo milik perusahaan lain: alasannya tampil, tanpa kotak centang", async () => {
+		preview = pratinjau({
+			saldo_bisa: 0,
+			saldo_dipakai: 0,
+			saldo_alasan: "Pelanggan punya saldo Rp 50.000 dari PT, tetapi tagihan ini milik CV.",
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(wrapper.find('[data-test="pakai-saldo"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test="saldo-alasan"]').text()).toContain("saldo Rp 50.000");
+	});
+
+	it("tanpa saldo: tidak ada bagian saldo", async () => {
+		const wrapper = await open();
+		await cari(wrapper);
+		expect(wrapper.find('[data-test="saldo"]').exists()).toBe(false);
+	});
+
+	it("saldo berubah saat disimpan: pesan tampil dan tagihan dihitung ulang", async () => {
+		pakaiSaldo(true);
+		const wrapper = await open();
+		await cari(wrapper);
+		await centang(wrapper);
+		const dasar = call.getMockImplementation();
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("buat_nota_dari_grup")) throw new Error("Saldo pelanggan berubah.");
+			return dasar(method, args);
+		});
+		const hitung = () => call.mock.calls.filter(([m]) => m.endsWith("pratinjau_pengiriman")).length;
+		const sebelum = hitung();
+		await wrapper.find('[data-test="simpan-saldo"]').trigger("click");
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+		expect(showError).toHaveBeenCalledWith("Saldo pelanggan berubah.");
+		expect(hitung()).toBe(sebelum + 1);
+	});
+});

@@ -60,7 +60,7 @@ async function mountRiwayat(rows = [SEHAT, BATAL]) {
 	});
 	const wrapper = mount(InvoiceHistoryDialog, {
 		props: { modelValue: true, posProfile: "Kasir", posOpeningShift: "SHIFT-1" },
-		global: { mocks: { __: globalThis.__ }, stubs: { BatalNotaDialog: true, ReturnInvoiceDialog: true } },
+		global: { mocks: { __: globalThis.__ }, stubs: { BatalNotaDialog: true } },
 	});
 	resource.options.onSuccess(rows);
 	await flushPromises();
@@ -126,11 +126,11 @@ describe("InvoiceHistoryDialog: nota yang dibatalkan", () => {
 describe("InvoiceHistoryDialog: Kepala Toko hanya melihat", () => {
 	const nota = { ...SEHAT, posa_pos_opening_shift: "SHIFT-1" };
 
-	it("kasir punya Batalkan Nota dan retur, Kepala Toko tidak", async () => {
+	it("kasir punya Batalkan Nota tanpa tombol retur, Kepala Toko tidak punya keduanya", async () => {
 		const wrapper = await mountRiwayat([nota]);
 		const retur = () => wrapper.findAll("button").filter((b) => b.attributes("title") === "Create Return");
 		expect(t(wrapper, "batalkan-nota").exists()).toBe(true);
-		expect(retur()).toHaveLength(1);
+		expect(retur()).toHaveLength(0);
 		await wrapper.setProps({ hanyaLihat: true });
 		expect(t(wrapper, "batalkan-nota").exists()).toBe(false);
 		expect(retur()).toHaveLength(0);

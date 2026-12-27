@@ -4,7 +4,6 @@
 
 {%- set currency_symbol = frappe.db.get_value("Currency", doc.currency, "symbol") or doc.currency -%}
 {%- macro money(value) -%}{{ currency_symbol }} {{ frappe.utils.fmt_money(value or 0, precision=0) }}{%- endmacro -%}
-{%- set tax_total = doc.total_taxes_and_charges or 0 -%}
 {%- set additional_discount = (doc.discount_amount or 0)|abs -%}
 {#- A Sales Order made at the till (nextend POS Terpadu) prints as an order slip: no payments table, its down payment is advance_paid. -#}
 {%- set is_order = doc.doctype == "Sales Order" -%}
@@ -58,10 +57,7 @@
 	</div>
 
 	<div class="receipt-totals">
-		<div class="receipt-row"><span>Subtotal</span><span>{{ money(doc.grand_total - tax_total + additional_discount) }}</span></div>
-		{%- if tax_total -%}
-		<div class="receipt-row"><span>Pajak</span><span>{{ money(tax_total) }}</span></div>
-		{%- endif -%}
+		<div class="receipt-row"><span>Subtotal</span><span>{{ money(doc.grand_total + additional_discount) }}</span></div>
 		{%- if additional_discount -%}
 		<div class="receipt-row invoice-discount"><span>Diskon tambahan{% if doc.additional_discount_percentage %} {{ "%g"|format(doc.additional_discount_percentage) }}%{% endif %}</span><span>-{{ money(additional_discount) }}</span></div>
 		{%- endif -%}

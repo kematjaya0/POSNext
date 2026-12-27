@@ -436,6 +436,7 @@ export function useInvoice() {
 			discount_source: item.discount_source || "",
 		};
 		if (item.warehouse_manual) newItem.warehouse_manual = true;
+		if (item.alasan_cabang_lain) newItem.alasan_cabang_lain = item.alasan_cabang_lain;
 		invoiceItems.value.push(newItem);
 		// Recalculate the newly added item to apply taxes
 		recalculateItem(newItem);
@@ -1227,6 +1228,9 @@ export function useInvoice() {
 			// Picked by the cashier: the server must not re-allocate this row
 			warehouse_manual: item.warehouse_manual ? 1 : 0,
 			custom_keterangan: item.keterangan || "",
+			// Why another branch supplies it although this one has enough; the server
+			// decides whether it applies (nextend.cabang_lain)
+			...(item.alasan_cabang_lain ? { custom_alasan_cabang_lain: item.alasan_cabang_lain } : {}),
 		});
 		// One machine job per line: the tinting goes on its first row only.
 		const tintingOf = (item) =>
@@ -1317,6 +1321,9 @@ export function useInvoice() {
 						original_rate: null,
 						is_free_item: 1,
 						warehouse_manual: item.warehouse_manual ? 1 : 0,
+						...(item.alasan_cabang_lain
+							? { custom_alasan_cabang_lain: item.alasan_cabang_lain }
+							: {}),
 					});
 				}
 			}
@@ -1834,6 +1841,7 @@ export function useInvoice() {
 				pricing_rules: editable ? "" : row.pricing_rules || "",
 				is_free_item: row.is_free_item || 0,
 				keterangan: row.keterangan || "",
+				...(row.alasan_cabang_lain ? { alasan_cabang_lain: row.alasan_cabang_lain } : {}),
 			};
 			if (!editable) {
 				item.pos_order_short = Boolean(Number(row.kurang_stok));

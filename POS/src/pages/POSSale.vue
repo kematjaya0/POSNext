@@ -1225,6 +1225,7 @@
 				:pos-profile="cartStore.posProfile"
 				:currency="shiftStore.profileCurrency"
 				@menunggu="handleMenungguBaru"
+				@approval="handlePengirimanDitahan"
 				@print-invoice="(name) => handlePrintInvoice({ name })"
 			/>
 			<TerimaTransferDialog
@@ -2077,6 +2078,13 @@ function handleMenungguBaru(result) {
 	bukaCek(result);
 }
 
+// A Sales Order delivery from another branch waits for the Kepala Toko: the nota stays a draft.
+function handlePengirimanDitahan(result) {
+	showAmbilPesananDialog.value = false;
+	approvalInfo.value = result;
+	showApprovalDialog.value = true;
+}
+
 function handleCekChanged(result) {
 	loadMenunggu();
 	if (result?.status !== "terbit") return;
@@ -2201,8 +2209,11 @@ onUnmounted(() => {
  * server-side, so the till returns to a clean cart.
  */
 function handleApprovalCancelled(invoiceName) {
-	cartStore.clearCart();
-	previousCartHash = "";
+	// A Sales Order delivery never came from the cart: leave the basket alone
+	if (!approvalInfo.value.kode_grup) {
+		cartStore.clearCart();
+		previousCartHash = "";
+	}
 	showWarning(__("Transaksi {0} dibatalkan.", [invoiceName]));
 }
 
@@ -3862,9 +3873,9 @@ function addItemToSessionWarehouse(item, qty, autoAdd, warehouse = null, manual 
 		) ||
 		item.warehouse;
 
-	// A hand-picked warehouse outside the branch is only offered when the branch
-	// falls short, so validate against branch + outside stock (the dialog
-	// already warned against that warehouse's own stock)
+	// A hand-picked warehouse outside the branch: what it lacks comes from the
+	// branch, so validate against branch + outside stock (the dialog already
+	// warned against what both can supply)
 	const isOutside = target && !(target in (item.stock_by_warehouse || {}));
 	const stockItem = isOutside
 		? { ...item, actual_qty: (item.actual_qty || 0) + (item.outside_qty || 0) }
@@ -3879,7 +3890,10 @@ function addItemToSessionWarehouse(item, qty, autoAdd, warehouse = null, manual 
 
 	// null: the cashier is asked "same colour or another" first (the dialog adds it)
 	if (row && target) row.warehouse = target;
-	if (row && manual) row.warehouse_manual = true;
+	if (row && manual) {
+		row.warehouse_manual = true;
+		row.alasan_cabang_lain = item.alasan_cabang_lain || "";
+	}
 }
 
 function handleItemSelected(item, autoAdd = false) {
@@ -4223,6 +4237,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 		addon_key: row.custom_addon_key,
 		addon_parent_key: row.custom_addon_parent_key,
 		keterangan: row.custom_keterangan,
+		alasan_cabang_lain: row.custom_alasan_cabang_lain,
 		hpp_tinta: row.custom_hpp_tinta,
 		tinting_job: row.custom_tinting_job,
 		tanpa_tinta: row.custom_tanpa_tinta,
@@ -4720,6 +4735,7 @@ async function handleOptionSelected(option) {
 				price_list_rate: pricing.price_list_rate,
 				...(option.warehouse ? { warehouse: option.warehouse } : {}),
 				keterangan: option.keterangan || "",
+				alasan_cabang_lain: option.alasan_cabang_lain || "",
 			};
 
 			if (itemToAdd.has_batch_no || itemToAdd.has_serial_no) {

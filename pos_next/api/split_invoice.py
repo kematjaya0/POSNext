@@ -91,6 +91,11 @@ def plan_sale(invoice):
 		row.pop("warehouse_manual", None)
 		row.pop("pos_order_short", None)
 
+	# Whole basket, before it is split: one company's invoice cannot judge the total.
+	if not invoice.get("custom_pos_order"):
+		for hook in frappe.get_hooks("pos_next_sale_rows_planned"):
+			frappe.get_attr(hook)(profile.name, items)
+
 	company_by_warehouse = dict(
 		frappe.get_all(
 			"Warehouse",
@@ -149,8 +154,8 @@ def _allocate_rows(items, profile):
 	cannot pin the whole row - it would carry qty the cashier added from the
 	session warehouse too. It only moves to the front of the order, and not
 	even that while store_stock_first is on. A hand-picked warehouse outside
-	the branch joins the end of the order and supplies whatever the branch
-	cannot (its own stock is checked on submit).
+	the branch always goes first: the customer wants the goods from there. What
+	it lacks spills to the branch, and a remaining shortfall stays on the branch.
 	"""
 	_validate_sale_warehouses(profile, items)
 	scope = get_session_scope(profile)
@@ -173,9 +178,6 @@ def _allocate_rows(items, profile):
 	store_first = store_stock_first(profile.name)
 
 	remaining = {code: dict((stock.get(code) or {}).get("stock_by_warehouse") or {}) for code in item_codes}
-	need = defaultdict(float)
-	for row in candidates:
-		need[row["item_code"]] += flt(row.get("qty")) * (flt(row.get("conversion_factor")) or 1.0)
 	allocated = []
 	for row in items:
 		if id(row) not in candidate_ids:
@@ -184,12 +186,17 @@ def _allocate_rows(items, profile):
 		order = order_by_item[row["item_code"]]
 		picked = row.get("warehouse")
 		manual = cint(row.get("warehouse_manual"))
-		if manual and picked and picked not in order:
-			order = [*order, picked]
-			remaining[row["item_code"]].setdefault(picked, need[row["item_code"]])
-		if manual and not store_first:
+		shortfall_to = None
+		outside = manual and picked and picked not in order
+		if outside:
+			shortfall_to = order[0]
+			by_outside = (stock.get(row["item_code"]) or {}).get("outside_by_warehouse") or {}
+			remaining[row["item_code"]].setdefault(picked, flt(by_outside.get(picked)))
+		if outside or (manual and not store_first):
 			order = [picked] + [warehouse for warehouse in order if warehouse != picked]
-		allocated.extend(_split_row(row, order, remaining[row["item_code"]], whole_uoms))
+		allocated.extend(
+			_split_row(row, order, remaining[row["item_code"]], whole_uoms, shortfall_to=shortfall_to)
+		)
 	# Add ons ship (and bill) with their base row's first chunk.
 	base_warehouse = {
 		row["custom_addon_key"]: row.get("warehouse") for row in allocated if row.get("custom_addon_key")
@@ -321,8 +328,10 @@ def warehouse_order(item_code, branch, native):
 	return _warehouse_order(item_code, branch, native)
 
 
-def _split_row(row, warehouses, remaining, whole_uoms):
-	"""One row per warehouse that supplies part of `row`, in `warehouses` order."""
+def _split_row(row, warehouses, remaining, whole_uoms, shortfall_to=None):
+	"""One row per warehouse that supplies part of `row`, in `warehouses` order.
+	What none of them has stays on ``shortfall_to`` (the first one by default)."""
+	shortfall_to = shortfall_to or warehouses[0]
 	factor = flt(row.get("conversion_factor")) or 1.0
 	qty = flt(row.get("qty"))
 	if qty <= 0:
@@ -344,11 +353,14 @@ def _split_row(row, warehouses, remaining, whole_uoms):
 		left -= take
 
 	if left > 0:
-		if chunks and chunks[0][0] == warehouses[0]:
-			chunks[0][1] += left
+		short = next((chunk for chunk in chunks if chunk[0] == shortfall_to), None)
+		if short:
+			short[1] += left
+		elif shortfall_to == warehouses[0]:
+			chunks.insert(0, [shortfall_to, left])
 		else:
-			chunks.insert(0, [warehouses[0], left])
-		remaining[warehouses[0]] = flt(remaining.get(warehouses[0])) - left * factor
+			chunks.append([shortfall_to, left])
+		remaining[shortfall_to] = flt(remaining.get(shortfall_to)) - left * factor
 
 	rows = []
 	discount = flt(row.get("discount_amount"))

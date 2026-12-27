@@ -269,6 +269,18 @@
 							</p>
 						</div>
 
+						<!-- A delivery already waits for the Kepala Toko: the way back to its status and to cancel it -->
+						<div
+							v-if="grup.tertahan"
+							data-test="kirim-tertahan"
+							class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 flex flex-col gap-3"
+						>
+							<p>{{ pesanTertahan }}</p>
+							<Button v-if="!tanpaBayar" class="self-start" variant="outline" @click="emit('approval', { ...grup.tertahan, kode_grup: grup.kode_grup })">
+								{{ __("Lihat persetujuan") }}
+							</Button>
+						</div>
+
 						<!-- Close the order and refund the unused down payment (nextend.penjualan_grup.tutup) -->
 						<div
 							v-if="grup.dibekukan"
@@ -473,7 +485,7 @@
 													</li>
 												</ul>
 												<select
-													v-if="infoGudang(item).gudang.length > 1 && !tanpaStok(item)"
+													v-if="bolehPilihGudang(item)"
 													:data-test="`pilih-gudang-${item.so_detail}`"
 													class="mt-1 h-8 w-full rounded-md border border-gray-300 bg-white px-1 text-xs"
 													:value="pilihGudang[item.so_detail] || ''"
@@ -487,7 +499,8 @@
 														:value="g.warehouse"
 														:disabled="g.stok <= 0"
 													>
-														{{ g.warehouse }} ({{ __("stok") }} {{ g.stok }})
+														{{ g.warehouse }} ({{ __("stok") }} {{ g.stok
+														}}{{ g.luar ? ", " + __("cabang lain") : "" }})
 													</option>
 												</select>
 											</template>
@@ -518,6 +531,29 @@
 									</tr>
 								</tbody>
 							</table>
+							<!-- Below the table: on a phone its columns scroll sideways -->
+							<div
+								v-for="item in order.items.filter((row) => infoGudang(row)?.perlu_persetujuan)"
+								:key="`alasan-${item.so_detail}`"
+								class="border-t border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+							>
+								<label :for="`alasan-${item.so_detail}`">{{
+									__("{0}: stok sendiri masih cukup ({1}), jadi perlu persetujuan Kepala Toko. Alasan:", [
+										item.item_name || item.item_code,
+										infoGudang(item).stok_sendiri,
+									])
+								}}</label>
+								<input
+									:id="`alasan-${item.so_detail}`"
+									v-model="alasanGudang[item.so_detail]"
+									:data-test="`alasan-gudang-${item.so_detail}`"
+									type="text"
+									maxlength="140"
+									class="mt-1 h-10 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900"
+									:disabled="saving"
+									:placeholder="__('Contoh: lebih dekat ke alamat customer')"
+								/>
+							</div>
 							<div
 								class="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-600"
 							>
@@ -663,7 +699,7 @@
 							}}</span>
 						</p>
 						<p
-							v-else-if="blockReason"
+							v-else-if="blockReason && !grup.tertahan"
 							data-test="kirim-blok"
 							class="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700"
 						>
@@ -772,7 +808,7 @@ const props = defineProps({
 	// Kepala Toko / Wakil: view, check and decide only; delivery and payment are the cashier's.
 	tanpaBayar: { type: Boolean, default: false },
 });
-const emit = defineEmits(["update:modelValue", "print-invoice", "menunggu"]);
+const emit = defineEmits(["update:modelValue", "print-invoice", "menunggu", "approval"]);
 const show = computed({
 	get: () => props.modelValue,
 	set: (v) => emit("update:modelValue", v),
@@ -814,6 +850,8 @@ const errorPratinjau = ref("");
 const stokGudang = ref(null);
 const errorStok = ref("");
 const pilihGudang = ref({});
+// {so_detail: text}: why another branch ships a line this branch has enough stock of
+const alasanGudang = ref({});
 const daftar = ref([]);
 const loadingDaftar = ref(false);
 const errorDaftar = ref("");
@@ -874,8 +912,16 @@ const bolehTanpaBayar = computed(
 		Number(pratinjau.value.minimal_bayar || 0) <= 0
 );
 // Why this delivery cannot be saved yet, said next to the buttons (plan 2026-11-29 D17)
+const pesanTertahan = computed(() => {
+	const tertahan = grup.value?.tertahan;
+	if (!tertahan) return "";
+	return tertahan.approval_rejected
+		? __("Pengiriman {0} ditolak Kepala Toko. Batalkan dulu sebelum membuat pengiriman lagi.", [tertahan.name])
+		: __("Pengiriman {0} masih menunggu persetujuan Kepala Toko. Pengiriman lain bisa dibuat setelah diputuskan atau dibatalkan.", [tertahan.name]);
+});
 const blockReason = computed(() => {
 	if (grup.value?.dibekukan) return grup.value.pesan_beku;
+	if (pesanTertahan.value) return pesanTertahan.value;
 	if (errorStok.value) return errorStok.value;
 	if (!stokGudang.value) return __("Mengecek stok gudang...");
 	if (stokGudang.value.bisa_kirim === false) return stokGudang.value.alasan;
@@ -883,8 +929,18 @@ const blockReason = computed(() => {
 		return __("Perbaiki qty kirim yang melebihi sisa.");
 	if (!Object.keys(pilihan.value).length) return __("Isi qty barang yang dikirim.");
 	if (dikirim.value && !alamat.value.trim()) return __("Isi alamat kirim.");
+	const tanpaAlasan = perluKepalaToko.value.find(
+		(item) => !(alasanGudang.value[item.so_detail] || "").trim()
+	);
+	if (tanpaAlasan)
+		return __("Isi alasan ambil {0} dari cabang lain.", [tanpaAlasan.item_name || tanpaAlasan.item_code]);
 	if (errorPratinjau.value) return errorPratinjau.value;
 	if (!pratinjau.value) return __("Menghitung tagihan...");
+	if (perluKepalaToko.value.length && totalTagihan.value > 0 && !bolehTanpaBayar.value)
+		return __(
+			"Masih ada tagihan {0}, jadi belum bisa menunggu persetujuan ambil dari cabang lain. Pilih gudang cabang sendiri.",
+			[formatCurrency(totalTagihan.value)]
+		);
 	return "";
 });
 const totalUangMuka = computed(() =>
@@ -972,6 +1028,7 @@ function resetKirim() {
 	stokGudang.value = null;
 	errorStok.value = "";
 	pilihGudang.value = {};
+	alasanGudang.value = {};
 }
 
 const infoGudang = (item) => stokGudang.value?.rows?.[item.so_detail] || null;
@@ -980,6 +1037,16 @@ const tanpaStok = (item) => {
 	const info = infoGudang(item);
 	return Boolean(info) && Number(info.maks_qty) <= 0;
 };
+// Another branch may still have what this branch ran out of.
+const bolehPilihGudang = (item) => {
+	const gudang = infoGudang(item).gudang;
+	return gudang.length > 1 && (!tanpaStok(item) || gudang.some((g) => Number(g.stok) > 0));
+};
+const perluKepalaToko = computed(() =>
+	allItems.value.filter(
+		(item) => pilihan.value[item.so_detail] && infoGudang(item)?.perlu_persetujuan
+	)
+);
 const maksKirim = (item) => {
 	const info = infoGudang(item);
 	return info ? Math.min(Number(item.sisa_qty), Number(info.maks_qty)) : Number(item.sisa_qty);
@@ -1211,10 +1278,19 @@ async function simpan(payments, transfer = null) {
 			pos_profile: props.posProfile,
 			qty: JSON.stringify(pilihan.value),
 			...(gudangPayload.value ? { gudang: gudangPayload.value } : {}),
+			...(perluKepalaToko.value.length
+				? { alasan_gudang: JSON.stringify(alasanGudang.value) }
+				: {}),
 			pengiriman: pengirimanPayload.value ? JSON.stringify(pengirimanPayload.value) : null,
 			transfer: transfer ? JSON.stringify(transfer) : null,
 		});
 		showPayment.value = false;
+		if (hasil.value?.requires_approval) {
+			const result = hasil.value;
+			hasil.value = null;
+			emit("approval", result);
+			return;
+		}
 		if (hasil.value?.status === "menunggu_cek") {
 			// Paid by transfer: the nota waits for treasury like a held sale (nextend cek_bayar).
 			const result = hasil.value;

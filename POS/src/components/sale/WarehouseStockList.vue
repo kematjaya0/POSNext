@@ -14,14 +14,11 @@
 				<span class="text-xs font-semibold text-gray-600">{{
 					__("Other Warehouses")
 				}}</span>
-				<span
-					class="text-[11px]"
-					:class="outsideAllowed ? 'text-orange-600' : 'text-gray-400'"
-				>
+				<span v-if="!orderMode" class="text-[11px] text-orange-700" data-test="outside-hint">
 					{{
-						outsideAllowed
-							? __("Branch stock is short - pick up from the warehouse")
-							: __("Only when branch stock is short ({0})", [formatQty(branchStock)])
+						branchCovers
+							? __("Perlu persetujuan Kepala Toko")
+							: __("Branch stock is short - pick up from the warehouse")
 					}}
 				</span>
 			</div>
@@ -104,6 +101,43 @@
 				])
 			}}
 		</p>
+		<div
+			v-if="needsApproval"
+			data-test="cabang-lain"
+			class="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-start"
+		>
+			<p class="text-xs text-amber-900">
+				{{
+					__("Stok cabang ini masih cukup ({0}). Ambil dari {1} perlu persetujuan Kepala Toko.", [
+						formatQty(branchStock) + (uom ? " " + uom : ""),
+						selectedRow.warehouse_name,
+					])
+				}}
+			</p>
+			<label :for="reasonId" class="mt-2 block text-xs font-semibold text-gray-800">{{
+				__("Alasan ambil dari cabang lain")
+			}}</label>
+			<input
+				:id="reasonId"
+				:value="reason"
+				type="text"
+				maxlength="140"
+				data-test="alasan-cabang-lain"
+				:placeholder="__('Contoh: lebih dekat ke alamat customer')"
+				:aria-describedby="needsReason ? `${reasonId}-wajib` : undefined"
+				class="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+				@input="emit('update:reason', $event.target.value)"
+			/>
+			<p v-if="needsReason" :id="`${reasonId}-wajib`" class="mt-1 text-xs text-red-700">
+				{{ __("Isi alasannya dulu supaya bisa disimpan.") }}
+			</p>
+		</div>
+		<p
+			v-else-if="orderMode && outsidePicked"
+			class="text-xs text-gray-700 bg-gray-50 border border-gray-200 rounded-lg p-2 mt-2"
+		>
+			{{ __("Sales Order: gudang ditentukan saat barang dikirim.") }}
+		</p>
 		<p
 			v-if="storeStockNotice"
 			:class="[
@@ -153,8 +187,11 @@
  *
  * Rows come in session tiers (pos_next.api.items.get_session_scope): the
  * branch (native warehouse + rest of its Warehouse Group) first, then the
- * branch companies' other warehouses - only selectable while the branch's
- * total stock is below `qty`.
+ * branch companies' other warehouses. Those may always be picked and then
+ * supply first; while the branch itself could cover `qty` the pick needs a
+ * reason (`reason`, `needs-reason`) and the Kepala Toko's approval
+ * (nextend.cabang_lain decides). Not for a Sales Order (`orderMode`): its
+ * warehouse is chosen when the goods ship.
  *
  * `autoSelect` (add dialog): the selection follows the tier rule
  * (pickSessionWarehouse) for the current `qty` until the cashier picks a row
@@ -181,18 +218,21 @@ import { call } from "@/utils/apiWrapper";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { previewWarehousePick, usableStock } from "@/utils/saleSplit";
 import { pickSessionWarehouse } from "@/utils/stockValidator";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 
 const props = defineProps({
 	itemCode: { type: String, default: "" },
 	uom: { type: String, default: "" },
 	posProfile: { type: String, default: "" },
 	modelValue: { type: String, default: "" },
-	// Requested quantity in `uom` - gates the "outside" tier
+	// Requested quantity in `uom` - tells whether the branch can cover it
 	qty: { type: Number, default: 0 },
 	autoSelect: { type: Boolean, default: false },
 	// The cart row was already pinned by hand (edit dialog)
 	manual: { type: Boolean, default: false },
+	// Why the goods come from another branch (v-model:reason)
+	reason: { type: String, default: "" },
+	orderMode: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -200,7 +240,10 @@ const emit = defineEmits([
 	"warehouse-stock",
 	"picked-by-hand",
 	"pick-stock",
+	"update:reason",
+	"needs-reason",
 ]);
+const reasonId = useId();
 
 const settingsStore = usePOSSettingsStore();
 
@@ -230,7 +273,7 @@ const branchStock = computed(() =>
 		.reduce((sum, w) => sum + usableStock(w, props.qty), 0)
 );
 
-const outsideAllowed = computed(() => branchStock.value < props.qty);
+const branchCovers = computed(() => branchStock.value + 1e-9 >= props.qty);
 
 const nativeStock = computed(() =>
 	warehouses.value
@@ -244,17 +287,25 @@ const storeCovers = computed(() => nativeStock.value > 0 && nativeStock.value >=
 const isStoreLocked = (row) =>
 	row.tier === "branch" && settingsStore.storeStockFirst && storeCovers.value;
 
-const isDisabled = (row) =>
-	(row.tier === "outside" && !outsideAllowed.value) || isStoreLocked(row);
+const isDisabled = isStoreLocked;
 
 const selectedRow = computed(
 	() => warehouses.value.find((w) => w.warehouse === props.modelValue) || null
 );
 
+const isManual = computed(() => pickedByHand.value || props.manual);
+const outsidePicked = computed(() => isManual.value && selectedRow.value?.tier === "outside");
+const needsApproval = computed(
+	() =>
+		outsidePicked.value && !props.orderMode && props.qty > 0 && branchCovers.value && showList.value
+);
+const needsReason = computed(() => needsApproval.value && !props.reason.trim());
+watch(needsReason, (value) => emit("needs-reason", value), { immediate: true });
+
 const pick = computed(() =>
 	previewWarehousePick(warehouses.value, props.qty, {
 		selected: props.modelValue,
-		manual: pickedByHand.value || props.manual,
+		manual: isManual.value,
 		storeStockFirst: settingsStore.storeStockFirst,
 	})
 );
@@ -290,7 +341,7 @@ const pickSummary = computed(() => {
 
 const storeStockNotice = computed(() => {
 	const nativeName = warehouses.value.find((w) => w.tier === "native")?.warehouse_name;
-	if (!nativeName || nativeStock.value <= 0) return null;
+	if (!nativeName || nativeStock.value <= 0 || outsidePicked.value) return null;
 	const stock = `${formatQty(nativeStock.value)}${props.uom ? " " + props.uom : ""}`;
 
 	if (settingsStore.storeStockFirst) {
@@ -348,9 +399,8 @@ function autoSelect() {
 
 watch(() => props.qty, autoSelect);
 
-// Qty went back within branch stock: an outside pick is no longer allowed.
-// Likewise a branch pick once the session warehouse covers the qty again
-// under store_stock_first.
+// The session warehouse covers the qty again under store_stock_first: a
+// branch pick is no longer allowed.
 watch(
 	() => selectedRow.value && isDisabled(selectedRow.value),
 	(disabled) => {

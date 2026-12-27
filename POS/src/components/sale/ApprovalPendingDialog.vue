@@ -39,6 +39,11 @@
 								}}</span>
 								<span class="font-medium text-gray-900 text-end">
 									{{ approvalReasonLabel(line.reason) }}
+									<span
+										v-if="otherBranchNote(line)"
+										class="block text-sm font-normal text-gray-600"
+										>{{ otherBranchNote(line) }}</span
+									>
 								</span>
 							</div>
 							<div v-if="!rejected && info.pending_role" class="flex justify-between gap-4">
@@ -59,7 +64,7 @@
 							{{
 								rejected
 									? __(
-											"Ubah harga jual kembali ke tingkat yang disetujui, atau hubungi atasan yang menolak."
+											"Ubah harga jual atau gudang asalnya, atau hubungi atasan yang menolak."
 									  )
 									: __(
 										"Transaksi masih tersimpan sebagai draft. Struk bisa dicetak setelah dokumen terbit."
@@ -109,7 +114,7 @@
 import { confirmAction } from "@/composables/useConfirm";
 import { computed, ref } from "vue";
 import { Dialog, Button, FeatherIcon, createResource } from "frappe-ui";
-import { approvalReasonLabel } from "@/utils/salesApproval";
+import { approvalReasonLabel, otherBranchNote } from "@/utils/salesApproval";
 
 const props = defineProps({
 	modelValue: { type: Boolean, default: false },
@@ -146,6 +151,11 @@ const headline = computed(() => {
 	}
 	if (reasons.size === 1 && reasons.has("low_margin")) {
 		return __("Margin barang di bawah batas minimum, jadi transaksi perlu persetujuan atasan.");
+	}
+	if (reasons.size === 1 && reasons.has("other_branch")) {
+		return __(
+			"Barang diambil dari cabang lain padahal stok cabang sendiri masih cukup, jadi transaksi perlu persetujuan Kepala Toko."
+		);
 	}
 	return __(
 		"Ada barang yang dijual di bawah HPP, bermargin di bawah minimum, atau HPP-nya belum diketahui, jadi transaksi perlu persetujuan atasan."

@@ -212,7 +212,8 @@ def get_session_stock(item_codes, pos_profile_doc):
 	split per branch warehouse (in tier order) and per company abbr (native
 	company first);
 	``outside_qty`` is what the branch companies hold in their other
-	warehouses, which the cashier may only pick by hand.
+	warehouses, which the cashier may only pick by hand (``outside_by_warehouse``
+	holds the positive part of it per warehouse).
 	"""
 	scope = get_session_scope(pos_profile_doc)
 	warehouses = scope["branch"] + scope["outside"]
@@ -257,6 +258,7 @@ def get_session_stock(item_codes, pos_profile_doc):
 				"stock_by_warehouse": dict.fromkeys(scope["branch"], 0.0),
 				"stock_by_company": dict.fromkeys(company_order, 0.0),
 				"outside_qty": 0.0,
+				"outside_by_warehouse": {},
 			},
 		)
 		if row.warehouse in branch:
@@ -265,6 +267,7 @@ def get_session_stock(item_codes, pos_profile_doc):
 			entry["stock_by_company"][abbr_by_warehouse.get(row.warehouse)] += qty
 		elif qty > 0:
 			entry["outside_qty"] += qty
+			entry["outside_by_warehouse"][row.warehouse] = qty
 	_set_order_company(stock, item_codes, scope["branch"], company_order)
 	return stock
 
@@ -285,6 +288,7 @@ def _set_order_company(stock, item_codes, branch, company_order):
 				"stock_by_warehouse": dict.fromkeys(branch, 0.0),
 				"stock_by_company": dict.fromkeys(company_order, 0.0),
 				"outside_qty": 0.0,
+				"outside_by_warehouse": {},
 			}
 		entry["order_company"] = companies.get(item_code)
 

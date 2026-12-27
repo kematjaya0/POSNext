@@ -1,5 +1,6 @@
 import { angka, shortName } from "@/composables/useOpnameKanister"
 import { formatRupiah } from "@/utils/angkaId"
+import { otherBranchNote } from "@/utils/salesApproval"
 
 // Maps one row of nextend.persetujuan.daftar (any jenis) to what the phone card and the detail
 // sheet draw. Pure functions, no business rules: whether a row may be decided comes from the
@@ -442,12 +443,17 @@ const MODELS = {
 		const sisa = sisaWaktu(row)
 		const lain = (row.item_count || 0) - preview.length
 		return {
-			title: __("Diskon perlu persetujuan"),
+			title: judulPenjualan(row),
 			time: row.creation,
 			subject: row.customer || row.sales_docname,
 			amount: Number(row.grand_total) || 0,
 			meta: gabung(row.requested_by_name ? `${row.requested_by_name}${row.requested_by_role ? ` (${row.requested_by_role})` : ""}` : "", row.cabang),
-			snippet: __("Diskon tertinggi {0} · {1} barang", [persen(row.max_discount_percent), row.item_count ?? preview.length]),
+			snippet: gabung(
+				Number(row.max_discount_percent) > 0
+					? __("Diskon tertinggi {0}", [persen(row.max_discount_percent)])
+					: "",
+				__("{0} barang", [row.item_count ?? preview.length])
+			),
 			chips: sisa.text ? [{ text: sisa.text, tone: sisa.expired ? "danger" : "warn" }] : [],
 			facts: facts(
 				fact(__("Nota"), row.sales_docname),
@@ -466,7 +472,7 @@ const MODELS = {
 				{
 					title: __("Barang"),
 					lines: [
-						...preview.map((b) => ({ title: b.item_name || b.item_code, sub: `${b.qty} ${b.uom}` })),
+						...preview.map((b) => ({ title: b.item_name || b.item_code, sub: `${b.qty} ${b.uom}`, note: otherBranchNote(b) })),
 						...(lain > 0 ? [{ title: __("+{0} barang lain", [lain]), tone: "muted" }] : []),
 					],
 				},
@@ -485,6 +491,14 @@ const MODELS = {
 	},
 }
 
+function judulPenjualan(row) {
+	const diskon = Number(row.max_discount_percent) > 0
+	if (!Number(row.jumlah_cabang_lain)) return __("Diskon perlu persetujuan")
+	return diskon
+		? __("Diskon dan ambil dari cabang lain")
+		: __("Ambil dari cabang lain, stok sendiri cukup")
+}
+
 // POS invoices are only held for the reservation time; afterwards they cannot be approved.
 export function sisaWaktu(row) {
 	if (row.seconds_left === null || row.seconds_left === undefined) return { text: "", expired: false }
@@ -499,7 +513,7 @@ export function rincianLines(items) {
 		sub: __("{0} {1} · normal {2}, jual {3}", [r.qty, r.uom, rp(r.sell_price), rp(r.rate)]),
 		right: persen(r.discount_percent),
 		tone: Number(r.discount_percent) > 0 ? "danger" : "muted",
-		note: r.reason || r.price_list || "",
+		note: otherBranchNote(r) || r.reason || r.price_list || "",
 	}))
 }
 

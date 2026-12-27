@@ -239,6 +239,8 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	// doctype change. Until it answers, or while offline, saleSplit falls back
 	// to the local allocation.
 	const isOrder = computed(() => targetDoctype.value === "Sales Order");
+	// A Sales Order picks its warehouse when the goods ship; an SPG saves a POS Order instead
+	const shipsLater = computed(() => isOrder.value && !usePOSShiftStore().isSpgMode);
 	const allocationRequest = computed(() => {
 		// An SPG order locked its stock: only the rows it saved short (no lock) are
 		// allocated by the server; the others keep the order's own warehouses.
@@ -2513,6 +2515,8 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			if (updates.quantity !== undefined) cartItem.quantity = updates.quantity;
 			if (updates.warehouse !== undefined) cartItem.warehouse = updates.warehouse;
 			if (updates.warehouse_manual) cartItem.warehouse_manual = true;
+			if (updates.alasan_cabang_lain !== undefined)
+				cartItem.alasan_cabang_lain = updates.alasan_cabang_lain;
 			if (updates.discount_percentage !== undefined)
 				cartItem.discount_percentage = updates.discount_percentage;
 			if (updates.discount_amount !== undefined)
@@ -3130,6 +3134,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		loadPosOrder,
 		checkPosOrder,
 		getExpectedAllocation,
+		shipsLater,
 
 		// Sales Order feature
 		enforceStock,

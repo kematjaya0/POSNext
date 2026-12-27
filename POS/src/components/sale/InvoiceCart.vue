@@ -1785,6 +1785,7 @@
 								<span class="font-medium">{{ line.item_name || line.item_code }}</span>
 								· {{ approvalReasonLabel(line.reason) }}
 								· {{ line.tier_role }}
+								<span v-if="otherBranchNote(line)" class="block">{{ otherBranchNote(line) }}</span>
 							</li>
 						</ul>
 						<p class="mt-1 text-xs text-amber-700">
@@ -1998,7 +1999,7 @@ import { isOffline } from "@/utils/offline";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { addonKey, hasAvailableAddons, isTintable } from "@/utils/itemAddons";
 import { saleRowKey } from "@/utils/saleSplit";
-import { approvalReasonLabel } from "@/utils/salesApproval";
+import { approvalReasonLabel, otherBranchNote } from "@/utils/salesApproval";
 import { FeatherIcon } from "frappe-ui";
 
 import { createResource } from "frappe-ui";

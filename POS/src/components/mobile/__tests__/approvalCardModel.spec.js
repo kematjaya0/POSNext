@@ -211,6 +211,23 @@ describe("approvalCardModel", () => {
 		expect(sisaWaktu({ seconds_left: null })).toEqual({ text: "", expired: false })
 	})
 
+	it("approval_penjualan: goods from another branch say so, with where and why", () => {
+		const asal = { ambil_cabang_lain: 1, gudang_asal: "SUDIRMAN - MJP", alasan_cabang_lain: "Dekat customer" }
+		const row = {
+			...ROWS.approval_penjualan,
+			jumlah_cabang_lain: 1,
+			max_discount_percent: 0,
+			item_preview: [{ item_code: "A", item_name: "Cat", qty: 2, uom: "Pail", ...asal }],
+		}
+		const c = buildCard("approval_penjualan", row)
+		expect(c.title).toBe("Ambil dari cabang lain, stok sendiri cukup")
+		expect(c.snippet).toBe("5 barang")
+		expect(c.sections[0].lines[0].note).toBe("Dari SUDIRMAN - MJP: Dekat customer")
+		expect(buildCard("approval_penjualan", { ...row, max_discount_percent: 5 }).title).toBe("Diskon dan ambil dari cabang lain")
+		expect(buildCard("approval_penjualan", ROWS.approval_penjualan).title).toBe("Diskon perlu persetujuan")
+		expect(rincianLines([{ item_name: "Cat", qty: 2, uom: "Pail", reason: "other_branch", ...asal }])[0].note).toBe("Dari SUDIRMAN - MJP: Dekat customer")
+	})
+
 	it("rincianLines compares normal and sold price", () => {
 		const [l] = rincianLines([{ item_name: "Cat", qty: 2, uom: "Pail", sell_price: 100000, rate: 90000, discount_percent: 10, reason: "proyek" }])
 		expect(l).toMatchObject({ title: "Cat", sub: "2 Pail · normal Rp 100.000, jual Rp 90.000", right: "10%", tone: "danger", note: "proyek" })

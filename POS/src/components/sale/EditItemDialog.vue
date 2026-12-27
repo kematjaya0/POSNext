@@ -256,12 +256,15 @@
 											<!-- Warehouse Selection - hides itself when there's nothing to choose from -->
 											<WarehouseStockList
 												v-model="localWarehouse"
+												v-model:reason="localAlasan"
+												:order-mode="cartStore.shipsLater"
 												:item-code="localItem?.item_code"
 												:uom="localUom"
 												:pos-profile="editItemPosProfile"
 												:qty="neededQty"
 												:manual="Boolean(localItem?.warehouse_manual)"
 												@picked-by-hand="warehousePickedByHand = $event"
+												@needs-reason="butuhAlasan = $event"
 											/>
 
 											<!-- Keterangan (optional note per cart row) -->
@@ -501,7 +504,7 @@
 									<Button
 										variant="solid"
 										@click="updateItem"
-										:disabled="isLoadingUomPrice || isLoadingPriceLists || !!uomPriceError"
+										:disabled="isLoadingUomPrice || isLoadingPriceLists || !!uomPriceError || butuhAlasan"
 									>
 										<span>{{ __("Update Item") }}</span>
 									</Button>
@@ -637,6 +640,8 @@ const localWarehouse = ref("");
 // The cashier chose the warehouse here: the row stops being auto-allocated
 const warehousePickedByHand = ref(false);
 const localKeterangan = ref("");
+const localAlasan = ref("");
+const butuhAlasan = ref(false);
 const discountType = ref("percentage");
 const discountValue = ref(0);
 const calculatedSubtotal = ref(0);
@@ -804,6 +809,7 @@ watch(
 			originalPriceListRate.value = newItem.price_list_rate || newItem.rate || 0;
 			localWarehouse.value = newItem.warehouse || props.warehouses[0]?.name || "";
 			localKeterangan.value = newItem.keterangan || "";
+			localAlasan.value = newItem.alasan_cabang_lain || "";
 
 			// Initialize serial numbers
 			if (newItem.has_serial_no && newItem.serial_no) {
@@ -1062,6 +1068,7 @@ function formatCurrency(amount) {
 
 function updateItem() {
 	if (isLoadingUomPrice.value || isLoadingPriceLists.value || uomPriceError.value) return;
+	if (butuhAlasan.value) return;
 	// Check if rate was manually edited
 	const isRateManuallyEdited = localRate.value !== originalPriceListRate.value;
 
@@ -1138,6 +1145,7 @@ function updateItem() {
 		warehouse: localWarehouse.value,
 		warehouse_manual: Boolean(localItem.value.warehouse_manual || warehousePickedByHand.value),
 		keterangan: localKeterangan.value.trim(),
+		alasan_cabang_lain: localAlasan.value.trim(),
 		discount_percentage: discountPercentage,
 		discount_amount: discountAmount,
 		discount_source:

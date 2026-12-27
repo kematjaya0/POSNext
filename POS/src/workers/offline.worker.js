@@ -1396,7 +1396,7 @@ async function updateStockQuantities(stockUpdates) {
 			item.stock_qty = stock_qty !== undefined ? stock_qty : actual_qty;
 			item.warehouse = warehouse || item.warehouse;
 			// Session-wide breakdown (see get_session_stock), when the update has it
-			for (const key of ["stock_by_warehouse", "stock_by_company", "outside_qty"]) {
+			for (const key of ["stock_by_warehouse", "stock_by_company", "outside_qty", "outside_by_warehouse"]) {
 				if (update[key] !== undefined) item[key] = update[key];
 			}
 

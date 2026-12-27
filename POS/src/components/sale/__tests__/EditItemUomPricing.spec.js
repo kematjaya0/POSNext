@@ -127,6 +127,20 @@ describe("warehouse in the item editor", () => {
 		expect(await save()).toMatchObject({ warehouse: "UTAMA", warehouse_manual: true, quantity: 3 });
 	});
 });
+describe("goods from another branch in the item editor", () => {
+	it("waits for the reason, then saves it with the row", async () => {
+		await open({ ...ITEM, quantity: 3, warehouse: "LONTAR" });
+		const list = wrapper.findComponent({ name: "WarehouseStockList" });
+		await list.vm.$emit("picked-by-hand", true);
+		await list.vm.$emit("needs-reason", true);
+		await flushPromises();
+		expect(wrapper.findAll("button").at(-1).attributes("disabled")).toBeDefined();
+		await list.vm.$emit("update:reason", " Dekat customer ");
+		await list.vm.$emit("needs-reason", false);
+		await flushPromises();
+		expect(await save()).toMatchObject({ alasan_cabang_lain: "Dekat customer" });
+	});
+});
 describe("selected price list in the item editor", () => {
 	it("uses the discounted line price to change its reference", async () => {
 		await open();

@@ -300,14 +300,35 @@ describe("server allocation and SPG order lines", () => {
 		]);
 	});
 
-	it("takes the store stock first, then the warehouse picked outside the branch", () => {
+	it("takes a warehouse picked outside the branch first, whatever store_stock_first says", () => {
 		const cart = [
 			row({ item_code: "B", quantity: 7, warehouse: "LUAR - MJP", warehouse_manual: true }),
 		];
 		const split = previewSaleSplit(cart, scope, stockOf, { storeStockFirst: true });
 		expect(split.rows.get(saleRowKey(cart[0])).map((c) => [c.warehouse, c.qty])).toEqual([
+			["LUAR - MJP", 7],
+		]);
+	});
+
+	it("covers what the outside pick lacks from the branch, a shortage stays on the branch", () => {
+		const cart = (quantity) => [
+			row({ item_code: "B", quantity, warehouse: "LUAR - MJP", warehouse_manual: true }),
+		];
+		const withOutside = (code) => ({ ...stockOf(code), "LUAR - MJP": 3 });
+		const chunks = (quantity) => {
+			const rows = cart(quantity);
+			return previewSaleSplit(rows, scope, withOutside)
+				.rows.get(saleRowKey(rows[0]))
+				.map((c) => [c.warehouse, c.qty]);
+		};
+		expect(chunks(7)).toEqual([
+			["LUAR - MJP", 3],
+			["UTAMA - BISC", 4],
+		]);
+		expect(chunks(10)).toEqual([
+			["LUAR - MJP", 3],
 			["UTAMA - BISC", 5],
-			["LUAR - MJP", 2],
+			["UTAMA - MJP", 2],
 		]);
 	});
 
@@ -319,8 +340,7 @@ describe("server allocation and SPG order lines", () => {
 		const cart = [row({ quantity: 25, warehouse: "LUAR - MJP", warehouse_manual: true })];
 		const split = previewSaleSplit(cart, single, stockOf, { storeStockFirst: true });
 		expect(split.rows.get(saleRowKey(cart[0])).map((c) => [c.warehouse, c.qty])).toEqual([
-			["UTAMA - MJP", 20],
-			["LUAR - MJP", 5],
+			["LUAR - MJP", 25],
 		]);
 	});
 
@@ -368,9 +388,9 @@ describe("previewWarehousePick", () => {
 			storeStockFirst: true,
 		});
 		expect(pick.chunks).toEqual([
+			{ warehouse: "LUAR", qty: 5 },
 			{ warehouse: "TOKO", qty: 2 },
-			{ warehouse: "GUDANG", qty: 10 },
-			{ warehouse: "LUAR", qty: 2 },
+			{ warehouse: "GUDANG", qty: 7 },
 		]);
 		expect(pick.shortfall).toBe(0);
 	});

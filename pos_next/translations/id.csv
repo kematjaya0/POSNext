@@ -1538,3 +1538,4 @@
 "Shift History","Riwayat Shift",""
 "POS Shift History","Riwayat Shift POS",""
 "Cannot verify password offline. No cached credentials available.","Kata sandi tidak bisa diperiksa saat offline. Sambungkan internet, lalu coba lagi.",""
+"Different company from your session ({0}) - this sale will split into 2 receipts.","Perusahaannya beda dengan sesi Anda ({0}), jadi penjualan ini terpecah menjadi 2 struk.",""

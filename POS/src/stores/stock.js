@@ -67,8 +67,12 @@ export const useStockStore = defineStore("stock", () => {
 		outside: server.value.get(itemCode)?.outside || 0,
 	});
 
-	// Server stock (stock UOM) per branch warehouse, cart reservations not deducted
-	const getStockByWarehouse = (itemCode) => server.value.get(itemCode)?.byWarehouse || {};
+	// Server stock (stock UOM) per branch warehouse and per other branches' warehouse
+	// that has any, cart reservations not deducted
+	const getStockByWarehouse = (itemCode) => {
+		const entry = server.value.get(itemCode);
+		return { ...entry?.outsideByWarehouse, ...entry?.byWarehouse };
+	};
 
 	// Company a Sales Order books this item's shortfall on (nextend company utama)
 	const getOrderCompany = (itemCode) => server.value.get(itemCode)?.orderCompany || null;
@@ -79,6 +83,7 @@ export const useStockStore = defineStore("stock", () => {
 		byWarehouse: row.stock_by_warehouse || {},
 		byCompany: row.stock_by_company || {},
 		outside: row.outside_qty || 0,
+		outsideByWarehouse: row.outside_by_warehouse || {},
 		// Where a Sales Order books qty the branch lacks; stock-only updates
 		// (realtime, refresh) do not carry it, so the last value is kept.
 		orderCompany:

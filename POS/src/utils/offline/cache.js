@@ -17,6 +17,7 @@ const CACHE_STRUCTURE = {
 		"stock_by_warehouse",
 		"stock_by_company",
 		"outside_qty",
+		"outside_by_warehouse",
 		"template_barcodes",
 	],
 	customers: ["name", "customer_name", "mobile_no", "email_id"],

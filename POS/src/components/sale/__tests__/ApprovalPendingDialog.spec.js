@@ -10,7 +10,7 @@ vi.mock("frappe-ui", () => ({
 	createResource: () => ({ submit: submitStatus }),
 }));
 vi.mock("@/composables/useConfirm", () => ({ confirmAction: vi.fn() }));
-globalThis.__ = (text) => text;
+globalThis.__ = (text, args = []) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
 
 import ApprovalPendingDialog from "@/components/sale/ApprovalPendingDialog.vue";
 
@@ -33,6 +33,24 @@ describe("POS sales approval status", () => {
 		expect(submitStatus).toHaveBeenCalledWith({ invoice_name: "SO-PT", doctype: "Sales Order" });
 		expect(wrapper.emitted("status-checked")).toEqual([[status]]);
 		expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+	});
+
+	it("says which branch the goods come from and why", () => {
+		const wrapper = mountDialog({
+			name: "N-1",
+			lines: [
+				{
+					item_code: "A",
+					reason: "other_branch",
+					ambil_cabang_lain: 1,
+					gudang_asal: "SUDIRMAN - MJP",
+					alasan_cabang_lain: "Dekat customer",
+				},
+			],
+		});
+		expect(wrapper.text()).toContain("padahal stok cabang sendiri masih cukup");
+		expect(wrapper.text()).toContain("SUDIRMAN - MJP");
+		expect(wrapper.text()).toContain("Dekat customer");
 	});
 
 	it("shows the release reason when approval is complete but the source is still draft", () => {

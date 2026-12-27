@@ -862,3 +862,96 @@ describe("AmbilPesananDialog - gudang asal", () => {
 		expect(wrapper.find('[data-test="kirim-blok"]').text()).toContain("Perbaiki qty kirim");
 	});
 });
+
+describe("AmbilPesananDialog - gudang cabang lain", () => {
+	const LUAR = "SUDIRMAN - MJP";
+	const resp = (perlu, over = {}) =>
+		stokResp({
+			rows: {
+				"SOD-PT": {
+					...stokResp().rows["SOD-PT"],
+					gudang: [
+						{ warehouse: "UTAMA - MJP", stok: 9 },
+						{ warehouse: LUAR, stok: 20, luar: true },
+					],
+					alokasi: [{ warehouse: perlu ? LUAR : "UTAMA - MJP", qty: 9 }],
+					perlu_persetujuan: perlu,
+					stok_sendiri: 9,
+					...over,
+				},
+			},
+		});
+	const DITAHAN = { name: "TXPJR5-1", requires_approval: true, kode_grup: "SOG5", lines: [] };
+	const tunggu = async () => {
+		await flushPromises();
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+	};
+
+	async function pilihLuar(tagihan) {
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("get_pesanan_grup")) return GRUP;
+			if (method.endsWith("stok_gudang_pengiriman")) return resp(args.gudang !== "{}");
+			if (method.endsWith("pratinjau_pengiriman"))
+				return { ...preview, total_tagihan: tagihan, minimal_bayar: tagihan };
+			if (method.endsWith("buat_nota_dari_grup")) return DITAHAN;
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		await wrapper.find('[data-test="pilih-gudang-SOD-PT"]').setValue(LUAR);
+		await tunggu();
+		return wrapper;
+	}
+
+	it("minta alasan, lalu nota ditahan sampai Kepala Toko menyetujui", async () => {
+		const wrapper = await pilihLuar(0);
+		expect(wrapper.find('[data-test="kirim-blok"]').text()).toContain("Isi alasan ambil Pail");
+		await wrapper.find('[data-test="alasan-gudang-SOD-PT"]').setValue("Dekat proyek");
+		await tunggu();
+		expect(wrapper.find('[data-test="kirim-blok"]').exists()).toBe(false);
+
+		await wrapper
+			.findAll("button")
+			.find((b) => b.text() === "Checkout")
+			.trigger("click");
+		await flushPromises();
+		const selesai = wrapper.findAll(".stub-payment button").find((b) => b.text().includes("Selesaikan"));
+		if (selesai) await selesai.trigger("click");
+		await flushPromises();
+		const nota = call.mock.calls.find(([m]) => m.endsWith("buat_nota_dari_grup"));
+		expect(JSON.parse(nota[1].alasan_gudang)).toEqual({ "SOD-PT": "Dekat proyek" });
+		expect(wrapper.emitted("approval")[0][0]).toMatchObject({ name: "TXPJR5-1" });
+	});
+
+	it("masih ada tagihan: dijelaskan sebelum kasir menekan Bayar", async () => {
+		const wrapper = await pilihLuar(500000);
+		await wrapper.find('[data-test="alasan-gudang-SOD-PT"]').setValue("Dekat proyek");
+		await tunggu();
+		expect(wrapper.find('[data-test="kirim-blok"]').text()).toContain("Masih ada tagihan Rp 500.000");
+	});
+
+	it("pengiriman yang masih ditahan bisa dibuka lagi dari pesanannya", async () => {
+		const tertahan = { name: "TXPJR5-1", doctype: "Sales Invoice", approval_rejected: false, lines: [] };
+		call.mockImplementation(async (method) => {
+			if (method.endsWith("get_pesanan_grup")) return { ...GRUP, tertahan };
+			if (method.endsWith("stok_gudang_pengiriman")) return stokResp();
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		const banner = wrapper.find('[data-test="kirim-tertahan"]');
+		expect(banner.text()).toContain("TXPJR5-1 masih menunggu persetujuan Kepala Toko");
+		await banner.find("button").trigger("click");
+		expect(wrapper.emitted("approval")[0][0]).toMatchObject({ name: "TXPJR5-1", kode_grup: GRUP.kode_grup });
+		const bayar = wrapper.findAll("button").find((b) => ["Bayar", "Checkout"].includes(b.text()));
+		expect(bayar.attributes("disabled")).toBeDefined();
+	});
+
+	it("stok sendiri kosong: gudang cabang lain tetap bisa dipilih", async () => {
+		mockStok(resp(false, { maks_qty: 0, alokasi: [], alasan: "Stok Pail kosong di cabang ini." }));
+		const wrapper = await open();
+		await cari(wrapper);
+		const pilih = wrapper.find('[data-test="pilih-gudang-SOD-PT"]');
+		expect(pilih.exists()).toBe(true);
+		expect(pilih.text()).toContain("cabang lain");
+	});
+});

@@ -61,7 +61,7 @@ export function needsAllocation(rows, scope) {
 /**
  * Session warehouse first, then the rest by stock. A warehouse the cashier
  * picked by hand goes in front when `pickedFirst` (store_stock_first off); one
- * outside the branch otherwise joins the end - mirrors _allocate_rows.
+ * outside the branch always does - mirrors _allocate_rows.
  */
 function warehouseOrder(stockByWarehouse, scope, picked = null, pickedFirst = false) {
 	const branch = Object.keys(scope.companyByWarehouse || {});
@@ -69,9 +69,8 @@ function warehouseOrder(stockByWarehouse, scope, picked = null, pickedFirst = fa
 		.filter((wh) => wh !== scope.native)
 		.sort((a, b) => (Number(stockByWarehouse[b]) || 0) - (Number(stockByWarehouse[a]) || 0));
 	const order = branch.includes(scope.native) ? [scope.native, ...others] : others;
-	if (!picked) return order;
-	const withPicked = order.includes(picked) ? order : [...order, picked];
-	return pickedFirst ? [picked, ...withPicked.filter((wh) => wh !== picked)] : withPicked;
+	if (!picked || (order.includes(picked) && !pickedFirst)) return order;
+	return [picked, ...order.filter((wh) => wh !== picked)];
 }
 
 /**
@@ -185,7 +184,7 @@ export function previewWarehousePick(
 /**
  * @param {Array<Object>} rows - posCart invoiceItems
  * @param {SaleScope} scope
- * @param {(itemCode: string) => Object<string, number>} stockOf - stock UOM per branch warehouse
+ * @param {(itemCode: string) => Object<string, number>} stockOf - stock UOM per warehouse
  * @param {{storeStockFirst?: boolean, allocation?: Array<Array<{warehouse: string, qty: number}>>,
  *   orderMode?: boolean, orderCompanyOf?: (itemCode: string) => string|null}} [options]
  *   POS Settings.store_stock_first, the server's allocation per row of `rows`, and for a
@@ -229,7 +228,7 @@ export function previewSaleSplit(
 			if (!remaining[row.item_code])
 				remaining[row.item_code] = { ...(stockOf(row.item_code) || {}) };
 			const picked = row.warehouse_manual ? row.warehouse : null;
-			// Outside the branch: its own stock is checked on submit, as on the server
+			// Outside the branch and its stock not known here (an older offline cache)
 			if (picked && !(picked in remaining[row.item_code]))
 				remaining[row.item_code][picked] = Number.POSITIVE_INFINITY;
 			const order = warehouseOrder(remaining[row.item_code], scope, picked, !storeStockFirst);
@@ -241,7 +240,15 @@ export function previewSaleSplit(
 				const booked = chunks.reduce((sum, chunk) => sum + chunk.qty, 0);
 				if (!target && qty - booked > 1e-9) chunks.push({ warehouse: null, qty: qty - booked, company });
 			} else {
-				chunks = allocateQty(qty, factor, order, remaining[row.item_code]);
+				// What the branch and the outside pick both lack stays on the branch
+				const outside = picked && !(picked in companyByWarehouse);
+				chunks = allocateQty(
+					qty,
+					factor,
+					order,
+					remaining[row.item_code],
+					(outside && order[1]) || order[0]
+				);
 			}
 		} else {
 			// An SPG order row keeps the split the order locked (loadPosOrder)

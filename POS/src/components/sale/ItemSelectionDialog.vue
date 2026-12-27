@@ -189,6 +189,8 @@
 					<!-- Warehouse Selection - hides itself when there's nothing to choose from -->
 					<WarehouseStockList
 						v-model="selectedWarehouse"
+						v-model:reason="alasanCabangLain"
+						:order-mode="cartStore.shipsLater"
 						:item-code="item?.item_code"
 						:uom="selectedOption?.uom"
 						:pos-profile="posProfile"
@@ -197,6 +199,7 @@
 						@warehouse-stock="selectedWarehouseStock = $event"
 						@picked-by-hand="warehouseManual = $event"
 						@pick-stock="pickStock = $event"
+						@needs-reason="butuhAlasan = $event"
 					/>
 
 					<!-- Quantity Control -->
@@ -388,7 +391,7 @@
 					variant="solid"
 					theme="blue"
 					@click="confirm"
-					:disabled="!selectedOption"
+					:disabled="!selectedOption || (mode === 'uom' && butuhAlasan)"
 				>
 					{{ confirmButtonText }}
 				</Button>
@@ -438,6 +441,8 @@ const selectedWarehouseStock = ref(null);
 // Stock the needed qty is drawn from across the warehouses (WarehouseStockList)
 const pickStock = ref(null);
 const warehouseManual = ref(false);
+const alasanCabangLain = ref("");
+const butuhAlasan = ref(false);
 const quantity = ref(1);
 const keterangan = ref("");
 const selectedAttributes = ref({}); // For variant attribute selection
@@ -658,6 +663,7 @@ async function loadOptions() {
 	selectedWarehouseStock.value = null;
 	quantity.value = props.item.resolved_qty || 1;
 	keterangan.value = "";
+	alasanCabangLain.value = "";
 	selectedAttributes.value = {}; // Reset attribute selection
 
 	if (props.mode === "variant") {
@@ -764,6 +770,7 @@ function selectOption(option) {
 
 function confirm() {
 	if (selectedOption.value) {
+		if (props.mode === "uom" && butuhAlasan.value) return;
 		// Emit first, let parent decide if dialog should close
 		// Parent can keep dialog open by switching mode (variant → UOM)
 		const option = { ...selectedOption.value };
@@ -773,6 +780,7 @@ function confirm() {
 			if (selectedWarehouse.value) {
 				option.warehouse = selectedWarehouse.value;
 				option.warehouse_manual = warehouseManual.value;
+				option.alasan_cabang_lain = alasanCabangLain.value.trim();
 			}
 		}
 		emit("option-selected", option);

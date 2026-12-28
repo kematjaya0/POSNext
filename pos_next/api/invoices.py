@@ -3945,6 +3945,109 @@ def _merge_duplicate_pricing_rows(pricing_items):
 	return merged, group_of
 
 
+def _has_warehouse_rule():
+	"""A selling Pricing Rule limited to a warehouse: then warehouses must stay apart."""
+	return bool(
+		frappe.db.exists("Pricing Rule", {"disable": 0, "selling": 1, "warehouse": ["is", "set"]})
+	)
+
+
+def _collapse_warehouse_lines(rows):
+	"""One logical line for the cart lines of an item that differ only in warehouse.
+
+	Returns ``(lines, members)``: ``members[i]`` are the cart rows behind
+	``lines[i]``. Offers judge the lines, so 1 from each of two warehouses counts
+	as 2. Tinted, typed-price and hand-discounted rows stay alone.
+	"""
+	lines, members, seen = [], [], {}
+	for row in rows:
+		qty = flt(row.get("qty") or row.get("quantity"))
+		is_manual = row.get("discount_source") == DISCOUNT_SOURCE_MANUAL or (
+			not row.get("pricing_rules")
+			and (flt(row.get("discount_percentage")) > 0 or flt(row.get("discount_amount")) > 0)
+		)
+		key = (
+			row.get("item_code"),
+			row.get("uom"),
+			flt(row.get("conversion_factor") or 1),
+			flt(row.get("price_list_rate") or row.get("rate")),
+		)
+		if (
+			row.get("is_free_item")
+			or row.get("tinting")
+			or cint(row.get("is_rate_manually_edited"))
+			or is_manual
+			or qty <= 0
+		):
+			key = None
+		if key is not None and key in seen:
+			line = lines[seen[key]]
+			line.qty = line.quantity = flt(line.get("qty") or line.get("quantity")) + qty
+			members[seen[key]].append(row)
+			continue
+		if key is not None:
+			seen[key] = len(lines)
+		lines.append(frappe._dict(row))
+		members.append([row])
+	return lines, members
+
+
+#: Row values that belong to the cart line, never copied from the logical line.
+_OWN_LINE_KEYS = ("name", "qty", "quantity", "warehouse", "amount", "stock_qty")
+
+
+def _share_line_offer(line, members):
+	"""The offer result of one logical line shared over its cart rows.
+
+	Percentages apply as they are. An amount follows the qty. Free units are
+	whole and go to rows in cart order; a same-item gift never takes a whole row
+	(the invoice would carry a paid row of 0), then only the amount is shared.
+	"""
+	if len(members) == 1:
+		return [line]
+	qtys = [flt(row.get("qty") or row.get("quantity")) for row in members]
+	total_qty = sum(qtys)
+	amount = flt(line.get("discount_amount"))
+	free = flt(line.get("gwp_free_qty")) or flt(line.get("free_qty"))
+
+	placed, left = [], free
+	for qty in qtys:
+		room = math.floor(qty) if flt(line.get("gwp_free_qty")) else math.ceil(qty) - 1
+		placed.append(min(left, max(0, room)))
+		left -= placed[-1]
+	if left > 0:
+		placed = [0] * len(members)
+
+	rows, shared = [], 0.0
+	for index, (member, qty) in enumerate(zip(members, qtys, strict=True)):
+		row = frappe._dict(member)
+		row.update({key: value for key, value in line.items() if key not in _OWN_LINE_KEYS})
+		if any(placed):
+			share = amount * placed[index] / free
+		elif index == len(members) - 1:
+			share = amount - shared
+		else:
+			share = flt(amount * qty / total_qty, 2) if total_qty else 0
+		shared += share
+		row.discount_amount = share
+		for field in ("free_qty", "gwp_free_qty"):
+			if flt(line.get(field)):
+				row[field] = placed[index]
+		if amount and qty:
+			row.rate = flt(row.get("price_list_rate")) - share / qty
+		rows.append(row)
+	return rows
+
+
+def _cart_rows(lines, members, rows):
+	"""The shared results, one per cart row in the order the rows came in."""
+	results = {}
+	for line, group in zip(lines, members, strict=True):
+		for source, result in zip(group, _share_line_offer(line, group), strict=True):
+			results[id(source)] = dict(result)
+	return [results[id(row)] for row in rows]
+
+
 @frappe.whitelist()
 def apply_offers(invoice_data, selected_offers=None):
 	"""Calculate and apply promotional offers using ERPNext Pricing Rules.
@@ -3999,7 +4102,11 @@ def apply_offers(invoice_data, selected_offers=None):
 
 		pricing_items = []
 		index_map = []
-		prepared_items = [frappe._dict(row) for row in items]
+		cart_rows = [frappe._dict(row) for row in items]
+		by_warehouse = _has_warehouse_rule()
+		prepared_items, line_members = (
+			(cart_rows, [[row] for row in cart_rows]) if by_warehouse else _collapse_warehouse_lines(cart_rows)
+		)
 
 		for idx, item in enumerate(prepared_items):
 			item_code = item.get("item_code")
@@ -4051,7 +4158,8 @@ def apply_offers(invoice_data, selected_offers=None):
 						"base_rate": flt(item.get("rate") or price_list_rate),
 						"discount_percentage": 0,
 						"discount_amount": 0,
-						"warehouse": item.get("warehouse") or profile.warehouse,
+						# Without a warehouse rule every line counts together, wherever it ships from
+						"warehouse": (by_warehouse and item.get("warehouse")) or profile.warehouse,
 						"parenttype": invoice.get("doctype") or "Sales Invoice",
 					}
 				)
@@ -4509,7 +4617,8 @@ def apply_offers(invoice_data, selected_offers=None):
 		)
 
 		return {
-			"items": [dict(item) for item in prepared_items],
+			# One row per cart row again, in cart order (the cart matches by position)
+			"items": _cart_rows(prepared_items, line_members, cart_rows),
 			"free_items": [dict(item) for item in free_items_map.values()],
 			"skipped_free_items": skipped_free_items,
 			"applied_pricing_rules": sorted(applied_rules),

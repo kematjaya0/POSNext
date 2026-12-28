@@ -128,6 +128,24 @@ export function allocateQty(qty, factor, warehouses, remaining, shortfallTo = wa
 }
 
 /**
+ * Marks what a chunk's warehouse does not have: `short` (row UOM), set only when > 0.
+ * The allocation books a shortfall on a warehouse (_split_row), but the goods do not
+ * come from there, so the cart must not show it as a source. Draws from `onHand` (stock
+ * UOM, mutated); a warehouse whose stock is not known is taken to have enough.
+ */
+function markShort(chunks, factor, onHand) {
+	return chunks.map((chunk) => {
+		if (!chunk.warehouse) return { ...chunk, short: chunk.qty };
+		if (!(chunk.warehouse in onHand)) return chunk;
+		const stock = Number(onHand[chunk.warehouse]) || 0;
+		onHand[chunk.warehouse] = stock - chunk.qty * factor;
+		const have = Math.max(0, stock / factor);
+		const missing = chunk.qty - (chunk.whole_uom ? Math.floor(have + 1e-9) : have);
+		return missing > 1e-6 ? { ...chunk, short: missing } : chunk;
+	});
+}
+
+/**
  * What one warehouse can supply towards `qty`: whole units only when the UOM cannot be
  * split (mirrors _split_row). A fractional `qty` mixes the item's UOMs across cart rows,
  * so it is not rounded.
@@ -190,7 +208,7 @@ export function previewWarehousePick(
  *   POS Settings.store_stock_first, the server's allocation per row of `rows`, and for a
  *   Sales Order the company each item's shortfall is booked on (nextend rencana_pesanan)
  * @returns {{
- *   rows: Map<string, Array<{warehouse: string, qty: number, company: string, abbr: string}>>,
+ *   rows: Map<string, Array<{warehouse: string, qty: number, company: string, abbr: string, short?: number}>>,
  *   groups: Array<{company: string, abbr: string, amount: number}>,
  *   company: string,
  *   native: string
@@ -216,9 +234,20 @@ export function previewSaleSplit(
 	if (!needed) return result;
 
 	const remaining = {};
+	const onHand = {};
 	const groups = new Map();
 
-	rows.forEach((row, index) => {
+	// Lines whose pick is honoured (outside the branch, or store_stock_first off)
+	// draw first, so another line cannot take that stock (_allocate_rows)
+	const honoured = (row) =>
+		Boolean(row.warehouse_manual && row.warehouse) &&
+		(!storeStockFirst || !(row.warehouse in companyByWarehouse));
+	const drawOrder = rows.map((row, index) => index);
+	drawOrder.sort((a, b) => honoured(rows[b]) - honoured(rows[a]));
+	const chunksOfRow = [];
+
+	for (const index of drawOrder) {
+		const row = rows[index];
 		const qty = Number(row.quantity ?? row.qty) || 0;
 		const factor = Number(row.conversion_factor) || 1;
 		let chunks;
@@ -254,6 +283,17 @@ export function previewSaleSplit(
 			// An SPG order row keeps the split the order locked (loadPosOrder)
 			chunks = row.pos_order_chunks || [{ warehouse: row.warehouse, qty }];
 		}
+		// An order row that locked its stock has it, whatever is left for others
+		if (qty > 0 && row.is_stock_item !== 0 && isAutoAllocated(row, scope)) {
+			onHand[row.item_code] ||= { ...(stockOf(row.item_code) || {}) };
+			chunks = markShort(chunks, factor, onHand[row.item_code]);
+		}
+		chunksOfRow[index] = chunks;
+	}
+
+	rows.forEach((row, rowIndex) => {
+		const qty = Number(row.quantity ?? row.qty) || 0;
+		const chunks = chunksOfRow[rowIndex];
 
 		// What the row bills: net + tax, i.e. the price after discount plus any
 		// tax added on top (each company's invoice carries its own PPN)
@@ -278,6 +318,27 @@ export function previewSaleSplit(
 		(a, b) => (a.company !== scope.company) - (b.company !== scope.company)
 	);
 	return result;
+}
+
+/**
+ * Stock of one item that cart lines already draw, `{warehouse: qty}` in a UOM of
+ * `factor`, for the item dialogs. A line without a split draws from its own
+ * warehouse. `excludeLine`: the line_id being edited.
+ */
+export function takenByWarehouse(rows, splitRows, itemCode, factor = 1, excludeLine = null) {
+	const taken = {};
+	for (const row of rows || []) {
+		if (row.item_code !== itemCode) continue;
+		if (excludeLine && row.line_id === excludeLine) continue;
+		const chunks = splitRows?.get(saleRowKey(row)) || [
+			{ warehouse: row.warehouse, qty: Number(row.quantity) || 0 },
+		];
+		const toDialog = (Number(row.conversion_factor) || 1) / (Number(factor) || 1);
+		for (const { warehouse, qty } of chunks) {
+			if (warehouse) taken[warehouse] = (taken[warehouse] || 0) + qty * toDialog;
+		}
+	}
+	return taken;
 }
 
 /**

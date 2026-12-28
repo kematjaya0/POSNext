@@ -613,8 +613,18 @@
 							<MobileIcon v-else name="image" class="items-m-ph" />
 						</div>
 						<h3 class="items-m-name">
+							<!-- Before the name: the two-line clamp never cuts it off -->
+							<template v-for="label in [itemPpnLabel(item, stockStore.scope)]" :key="'ppn'">
+								<span
+									v-if="label"
+									:class="ppnBadgeMobileClass(label)"
+									:title="ppnBadgeTitle(label)"
+									:data-item="item.item_code"
+									data-test="ppn-badge"
+									>{{ label }}</span
+								>
+							</template>
 							{{ item.item_name }}
-							<span v-if="cartStore.itemHasPpn(item)" class="items-m-ppn">PPN</span>
 						</h3>
 						<p v-if="attributeText(item)" class="items-m-attrs" data-test="item-attributes">
 							{{ attributeText(item) }}
@@ -837,12 +847,19 @@
 								>
 									{{ item.item_name }}
 								</h3>
-								<span
-									v-if="cartStore.itemHasPpn(item)"
-									class="flex-shrink-0 px-1 rounded bg-blue-100 text-blue-700 text-[8px] sm:text-[9px] font-bold leading-tight"
-									:title="__('Kena PPN')"
-									>PPN</span
-								>
+								<template v-for="label in [itemPpnLabel(item, stockStore.scope)]" :key="'ppn'">
+									<span
+										v-if="label"
+										:class="[
+											'flex-shrink-0 px-1 rounded whitespace-nowrap text-[8px] sm:text-[9px] font-bold leading-tight',
+											ppnBadgeClass(label),
+										]"
+										:title="ppnBadgeTitle(label)"
+										:data-item="item.item_code"
+										data-test="ppn-badge"
+										>{{ label }}</span
+									>
+								</template>
 							</div>
 							<p
 								v-if="item.attributes"
@@ -1122,12 +1139,19 @@
 									>
 										{{ item.item_name }}
 									</div>
-									<span
-										v-if="cartStore.itemHasPpn(item)"
-										class="flex-shrink-0 px-1 rounded bg-blue-100 text-blue-700 text-[9px] sm:text-[10px] font-bold leading-tight"
-										:title="__('Kena PPN')"
-										>PPN</span
-									>
+									<template v-for="label in [itemPpnLabel(item, stockStore.scope)]" :key="'ppn'">
+										<span
+											v-if="label"
+											:class="[
+												'flex-shrink-0 px-1 rounded whitespace-nowrap text-[9px] sm:text-[10px] font-bold leading-tight',
+												ppnBadgeClass(label),
+											]"
+											:title="ppnBadgeTitle(label)"
+											:data-item="item.item_code"
+											data-test="ppn-badge"
+											>{{ label }}</span
+										>
+									</template>
 								</div>
 								<div
 									v-if="item.attributes"
@@ -1355,10 +1379,12 @@ import WarehouseAvailabilityDialog from "@/components/sale/WarehouseAvailability
 import { useItemSearchStore } from "@/stores/itemSearch";
 import { usePOSCartStore } from "@/stores/posCart";
 import { usePOSSettingsStore } from "@/stores/posSettings";
+import { useStockStore } from "@/stores/stock";
 import { useStock } from "@/composables/useStock";
 import { useDialogState } from "@/composables/useDialogState";
 import { useSearchInput } from "@/composables/useSearchInput";
 import { attributeText } from "@/composables/useItemAttributes";
+import { itemPpnLabel, ppnBadgeClass, ppnBadgeMobileClass, ppnBadgeTitle } from "@/utils/ppn";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
 import { bumpElement, flyToCart } from "@/composables/useCartFx";
@@ -1428,6 +1454,7 @@ function stockBreakdown(item) {
 }
 const settingsStore = usePOSSettingsStore();
 const cartStore = usePOSCartStore(); // PPN badge
+const stockStore = useStockStore();
 const { showWarning } = useToast();
 const { isAnyDialogOpen } = useDialogState();
 

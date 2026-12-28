@@ -97,7 +97,7 @@
 			{{
 				__("Stok kurang {0} dari jumlah {1} yang diminta.", [
 					formatQty(pick.shortfall) + (uom ? " " + uom : ""),
-					formatQty(qty),
+					formatQty(wanted),
 				])
 			}}
 		</p>
@@ -193,8 +193,12 @@
  * (nextend.cabang_lain decides). Not for a Sales Order (`orderMode`): its
  * warehouse is chosen when the goods ship.
  *
+ * `qty` is what the whole cart needs of the item and decides whether the branch
+ * covers it. `lineQty` is this line alone: what is drawn is previewed for it, from
+ * the stock the other lines (`taken`) leave.
+ *
  * `autoSelect` (add dialog): the selection follows the tier rule
- * (pickSessionWarehouse) for the current `qty` until the cashier picks a row
+ * (pickSessionWarehouse) for this line's quantity until the cashier picks a row
  * by hand. Without it (edit dialog) the row's own warehouse is kept.
  *
  * Self-hiding: renders nothing when the cashier has no more than one
@@ -227,6 +231,10 @@ const props = defineProps({
 	modelValue: { type: String, default: "" },
 	// Requested quantity in `uom` - tells whether the branch can cover it
 	qty: { type: Number, default: 0 },
+	// This line's quantity in `uom`; `qty` when not given
+	lineQty: { type: Number, default: null },
+	// Stock other cart lines of the item draw, {warehouse: qty} in `uom`
+	taken: { type: Object, default: () => ({}) },
 	autoSelect: { type: Boolean, default: false },
 	// The cart row was already pinned by hand (edit dialog)
 	manual: { type: Boolean, default: false },
@@ -302,8 +310,18 @@ const needsApproval = computed(
 const needsReason = computed(() => needsApproval.value && !props.reason.trim());
 watch(needsReason, (value) => emit("needs-reason", value), { immediate: true });
 
+const wanted = computed(() => props.lineQty ?? props.qty);
+
+// What is left for this line
+const available = computed(() =>
+	warehouses.value.map((row) => ({
+		...row,
+		stock_qty: Math.max(0, (Number(row.stock_qty) || 0) - (props.taken[row.warehouse] || 0)),
+	}))
+);
+
 const pick = computed(() =>
-	previewWarehousePick(warehouses.value, props.qty, {
+	previewWarehousePick(available.value, wanted.value, {
 		selected: props.modelValue,
 		manual: isManual.value,
 		storeStockFirst: settingsStore.storeStockFirst,
@@ -393,11 +411,11 @@ watch(
 
 function autoSelect() {
 	if (!props.autoSelect || pickedByHand.value) return;
-	const warehouse = pickSessionWarehouse(warehouses.value, props.qty);
+	const warehouse = pickSessionWarehouse(available.value, wanted.value);
 	if (warehouse && warehouse !== props.modelValue) emit("update:modelValue", warehouse);
 }
 
-watch(() => props.qty, autoSelect);
+watch(() => [props.qty, wanted.value, JSON.stringify(props.taken)], autoSelect);
 
 // The session warehouse covers the qty again under store_stock_first: a
 // branch pick is no longer allowed.

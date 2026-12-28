@@ -262,6 +262,8 @@
 												:uom="localUom"
 												:pos-profile="editItemPosProfile"
 												:qty="neededQty"
+												:line-qty="Number(localQuantity) || 0"
+												:taken="taken"
 												:manual="Boolean(localItem?.warehouse_manual)"
 												@picked-by-hand="warehousePickedByHand = $event"
 												@needs-reason="butuhAlasan = $event"
@@ -525,6 +527,7 @@ import { usePOSOffersStore } from "@/stores/posOffers";
 import { usePOSShiftStore } from "@/stores/posShift";
 import { useSerialNumberStore } from "@/stores/serialNumber";
 import { cartStockQty } from "@/utils/stockValidator";
+import { takenByWarehouse } from "@/utils/saleSplit";
 import { usePOSCartStore } from "@/stores/posCart";
 import {
 	formatCurrency as formatCurrencyUtil,
@@ -786,6 +789,17 @@ const neededQty = computed(() => {
 		Math.max(otherRows, 0) / getConversionFactorForUom(localUom.value)
 	);
 });
+
+// Where the item's other cart lines draw from
+const taken = computed(() =>
+	takenByWarehouse(
+		cartStore.invoiceItems,
+		cartStore.saleSplit?.rows,
+		localItem.value?.item_code,
+		getConversionFactorForUom(localUom.value),
+		props.item?.line_id
+	)
+);
 
 const discountTypeOptions = computed(() => [
 	{ value: "percentage", label: __("Percentage (%)") },

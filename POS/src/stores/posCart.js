@@ -1,4 +1,4 @@
-import { useInvoice } from "@/composables/useInvoice";
+import { isPlainLine, useInvoice, warehousePick } from "@/composables/useInvoice";
 import { usePOSOffersStore } from "@/stores/posOffers";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { usePOSShiftStore } from "@/stores/posShift";
@@ -18,7 +18,7 @@ import {
 import { offlineState } from "@/utils/offline/offlineState";
 import { useToast } from "@/composables/useToast";
 import { useStockStore } from "@/stores/stock";
-import { itemHasPpn } from "@/utils/ppn";
+import { chunkPpnLabel, rowPpnLabel } from "@/utils/ppn";
 import { isTintable } from "@/utils/itemAddons";
 import { call } from "@/utils/apiWrapper";
 import { defineStore } from "pinia";
@@ -113,8 +113,6 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		clearCart: clearInvoiceCart,
 		loadTaxRules,
 		setTaxChunks,
-		isTaxedCompany,
-		rowPpnQty,
 		taxOnGross,
 		setDefaultCustomer,
 		applyDiscount,
@@ -321,6 +319,13 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		})
 	);
 
+	// Chunks a row's split was made from that may name their company
+	function splitSources(item) {
+		const current = serverAllocation.value.signature === allocationRequest.value?.signature;
+		const index = invoiceItems.value.indexOf(item);
+		return (current && serverAllocation.value.rows?.[index]) || item.pos_order_chunks || [];
+	}
+
 	// What the cart shows the sale ships from - sent with the sale (or SPG
 	// order) so the server refuses it when its own allocation differs.
 	const getExpectedAllocation = () => expectedAllocation(invoiceItems.value, saleSplit.value);
@@ -420,7 +425,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 	function needsTintChoice(item) {
 		const uom = item.uom || item.stock_uom;
-		if (findPlainLine(item.item_code, uom)) return false;
+		if (findPlainLine(item.item_code, uom, warehousePick(item))) return false;
 		if (!tintedLinesOf(item.item_code, uom).length) return false;
 		return isTintable(item);
 	}
@@ -738,6 +743,9 @@ export const usePOSCartStore = defineStore("posCart", () => {
 				brand: item.brand,
 				amount: item.amount,
 				is_free_item: item.is_free_item || 0,
+				// Own lines: the server never counts them together with a warehouse twin
+				is_rate_manually_edited: item.is_rate_manually_edited || 0,
+				tinting: item.tinting ? 1 : 0,
 			})),
 		};
 	}
@@ -2377,7 +2385,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	 * @param {string} itemCode - Item code
 	 * @param {string} targetUom - Target UOM to find
 	 * @param {Object} excludeItem - Item to exclude from search
-	 * @returns {Object|undefined} Existing item or undefined
+	 * @returns {Object|undefined} Existing item with the same picked warehouse
 	 */
 	function findItemWithUom(itemCode, targetUom, excludeItem = null) {
 		// A tinted line (own job, HPP, price) is never merged into another line
@@ -2387,7 +2395,27 @@ export const usePOSCartStore = defineStore("posCart", () => {
 				item.item_code === itemCode &&
 				item.uom === targetUom &&
 				item !== excludeItem &&
-				!item.tinting
+				!item.tinting &&
+				warehousePick(item) === warehousePick(excludeItem || {})
+		);
+	}
+
+	/** Another plain line the edited plain line now matches: same item, UOM and pick. */
+	function findTwinLine(line) {
+		if (line.is_free_item || !isPlainLine(line) || line.serial_no) return undefined;
+		const normal = usePOSShiftStore().currentProfile?.selling_price_list;
+		return invoiceItems.value.find(
+			(item) =>
+				item !== line &&
+				!item.is_free_item &&
+				!item.serial_no &&
+				item.item_code === line.item_code &&
+				item.uom === line.uom &&
+				item.batch_no === line.batch_no &&
+				isPlainLine(item) &&
+				warehousePick(item) === warehousePick(line) &&
+				(item.custom_selling_price_list || normal) ===
+					(line.custom_selling_price_list || normal)
 		);
 	}
 
@@ -2483,11 +2511,28 @@ export const usePOSCartStore = defineStore("posCart", () => {
 				throw new Error("Item not found in cart");
 			}
 
+			// The session warehouse is no pick, whoever clicked it
+			const native = usePOSShiftStore().profileWarehouse;
+			const picked =
+				updates.warehouse_manual === undefined
+					? cartItem.warehouse_manual
+					: Boolean(updates.warehouse_manual) &&
+						(updates.warehouse ?? cartItem.warehouse) !== native;
+			const oldPick = warehousePick(cartItem);
+			const oldUom = cartItem.uom;
+
 			// Handle UOM change with potential merge
 			if (updates.uom && updates.uom !== cartItem.uom) {
-				const existingItem = findItemWithUom(cartItem.item_code, updates.uom, cartItem);
+				const after = {
+					...cartItem,
+					warehouse: updates.warehouse ?? cartItem.warehouse,
+					warehouse_manual: picked,
+				};
+				const existingItem = findItemWithUom(cartItem.item_code, updates.uom, after);
 				if (existingItem) {
 					const qtyToMerge = updates.quantity ?? cartItem.quantity;
+					if (updates.alasan_cabang_lain)
+						existingItem.alasan_cabang_lain = updates.alasan_cabang_lain;
 					const totalQty = mergeItems(cartItem, existingItem, qtyToMerge);
 					showSuccess(__("Merged into {0} (Total: {1})", [updates.uom, totalQty]));
 					return true;
@@ -2514,7 +2559,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 				cartItem.custom_selling_price_list = updates.custom_selling_price_list;
 			if (updates.quantity !== undefined) cartItem.quantity = updates.quantity;
 			if (updates.warehouse !== undefined) cartItem.warehouse = updates.warehouse;
-			if (updates.warehouse_manual) cartItem.warehouse_manual = true;
+			if (updates.warehouse_manual !== undefined) cartItem.warehouse_manual = picked;
 			if (updates.alasan_cabang_lain !== undefined)
 				cartItem.alasan_cabang_lain = updates.alasan_cabang_lain;
 			if (updates.discount_percentage !== undefined)
@@ -2549,6 +2594,13 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			}
 
 			recalculateItem(cartItem);
+			// Only an edit that moved the line can make it the same as another one
+			const moved = oldPick !== warehousePick(cartItem) || oldUom !== cartItem.uom;
+			const twin = moved && findTwinLine(cartItem);
+			if (twin) {
+				if (cartItem.alasan_cabang_lain) twin.alasan_cabang_lain = cartItem.alasan_cabang_lain;
+				mergeItems(cartItem, twin, cartItem.quantity);
+			}
 			rebuildIncrementalCache();
 			showCartSuccess(__("{0} updated", [cartItem.item_name]));
 			return true;
@@ -3099,8 +3151,14 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		clearPendingItem,
 		loadTaxRules,
 		taxOnGross,
-		rowPpnQty,
-		itemHasPpn: (item) => itemHasPpn(item, stockStore.scope, isTaxedCompany),
+		rowPpnLabel: (item) =>
+			rowPpnLabel(
+				item,
+				saleSplit.value.rows.get(saleRowKey(item)),
+				stockStore.scope,
+				splitSources(item)
+			),
+		chunkPpnLabel: (item, chunk) => chunkPpnLabel(chunk, stockStore.scope, splitSources(item)),
 		submitInvoice,
 		applyDiscountToCart,
 		removeDiscountFromCart,

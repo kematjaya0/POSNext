@@ -31,6 +31,14 @@ export function isPlainLine(line) {
 	return !line.tinting && line.is_rate_manually_edited !== 1;
 }
 
+/**
+ * The warehouse picked by hand for a line, "" without a pick. Plain cans of one
+ * item + UOM share a line only when this is the same.
+ */
+export function warehousePick(row) {
+	return (row.warehouse_manual && row.warehouse) || "";
+}
+
 /** Same line key of two rows of one item: item + UOM. */
 function sameItemUom(line, itemCode, uom) {
 	return line.item_code === itemCode && (line.uom || line.stock_uom) === uom;
@@ -308,10 +316,14 @@ export function useInvoice() {
 		);
 	}
 
-	/** The line plain cans of the item + UOM are added onto, if there is one. */
-	function findPlainLine(itemCode, uom) {
+	/** The line plain cans of the item + UOM + picked warehouse are added onto, if any. */
+	function findPlainLine(itemCode, uom, pick = "") {
 		return invoiceItems.value.find(
-			(i) => i.item_code === itemCode && i.uom === uom && isPlainLine(i)
+			(i) =>
+				i.item_code === itemCode &&
+				i.uom === uom &&
+				isPlainLine(i) &&
+				warehousePick(i) === pick
 		);
 	}
 
@@ -338,9 +350,9 @@ export function useInvoice() {
 	}
 
 	/**
-	 * Add `quantity` of an item. One line per item + UOM, except that a tinted can
-	 * (own machine job, HPP tinta and price) never shares a line with plain cans or
-	 * with another job. `options.into`: the line_id of a tinted line of the item
+	 * Add `quantity` of an item. One line per item + UOM + warehouse picked by hand
+	 * (warehousePick), except that a tinted can (own machine job, HPP tinta and
+	 * price) never shares a line with plain cans or with another job. `options.into`: the line_id of a tinted line of the item
 	 * adds onto that line only (same colour again); "new" always starts a new line
 	 * (loading saved invoices, "another colour").
 	 * @returns {Object|null} the line the quantity went to, null when the asked
@@ -355,9 +367,7 @@ export function useInvoice() {
 			);
 			if (!existingItem) return null;
 		} else if (options.into !== "new") {
-			existingItem = invoiceItems.value.find(
-				(i) => i.item_code === item.item_code && i.uom === itemUom && isPlainLine(i)
-			);
+			existingItem = findPlainLine(item.item_code, itemUom, warehousePick(item));
 		}
 
 		if (existingItem) {
@@ -387,6 +397,7 @@ export function useInvoice() {
 				existingItem.quantity += quantity;
 			}
 			existingItem.keterangan = mergeKeterangan(existingItem.keterangan, item.keterangan);
+			if (item.alasan_cabang_lain) existingItem.alasan_cabang_lain = item.alasan_cabang_lain;
 			recalculateItem(existingItem);
 
 			// Update cache incrementally (new values - old values)
@@ -874,24 +885,6 @@ export function useInvoice() {
 		const total = [...qtyByCompany.values()].reduce((sum, qty) => sum + qty, 0);
 		if (!total) return [{ company: taxCompany.value, share: 1 }];
 		return [...qtyByCompany].map(([company, qty]) => ({ company, share: qty / total }));
-	}
-
-	/** Whether a company's sales template charges tax (PPN): the PKP companies. */
-	function isTaxedCompany(company) {
-		const rate = taxRatesByCompany.value[company];
-		return Boolean(rate && rate.included + rate.added > 0);
-	}
-
-	/**
-	 * Qty of a row billed to a taxed company, for the cart's PPN badge.
-	 * @returns {{taxed: number, total: number}}
-	 */
-	function rowPpnQty(item) {
-		const total = Number(item.quantity) || 0;
-		const share = rowTaxShares(item)
-			.filter(({ company }) => isTaxedCompany(company))
-			.reduce((sum, part) => sum + part.share, 0);
-		return { taxed: Math.round(share * total * 1000) / 1000, total };
 	}
 
 	/**
@@ -1852,6 +1845,11 @@ export function useInvoice() {
 				item.pos_order_row = true;
 				item.pos_order_terms_locked = Boolean(order.approval_status);
 			}
+			// A row the server allocates again keeps the warehouse the SPG picked
+			if ((editable || item.pos_order_short) && row.gudang_pilihan) {
+				item.warehouse = row.gudang_pilihan;
+				item.warehouse_manual = true;
+			}
 			if (row.addon_key && addonsByKey[row.addon_key]) {
 				item.addon_key = row.addon_key;
 				item.addons = addonsByKey[row.addon_key];
@@ -2095,8 +2093,6 @@ export function useInvoice() {
 		setDefaultCustomer,
 		loadTaxRules,
 		setTaxChunks,
-		isTaxedCompany,
-		rowPpnQty,
 		taxOnGross,
 		recalculateItem,
 		rebuildIncrementalCache,

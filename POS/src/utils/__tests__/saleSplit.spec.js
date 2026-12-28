@@ -9,6 +9,7 @@ import {
 	previewWarehousePick,
 	saleRowKey,
 	splitSubmissionItems,
+	takenByWarehouse,
 	transferByCompany,
 } from "../saleSplit";
 
@@ -254,6 +255,89 @@ describe("splitSubmissionItems", () => {
 			],
 			["BISC", [["A", 5, 10]]],
 		]);
+	});
+});
+
+describe("lines of one item with their own warehouse", () => {
+	const lines = () => [
+		row({ quantity: 8 }),
+		row({ quantity: 5, warehouse: "UTAMA - BISC", warehouse_manual: true }),
+	];
+	const stockA = () => ({ "UTAMA - MJP": 6, "UTAMA - BISC": 6 });
+	const chunks = (rows, storeStockFirst) => {
+		const split = previewSaleSplit(rows, scope, stockA, { storeStockFirst });
+		return rows.map((r) =>
+			split.rows.get(saleRowKey({ ...r, line_id: r.line_id })).map((c) => [c.warehouse, c.qty])
+		);
+	};
+	const withIds = () => lines().map((r, i) => ({ ...r, line_id: `L${i}` }));
+
+	it("draws an honoured pick before the lines above it", () => {
+		expect(chunks(withIds(), false)).toEqual([
+			[
+				["UTAMA - MJP", 7],
+				["UTAMA - BISC", 1],
+			],
+			[["UTAMA - BISC", 5]],
+		]);
+	});
+
+	it("keeps cart order when the store must run out first", () => {
+		expect(chunks(withIds(), true)).toEqual([
+			[
+				["UTAMA - MJP", 6],
+				["UTAMA - BISC", 2],
+			],
+			[
+				["UTAMA - MJP", 1],
+				["UTAMA - BISC", 4],
+			],
+		]);
+	});
+
+	it("draws an outside pick first even with store_stock_first on, results in cart order", () => {
+		const rows = [
+			row({ line_id: "L0", item_code: "B", quantity: 2 }),
+			row({
+				line_id: "L1",
+				item_code: "B",
+				quantity: 9,
+				warehouse: "LUAR - MJP",
+				warehouse_manual: true,
+			}),
+		];
+		const split = previewSaleSplit(rows, scope, () => ({ "LUAR - MJP": 3, "UTAMA - BISC": 5 }), {
+			storeStockFirst: true,
+		});
+		expect([...split.rows.keys()]).toEqual(["L0|0", "L1|0"]);
+		expect(split.rows.get("L1|0").map((c) => [c.warehouse, c.qty])).toEqual([
+			["LUAR - MJP", 3],
+			["UTAMA - BISC", 5],
+			["UTAMA - MJP", 1],
+		]);
+		expect(split.rows.get("L0|0").map((c) => [c.warehouse, c.qty])).toEqual([["UTAMA - MJP", 2]]);
+	});
+});
+
+describe("takenByWarehouse", () => {
+	const rows = [
+		row({ line_id: "L0", quantity: 2, conversion_factor: 10, uom: "Dus" }),
+		row({ line_id: "L1", quantity: 5, warehouse: "UTAMA - BISC" }),
+		row({ line_id: "L2", item_code: "B", quantity: 9 }),
+	];
+	const split = new Map([
+		["L0|0", [{ warehouse: "UTAMA - MJP", qty: 1 }, { warehouse: "UTAMA - BISC", qty: 1 }]],
+	]);
+
+	it("adds up what the item's lines draw, in the dialog UOM", () => {
+		expect(takenByWarehouse(rows, split, "A", 5)).toEqual({
+			"UTAMA - MJP": 2,
+			"UTAMA - BISC": 3,
+		});
+	});
+
+	it("leaves out the line being edited", () => {
+		expect(takenByWarehouse(rows, split, "A", 1, "L0")).toEqual({ "UTAMA - BISC": 5 });
 	});
 });
 
@@ -528,5 +612,68 @@ describe("two cart lines of one item (a tinted mix and plain cans)", () => {
 			["L2", 5, "J2"],
 		]);
 		expect(cv.map((r) => [r.line_id, r.qty])).toEqual([["L2", 5]]);
+	});
+});
+
+describe("stock no warehouse has (short)", () => {
+	const PT = "UTAMA - MJP";
+	const CV = "UTAMA - BISC";
+	const chunksOf = (rows, options) => {
+		const split = previewSaleSplit(rows, scope, stockOf, options);
+		return rows.map((r) => split.rows.get(saleRowKey(r)).map((c) => [c.warehouse, c.qty, c.short || 0]));
+	};
+
+	it("marks the part booked on the empty store, keeping the allocation itself", () => {
+		const rows = [row({ item_code: "B", quantity: 7 })];
+		expect(chunksOf(rows)).toEqual([[[PT, 2, 2], [CV, 5, 0]]]);
+		expect(expectedAllocation(rows, previewSaleSplit(rows, scope, stockOf))).toEqual([
+			["B", PT, 2],
+			["B", CV, 5],
+		]);
+	});
+
+	it("marks only what exceeds the store's own stock", () => {
+		expect(chunksOf([row({ quantity: 32 })])).toEqual([[[PT, 22, 2], [CV, 10, 0]]]);
+	});
+
+	it("marks nothing when the stock is enough", () => {
+		expect(chunksOf([row({ quantity: 30 })])).toEqual([[[PT, 20, 0], [CV, 10, 0]]]);
+	});
+
+	it("counts two lines of one item against the same stock", () => {
+		const rows = [
+			row({ item_code: "B", quantity: 4, line_id: "x" }),
+			row({ item_code: "B", quantity: 3, line_id: "y" }),
+		];
+		expect(chunksOf(rows)).toEqual([[[CV, 4, 0]], [[PT, 2, 2], [CV, 1, 0]]]);
+	});
+
+	it("marks the server's allocation the same way", () => {
+		const allocation = [[{ warehouse: PT, qty: 2 }, { warehouse: CV, qty: 5 }]];
+		expect(chunksOf([row({ item_code: "B", quantity: 7 })], { allocation })).toEqual([
+			[[PT, 2, 2], [CV, 5, 0]],
+		]);
+		expect(allocation[0][0]).toEqual({ warehouse: PT, qty: 2 });
+	});
+
+	it("counts whole units of a UOM that cannot be split", () => {
+		const short = (whole_uom) =>
+			chunksOf([row({ quantity: 3, uom: "Dus", conversion_factor: 15 })], {
+				allocation: [[{ warehouse: PT, qty: 3, whole_uom }]],
+			})[0][0][2];
+		expect(short(true)).toBe(2);
+		expect(short(false)).toBeCloseTo(3 - 20 / 15);
+	});
+
+	it("leaves unknown stock, non-stock items and locked order rows alone", () => {
+		expect(chunksOf([row({ item_code: "TAK-ADA", quantity: 3 })])).toEqual([[[PT, 3, 0]]]);
+		expect(chunksOf([row({ item_code: "B", quantity: 9, is_stock_item: 0 })])[0][0][2]).toBe(0);
+		const locked = row({ item_code: "B", quantity: 9, pos_order_row: "r1" });
+		expect(chunksOf([locked])).toEqual([[[PT, 9, 0]]]);
+	});
+
+	it("marks a Sales Order shortfall too", () => {
+		const rows = [row({ item_code: "B", quantity: 7 })];
+		expect(chunksOf(rows, { orderMode: true, orderCompanyOf: () => "BISC CV" })).toEqual([[[CV, 7, 2]]]);
 	});
 });

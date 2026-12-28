@@ -31,8 +31,8 @@ leftover) and what still remains is always cash change to the customer (no tick 
 Customer credit (``customer_credit_dict``) is shared per invoice, the invoice's
 own company first, and saved on each draft by ``pos_next_split_credit``.
 
-The cart side stays one row per item + UOM; only the submitted payload is
-split here, so promotions keep working on the whole basket.
+The cart side keeps one row per item + UOM + warehouse picked by hand; the
+submitted payload is split here, after promotions ran on the whole basket.
 """
 
 import json
@@ -150,12 +150,15 @@ def _allocate_rows(items, profile):
 	Whatever the branch cannot cover stays on the first warehouse, where the
 	usual stock validation reports it.
 
-	The cart keeps one row per item + UOM, so a hand-picked branch warehouse
-	cannot pin the whole row - it would carry qty the cashier added from the
-	session warehouse too. It only moves to the front of the order, and not
-	even that while store_stock_first is on. A hand-picked warehouse outside
-	the branch always goes first: the customer wants the goods from there. What
-	it lacks spills to the branch, and a remaining shortfall stays on the branch.
+	The cart keeps one row per item + UOM + hand-picked warehouse. A picked
+	branch warehouse moves to the front of its row's order, and not even that
+	while store_stock_first is on. A hand-picked warehouse outside the branch
+	always goes first: the customer wants the goods from there. What it lacks
+	spills to the branch, and a remaining shortfall stays on the branch.
+
+	Rows whose pick is honoured draw first, so a row above them cannot take that
+	stock (saleSplit.js previewSaleSplit does the same). The result keeps the
+	input order.
 	"""
 	_validate_sale_warehouses(profile, items)
 	scope = get_session_scope(profile)
@@ -169,7 +172,6 @@ def _allocate_rows(items, profile):
 	candidates = [row for row in items if _is_auto_allocated(row, branch)]
 	if not candidates:
 		return
-	candidate_ids = {id(row) for row in candidates}
 
 	item_codes = list({row["item_code"] for row in candidates})
 	stock = get_session_stock(item_codes, profile)
@@ -178,11 +180,13 @@ def _allocate_rows(items, profile):
 	store_first = store_stock_first(profile.name)
 
 	remaining = {code: dict((stock.get(code) or {}).get("stock_by_warehouse") or {}) for code in item_codes}
-	allocated = []
-	for row in items:
-		if id(row) not in candidate_ids:
-			allocated.append(row)
-			continue
+
+	def honoured(row):
+		picked = row.get("warehouse")
+		return bool(cint(row.get("warehouse_manual")) and picked and (not store_first or picked not in branch))
+
+	chunks = {}
+	for row in sorted(candidates, key=lambda row: not honoured(row)):
 		order = order_by_item[row["item_code"]]
 		picked = row.get("warehouse")
 		manual = cint(row.get("warehouse_manual"))
@@ -194,9 +198,10 @@ def _allocate_rows(items, profile):
 			remaining[row["item_code"]].setdefault(picked, flt(by_outside.get(picked)))
 		if outside or (manual and not store_first):
 			order = [picked] + [warehouse for warehouse in order if warehouse != picked]
-		allocated.extend(
-			_split_row(row, order, remaining[row["item_code"]], whole_uoms, shortfall_to=shortfall_to)
+		chunks[id(row)] = _split_row(
+			row, order, remaining[row["item_code"]], whole_uoms, shortfall_to=shortfall_to
 		)
+	allocated = [chunk for row in items for chunk in chunks.get(id(row), [row])]
 	# Add ons ship (and bill) with their base row's first chunk.
 	base_warehouse = {
 		row["custom_addon_key"]: row.get("warehouse") for row in allocated if row.get("custom_addon_key")
@@ -217,7 +222,8 @@ def _validate_sale_warehouses(profile, items):
 def preview_allocation(pos_profile, items):
 	"""Where ``_allocate_rows`` ships each cart row from, for the cart to show
 	before the sale is paid: ``[[{"warehouse", "qty"}, ...], ...]`` per row of
-	``items``, in order."""
+	``items``, in order. ``whole_uom``: the row's UOM cannot be split, so the cart
+	counts what a warehouse lacks in whole units."""
 	profile = frappe.get_cached_doc("POS Profile", pos_profile)
 	items = [dict(row, _row=index) for index, row in enumerate(frappe.parse_json(items) or [])]
 	result = [[] for _ in items]
@@ -231,6 +237,7 @@ def preview_allocation(pos_profile, items):
 		)
 	)
 	abbr = dict(frappe.get_all("Company", fields=["name", "abbr"], as_list=True))
+	whole_uoms = set(frappe.get_all("UOM", filters={"must_be_whole_number": 1}, pluck="name"))
 	for row in items:
 		warehouse = row.get("warehouse")
 		result[row["_row"]].append(
@@ -239,6 +246,7 @@ def preview_allocation(pos_profile, items):
 				"qty": flt(row.get("qty")),
 				"company": company.get(warehouse),
 				"abbr": abbr.get(company.get(warehouse)),
+				"whole_uom": row.get("uom") in whole_uoms,
 			}
 		)
 	return result

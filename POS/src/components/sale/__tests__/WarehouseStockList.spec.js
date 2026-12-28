@@ -99,4 +99,29 @@ describe("WarehouseStockList", () => {
 		expect(split.find('[data-test="outside-hint"]').text()).toContain("persetujuan Kepala Toko");
 		expect(button(split, "UTAMA").attributes("disabled")).toBeUndefined();
 	});
+
+	it("previews this line's quantity against the stock the other lines leave", async () => {
+		const wrapper = await open([row("LONTAR", "native", 5), row("UTAMA", "outside", 2)], {
+			qty: 2,
+			lineQty: 1,
+			taken: { UTAMA: 1 },
+			modelValue: "UTAMA",
+			manual: true,
+		});
+		expect(wrapper.text()).not.toContain("Diambil dari");
+		expect(wrapper.emitted("pick-stock").at(-1)).toEqual([1]);
+		// The other branch is still asked about: the item total (2) is covered here
+		expect(wrapper.find('[data-test="cabang-lain"]').exists()).toBe(true);
+
+		await wrapper.setProps({ taken: { UTAMA: 2 } });
+		expect(wrapper.text()).toContain("Diambil dari: LONTAR 1 Dus");
+	});
+
+	it("auto-selects by this line's quantity, after what other lines took", async () => {
+		const wrapper = await open(
+			[row("LONTAR", "native", 3), row("LONTAR CV", "branch", 4)],
+			{ qty: 5, lineQty: 2, taken: { LONTAR: 2 }, modelValue: "", autoSelect: true }
+		);
+		expect(wrapper.emitted("update:modelValue").at(-1)).toEqual(["LONTAR CV"]);
+	});
 });

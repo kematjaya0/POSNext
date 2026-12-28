@@ -9,11 +9,14 @@ rolled back by the caller (nothing here commits).
 
 import json
 import unittest
+from contextlib import contextmanager
 
 import frappe
 from frappe.utils import flt, nowdate
 
-from pos_next.api.invoices import _merge_duplicate_pricing_rows, apply_offers
+from pos_next.api.invoices import _merge_duplicate_pricing_rows, _share_line_offer, apply_offers
+from pos_next.data_test import satuan_uji
+from pos_next.pos_next.doctype.pos_coupon.pos_coupon import apply_coupon_discount
 
 BASE = "_PNXT_TEST_BASE_TINT"
 PRICE = 100000.0
@@ -90,7 +93,7 @@ class TestOffersCountAllLinesOfAnItem(unittest.TestCase):
 					"item_code": BASE,
 					"item_name": "Base Tint Test",
 					"item_group": frappe.db.get_value("Item Group", {"is_group": 0}, "name"),
-					"stock_uom": "Nos",
+					"stock_uom": satuan_uji(),
 					"is_stock_item": 1,
 				}
 			)
@@ -115,7 +118,7 @@ class TestOffersCountAllLinesOfAnItem(unittest.TestCase):
 			"item_code": BASE,
 			"qty": qty,
 			"rate": rate,
-			"uom": "Nos",
+			"uom": satuan_uji(),
 			"warehouse": self.ctx.warehouse,
 			"conversion_factor": 1,
 			"price_list_rate": PRICE,
@@ -166,6 +169,77 @@ class TestOffersCountAllLinesOfAnItem(unittest.TestCase):
 			.name
 		)
 
+	def _other_warehouse(self):
+		return frappe.db.get_value(
+			"Warehouse",
+			{"company": self.ctx.company, "is_group": 0, "disabled": 0, "name": ["!=", self.ctx.warehouse]},
+		)
+
+	def _free_rule(self, title, **extra):
+		existing = frappe.db.get_value("Pricing Rule", {"title": title}, "name")
+		if existing:
+			return existing
+		doc = {
+			"doctype": "Pricing Rule",
+			"title": title,
+			"selling": 1,
+			"company": self.ctx.company,
+			"currency": self.ctx.currency,
+			"valid_from": nowdate(),
+			"priority": "1",
+			"apply_on": "Item Code",
+			"items": [{"item_code": BASE}],
+			"price_or_product_discount": "Product",
+			"same_item": 1,
+			"free_qty": 1,
+			"min_qty": 2,
+			**extra,
+		}
+		return frappe.get_doc(doc).insert(ignore_permissions=True).name
+
+	@contextmanager
+	def _only_rule(self, make):
+		"""Two active rules for one item is a conflict, and the class keeps its rows."""
+		frappe.db.savepoint("only_rule")
+		try:
+			frappe.db.set_value("Pricing Rule", {"title": ["like", "_PNXT_TEST_%"]}, "disable", 1)
+			rule = make()
+			frappe.db.set_value("Pricing Rule", rule, "disable", 0)
+			frappe.clear_cache(doctype="Pricing Rule")
+			yield rule
+		finally:
+			frappe.db.rollback(save_point="only_rule")
+			frappe.clear_cache(doctype="Pricing Rule")
+
+	def _given(self, resp):
+		"""(rupiah off the lines, free rows)."""
+		return (
+			sum(flt(i.get("discount_amount")) for i in resp["items"]),
+			sorted((f["item_code"], flt(f["qty"])) for f in resp.get("free_items") or []),
+		)
+
+	def test_lines_of_two_warehouses_give_the_same_as_one_line(self):
+		other = self._other_warehouse()
+		two = [self._line(1), dict(self._line(1), warehouse=other)]
+		rules = {
+			"price": self._rule,
+			"free": lambda: self._free_rule("_PNXT_TEST_Free2"),
+			"recursive": lambda: self._free_rule(
+				"_PNXT_TEST_Recursive2", is_recursive=1, recurse_for=1, min_qty=0
+			),
+		}
+		for name, make in rules.items():
+			with self.subTest(name), self._only_rule(make) as rule:
+				split = self._offers(rule, two)
+				whole = self._offers(rule, [self._line(2)])
+				self.assertEqual(self._given(split), self._given(whole))
+				self.assertNotEqual(self._given(whole), (0, []))
+				self.assertEqual([i["warehouse"] for i in split["items"]], [self.ctx.warehouse, other])
+				self.assertEqual([flt(i["qty"]) for i in split["items"]], [1, 1])
+				# no line is given away more than it sells
+				for item in split["items"]:
+					self.assertLessEqual(flt(item.get("discount_amount")), PRICE)
+
 	def test_two_lines_of_one_cart_reach_the_threshold_together(self):
 		resp = self._offers(self._rule(), [self._line(1, 185000), self._line(1, 210000)])
 		pcts = [flt(item.get("discount_percentage")) for item in resp["items"]]
@@ -198,6 +272,57 @@ class TestOffersCountAllLinesOfAnItem(unittest.TestCase):
 			sum(flt(i.get("discount_amount")) for i in split["items"]),
 			flt(whole["items"][0].get("discount_amount")),
 		)
+
+
+class TestCouponOnSplitLines(unittest.TestCase):
+	def test_two_lines_get_the_same_coupon_as_one_line(self):
+		def line(qty, warehouse):
+			return {
+				"item_code": BASE,
+				"qty": qty,
+				"rate": PRICE,
+				"price_list_rate": PRICE,
+				"amount": qty * PRICE,
+				"warehouse": warehouse,
+			}
+
+		for discount in (
+			{"discount_type": "Percentage", "discount_percentage": 10},
+			{"discount_type": "Amount", "discount_amount": 25000},
+			{"discount_type": "Percentage", "discount_percentage": 50, "max_amount": 30000},
+		):
+			with self.subTest(**discount):
+				coupon = frappe._dict(apply_on="Net Total", **discount)
+				split = apply_coupon_discount(coupon, 2 * PRICE, items=[line(1, "W1"), line(1, "W2")])
+				whole = apply_coupon_discount(coupon, 2 * PRICE, items=[line(2, "W1")])
+				self.assertEqual(split["discount"], whole["discount"])
+				self.assertGreater(whole["discount"], 0)
+
+
+class TestSplitBackFreeUnits(unittest.TestCase):
+	"""One logical line's answer shared back over its warehouse lines."""
+
+	def share(self, qtys, **offer):
+		members = [frappe._dict(item_code=BASE, qty=qty, warehouse=f"W{i}") for i, qty in enumerate(qtys)]
+		line = frappe._dict(item_code=BASE, qty=sum(qtys), price_list_rate=100, **offer)
+		rows = _share_line_offer(line, members)
+		return [(r.qty, r.get("free_qty") or 0, r.discount_amount) for r in rows]
+
+	def test_free_unit_goes_to_a_line_that_still_sells_one(self):
+		self.assertEqual(
+			self.share([2, 1], free_qty=1, discount_amount=100, discount_source="free_item"),
+			[(2, 1, 100), (1, 0, 0)],
+		)
+
+	def test_no_line_is_given_away_whole_the_discount_is_shared(self):
+		self.assertEqual(
+			self.share([1, 1], free_qty=1, discount_amount=100, discount_source="free_item"),
+			[(1, 0, 50), (1, 0, 50)],
+		)
+
+	def test_plain_amount_is_prorated_and_adds_up(self):
+		rows = self.share([1, 1, 1], discount_amount=100, discount_percentage=0)
+		self.assertAlmostEqual(sum(r[2] for r in rows), 100)
 
 
 if __name__ == "__main__":

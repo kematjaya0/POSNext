@@ -194,3 +194,22 @@ describe("InvoiceCart - variant values", () => {
 		expect(w.findAll("[data-test='cart-item-attributes']").map((p) => p.text())).toEqual(["Merah · 25 KG"]);
 	});
 });
+
+// One-warehouse branch: no split preview, yet two lines of one item need a name
+describe("InvoiceCart - two lines of one item", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		cartStore = usePOSCartStore();
+	});
+
+	it("names each line's warehouse without a split preview", () => {
+		const line = (line_id, warehouse) => ({
+			line_id, item_code: "X", item_name: "Cat X", quantity: 1, uom: "Nos", rate: 1000, warehouse,
+		});
+		cartStore.invoiceItems = [line("L1", "Toko - PT"), line("L2", "Gudang B - PT")];
+		const w = mountCart({ items: cartStore.invoiceItems });
+		const titles = ["Toko - PT", "Gudang B - PT"].map((name) => w.find(`li[title="${name}"], [title="${name}"]`));
+		expect(titles.every((found) => found.exists())).toBe(true);
+		w.unmount();
+	});
+});

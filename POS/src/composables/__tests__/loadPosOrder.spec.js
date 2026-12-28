@@ -200,3 +200,55 @@ describe("loadPosOrder with variant rows", () => {
 		]);
 	});
 });
+
+// One line per warehouse the SPG picked (plan 2026-12-28)
+describe("loadPosOrder: gudang pilihan per baris", () => {
+	const line = (line_id, warehouse, extra = {}) => ({
+		item_code: "X", qty: 1, uom: "Nos", warehouse, price_list_rate: 100, rate: 100, line_id,
+		...extra,
+	});
+	const ORDER_AB = {
+		name: "SPO-261228-0001",
+		items: [line("L1", "A"), line("L2", "B", { gudang_pilihan: "B" })],
+	};
+	const load = (order, options) => {
+		setActivePinia(createPinia());
+		const invoice = useInvoice();
+		invoice.loadPosOrder(order, options);
+		return invoice.invoiceItems.value;
+	};
+	const summary = (rows) =>
+		rows.map((r) => [r.warehouse, r.quantity, Boolean(r.warehouse_manual)]);
+
+	it("cashier: two lines, submitted as the order locked them", () => {
+		const rows = load(ORDER_AB);
+		expect(summary(rows)).toEqual([
+			["A", 1, false],
+			["B", 1, false],
+		]);
+		expect(rows.map((r) => r.pos_order_chunks)).toEqual([
+			[{ warehouse: "A", qty: 1 }],
+			[{ warehouse: "B", qty: 1 }],
+		]);
+	});
+
+	it("reopened order keeps the two lines and the pick", () => {
+		expect(summary(load(ORDER_AB, { editable: true }))).toEqual([
+			["A", 1, false],
+			["B", 1, true],
+		]);
+	});
+
+	it("a short row keeps its pick, not the warehouse of its first chunk", () => {
+		const rows = load({
+			name: "SPO-1",
+			items: [line("L1", "A", { gudang_pilihan: "B", kurang_stok: 1 })],
+		});
+		expect(summary(rows)).toEqual([["B", 1, true]]);
+	});
+
+	it("an order without the field loads as before", () => {
+		const items = [line("L1", "A", { kurang_stok: 1 })];
+		expect(summary(load({ name: "SPO-1", items }))).toEqual([["A", 1, false]]);
+	});
+});

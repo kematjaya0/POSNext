@@ -499,14 +499,27 @@ body.pos-mobile-ui .phone-brand {
 body.pos-mobile-ui .phone-brand :is(.ring-blue-300, input, textarea) {
 	--tw-ring-color: #dc4c31;
 }
+body.pos-mobile-ui .ppn-badge-tax {
+	background-color: #fbedea;
+	color: #b83a23;
+}
 body.pos-mobile-ui .items-mobile .items-m-ppn {
-	margin-inline-start: 4px;
+	margin-inline-end: 4px;
 	padding: 0 4px;
 	border-radius: 4px;
 	background: #fbedea;
 	color: #b83a23;
 	font-size: 9px;
 	font-weight: 700;
+	white-space: nowrap;
+}
+body.pos-mobile-ui .items-mobile .items-m-ppn--non {
+	background: #e5e7eb;
+	color: #374151;
+}
+body.pos-mobile-ui .items-mobile .items-m-ppn--mix {
+	background: #f3e8ff;
+	color: #7e22ce;
 }
 body.pos-mobile-ui .items-mobile .items-m-stock {
 	margin: 4px 0 0;

@@ -195,6 +195,8 @@
 						:uom="selectedOption?.uom"
 						:pos-profile="posProfile"
 						:qty="neededQty"
+						:line-qty="Number(quantity) || 0"
+						:taken="taken"
 						auto-select
 						@warehouse-stock="selectedWarehouseStock = $event"
 						@picked-by-hand="warehouseManual = $event"
@@ -409,6 +411,7 @@ import TranslatedHTML from "../common/TranslatedHTML.vue";
 import WarehouseStockList from "./WarehouseStockList.vue";
 import { usePOSCartStore } from "@/stores/posCart";
 import { cartStockQty } from "@/utils/stockValidator";
+import { takenByWarehouse } from "@/utils/saleSplit";
 import { offlineState } from "@/utils/offline/offlineState";
 import { getCachedVariants, cacheItems } from "@/utils/offline/items";
 
@@ -458,6 +461,16 @@ const neededQty = computed(
 			(Number(selectedOption.value?.conversion_factor) || 1)
 );
 
+// Where the cart's lines of the item already draw from
+const taken = computed(() =>
+	takenByWarehouse(
+		cartStore.invoiceItems,
+		cartStore.saleSplit?.rows,
+		props.item?.item_code,
+		selectedOption.value?.conversion_factor
+	)
+);
+
 // The variant already chosen in the item list
 const attributeEntries = computed(() => Object.entries(props.item?.attributes || {}));
 
@@ -495,11 +508,12 @@ const stockWarning = computed(() => {
 		null;
 	if (availableStock === null) return null;
 
-	// The cart keeps one row per item + UOM, so the warehouses must cover what
-	// the cart already holds as well
-	if (neededQty.value > availableStock) {
+	// pickStock already leaves out what other lines draw; a single warehouse's
+	// stock must also cover what the cart holds
+	const wanted = pickStock.value === null ? neededQty.value : Number(quantity.value) || 0;
+	if (wanted > availableStock) {
 		return __("Requested quantity ({0}) exceeds available stock ({1})", [
-			neededQty.value,
+			wanted,
 			Math.floor(availableStock),
 		]);
 	}

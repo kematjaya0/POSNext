@@ -338,7 +338,7 @@ class TestAllocateRows(unittest.TestCase):
 	"""The cart keeps one row per item + UOM: 2 sabun added from the store and
 	2 picked by hand from the other warehouse arrive as one row of 4."""
 
-	def allocate(self, rows, store_first=False, stock=None):
+	def allocate(self, rows, store_first=False, stock=None, outside=None):
 		stock = stock or {"TOKO": 2, "GUDANG": 10}
 		with (
 			# Territory restrictions are covered by nextend's integration tests.
@@ -349,8 +349,28 @@ class TestAllocateRows(unittest.TestCase):
 				return_value={"branch": ["TOKO", "GUDANG"], "native": "TOKO"},
 			),
 			patch.object(
-				split_invoice, "get_session_stock", return_value={"SABUN": {"stock_by_warehouse": stock}}
+				split_invoice,
+				"get_session_stock",
+				return_value={"SABUN": {"stock_by_warehouse": stock, "outside_by_warehouse": outside or {}}},
 			),
+			patch.object(
+				split_invoice, "_warehouse_order", side_effect=lambda code, branch, native: ["TOKO", "GUDANG"]
+			),
+			patch.object(split_invoice, "store_stock_first", return_value=store_first),
+			patch.object(split_invoice.frappe, "get_all", return_value=[]),
+		):
+			_allocate_rows(rows, SimpleNamespace(name="Kasir"))
+		return [(r["warehouse"], r["qty"]) for r in rows]
+
+	def allocate_with(self, rows, stock, store_first):
+		with (
+			patch.object(split_invoice, "_validate_sale_warehouses"),
+			patch.object(
+				split_invoice,
+				"get_session_scope",
+				return_value={"branch": ["TOKO", "GUDANG"], "native": "TOKO"},
+			),
+			patch.object(split_invoice, "get_session_stock", stock),
 			patch.object(
 				split_invoice, "_warehouse_order", side_effect=lambda code, branch, native: ["TOKO", "GUDANG"]
 			),
@@ -377,14 +397,55 @@ class TestAllocateRows(unittest.TestCase):
 
 	def test_hand_picked_warehouse_outside_the_branch_is_kept(self):
 		rows = [self.row(warehouse="LUAR", warehouse_manual=1)]
-		self.assertEqual(self.allocate(rows), [("LUAR", 4)])
+		self.assertEqual(self.allocate(rows, outside={"LUAR": 10}), [("LUAR", 4)])
 
-	def test_hand_picked_warehouse_outside_the_branch_supplies_what_the_store_cannot(self):
+	def test_hand_picked_warehouse_outside_the_branch_goes_before_the_store(self):
 		rows = [self.row(qty=3, warehouse="LUAR", warehouse_manual=1)]
 		self.assertEqual(
-			self.allocate(rows, store_first=True, stock={"TOKO": 2, "GUDANG": 0}),
-			[("TOKO", 2), ("LUAR", 1)],
+			self.allocate(rows, store_first=True, stock={"TOKO": 2, "GUDANG": 0}, outside={"LUAR": 1}),
+			[("LUAR", 1), ("TOKO", 2)],
 		)
+
+	def two_lines(self, auto_qty=8, picked_qty=5, picked="GUDANG"):
+		return [
+			self.row(qty=auto_qty, warehouse="TOKO"),
+			self.row(qty=picked_qty, warehouse=picked, warehouse_manual=1),
+		]
+
+	def test_honoured_pick_draws_before_the_auto_row_above_it(self):
+		rows = self.two_lines()
+		self.assertEqual(
+			self.allocate(rows, stock={"TOKO": 6, "GUDANG": 6}),
+			[("TOKO", 7), ("GUDANG", 1), ("GUDANG", 5)],
+		)
+
+	def test_store_stock_first_keeps_cart_order(self):
+		rows = self.two_lines()
+		self.assertEqual(
+			self.allocate(rows, store_first=True, stock={"TOKO": 6, "GUDANG": 6}),
+			[("TOKO", 6), ("GUDANG", 2), ("TOKO", 1), ("GUDANG", 4)],
+		)
+
+	def test_pick_short_of_stock_spills_before_the_auto_row_draws(self):
+		rows = self.two_lines(auto_qty=2, picked_qty=5)
+		self.assertEqual(
+			self.allocate(rows, stock={"TOKO": 6, "GUDANG": 3}),
+			[("TOKO", 2), ("GUDANG", 3), ("TOKO", 2)],
+		)
+
+	def test_outside_pick_draws_first_even_with_store_stock_first(self):
+		rows = self.two_lines(auto_qty=2, picked_qty=5, picked="LUAR")
+		with patch.object(
+			split_invoice,
+			"get_session_stock",
+			return_value={
+				"SABUN": {"stock_by_warehouse": {"TOKO": 4}, "outside_by_warehouse": {"LUAR": 3}}
+			},
+		) as stock:
+			self.assertEqual(
+				self.allocate_with(rows, stock, store_first=True),
+				[("TOKO", 2), ("LUAR", 3), ("TOKO", 2)],
+			)
 
 	def test_short_order_row_is_allocated_but_locked_order_row_stays(self):
 		from pos_next.api.split_invoice import _allocate_short_order_rows

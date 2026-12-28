@@ -3902,19 +3902,16 @@ async function handleShiftClosed() {
 
 /**
  * Add to cart and point the row at one session warehouse. The cart keeps one
- * row per item + UOM. A warehouse the cashier picked by hand (`manual`) pins
- * the whole row; otherwise the row is spread over the branch warehouses on
- * submit (saleSplit.js preview, split_invoice.py decides) and `warehouse` is
- * just the tier rule's pick for the row's new total.
+ * row per item + UOM + warehouse picked by hand (`manual`), so two picks are two
+ * rows; a click on the session warehouse is no pick. A row is spread over the
+ * branch warehouses on submit (saleSplit.js preview, split_invoice.py decides);
+ * without a pick `warehouse` is just the tier rule's choice for the new total.
  */
 function addItemToSessionWarehouse(item, qty, autoAdd, warehouse = null, manual = false) {
 	const factor = Number(item.conversion_factor) || 1;
 	const uom = item.uom || item.stock_uom;
-	// Plain cans join the plain line; a tinted line has its own warehouse pick
-	const existing = cartStore.findPlainLine(item.item_code, uom);
-	const keepPinned = !manual && existing?.warehouse_manual;
+	const picked = manual && warehouse !== shiftStore.profileWarehouse;
 	const target =
-		(keepPinned && existing.warehouse) ||
 		warehouse ||
 		pickSessionWarehouse(
 			Object.entries(item.stock_by_warehouse || {}).map(([name, stockQty]) => ({
@@ -3934,18 +3931,15 @@ function addItemToSessionWarehouse(item, qty, autoAdd, warehouse = null, manual 
 		: item;
 
 	const row = cartStore.addItem(
-		{ ...stockItem, warehouse: target, ...(manual ? { warehouse_manual: true } : {}) },
+		{ ...stockItem, warehouse: target, warehouse_manual: picked },
 		qty,
 		autoAdd,
 		shiftStore.currentProfile
 	);
 
 	// null: the cashier is asked "same colour or another" first (the dialog adds it)
+	// The row it went to has the same pick, so its picked warehouse stays
 	if (row && target) row.warehouse = target;
-	if (row && manual) {
-		row.warehouse_manual = true;
-		row.alasan_cabang_lain = item.alasan_cabang_lain || "";
-	}
 }
 
 function handleItemSelected(item, autoAdd = false) {

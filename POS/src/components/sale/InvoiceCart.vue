@@ -1137,17 +1137,20 @@
 									>
 										{{ item.item_name }}
 									</h4>
-									<!-- PPN: the row's stock bills to a taxed (PKP) company -->
-									<template v-for="ppn in [cartStore.rowPpnQty(item)]" :key="'ppn'">
+									<!-- Which nota: with a warehouse panel each of its lines says it -->
+									<template
+										v-for="label in [rowAllocation(item) ? null : cartStore.rowPpnLabel(item)]"
+										:key="'ppn'"
+									>
 										<span
-											v-if="ppn.taxed > 0"
-											class="inline-flex items-center px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded-full text-[9px] font-bold flex-shrink-0"
-											:title="
-												ppn.taxed < ppn.total
-													? __('PPN: {0} dari {1}', [ppn.taxed, ppn.total])
-													: __('Kena PPN')
-											"
-											>PPN</span
+											v-if="label"
+											:class="[
+												'inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold whitespace-nowrap flex-shrink-0',
+												ppnBadgeClass(label),
+											]"
+											:title="ppnBadgeTitle(label)"
+											data-test="ppn-badge"
+											>{{ label }}</span
 										>
 									</template>
 									<!-- GWP / Free Item Badge -->
@@ -1231,8 +1234,8 @@
 							</p>
 
 							<!-- Single Row: Quantity Counter, UOM, Price & Total -->
-							<div class="cart-line flex items-center justify-between gap-1.5">
-								<div class="cart-line-main flex items-center gap-1.5">
+							<div class="cart-line flex flex-wrap items-center justify-between gap-1.5">
+								<div class="cart-line-main flex flex-wrap items-center gap-1.5 min-w-0">
 									<!-- Quantity Counter -->
 									<!-- For serial items, show serial badge with edit button -->
 									<div
@@ -1453,7 +1456,7 @@
 									</div>
 
 									<!-- Price -->
-									<div class="cart-price flex flex-col items-end">
+									<div class="cart-price flex flex-col items-end whitespace-nowrap">
 										<span
 											v-if="
 												item.is_already_discounted &&
@@ -1470,7 +1473,7 @@
 								</div>
 
 								<!-- Item Total -->
-								<div class="cart-line-total text-end flex-shrink-0">
+								<div class="cart-line-total text-end flex-shrink-0 ms-auto whitespace-nowrap">
 									<div
 										class="text-xs sm:text-sm font-bold text-blue-600 leading-none"
 									>
@@ -1511,27 +1514,42 @@
 											<path d="M3 8v8l9 5 9-5V8" />
 											<path d="M12 13v8" />
 										</svg>
-										{{ __("Diambil dari {0} gudang", [parts.length]) }}
+										{{ allocationTitle(parts) }}
 									</div>
 									<div
 										class="mt-1 ms-1.5 ps-2.5 border-s-2 border-slate-300 flex flex-col gap-1"
 									>
 										<div
 											v-for="part in parts"
-											:key="part.warehouse"
+											:key="part.key"
 											class="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs"
-											:title="part.warehouse"
+											:title="part.isShort ? part.name : part.warehouse"
+											:data-test="part.isShort ? 'short-part' : 'ppn-part'"
 										>
 											<span
 												:class="[
 													'w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0',
-													part.isStore
-														? 'bg-blue-100 text-blue-700'
-														: 'bg-orange-100 text-orange-700',
+													part.isShort
+														? 'bg-red-100 text-red-700'
+														: part.isStore
+															? 'bg-blue-100 text-blue-700'
+															: 'bg-orange-100 text-orange-700',
 												]"
 											>
 												<svg
-													v-if="part.isStore"
+													v-if="part.isShort"
+													class="w-3 h-3"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="2"
+													viewBox="0 0 24 24"
+												>
+													<path d="M12 3l10 18H2L12 3z" />
+													<path d="M12 10v4" />
+													<path d="M12 17.5v.01" />
+												</svg>
+												<svg
+													v-else-if="part.isStore"
 													class="w-3 h-3"
 													fill="none"
 													stroke="currentColor"
@@ -1555,34 +1573,56 @@
 													<path d="M7 17h10" />
 												</svg>
 											</span>
-											<span
-												:class="[
-													'truncate min-w-0 font-semibold',
-													part.isStore ? 'text-blue-900' : 'text-orange-900',
-												]"
-												>{{ part.name }}</span
-											>
-											<span
-												v-if="part.isStore || part.abbr"
-												:class="[
-													'text-[9px] sm:text-[10px] font-bold rounded px-1.5 py-px flex-shrink-0',
-													part.isStore
-														? 'bg-blue-100 text-blue-700'
-														: 'bg-orange-100 text-orange-800',
-												]"
-												>{{ part.isStore ? __("TOKO") : part.abbr }}</span
-											>
-											<span class="flex-1" />
+											<!-- Name above its tags: the badge must not squeeze the name out -->
+											<div class="flex-1 min-w-0">
+												<span
+													:class="[
+														'block truncate font-semibold',
+														part.isShort
+															? 'text-red-700'
+															: part.isStore
+																? 'text-blue-900'
+																: 'text-orange-900',
+													]"
+													>{{ part.name }}</span
+												>
+												<span class="flex flex-wrap items-center gap-1">
+													<span
+														v-if="!part.isShort && (part.isStore || part.abbr)"
+														:class="[
+															'text-[9px] sm:text-[10px] font-bold rounded px-1.5 py-px whitespace-nowrap',
+															part.isStore
+																? 'bg-blue-100 text-blue-700'
+																: 'bg-orange-100 text-orange-800',
+														]"
+														>{{ part.isStore ? __("TOKO") : part.abbr }}</span
+													>
+													<span
+														v-if="part.ppn"
+														:class="[
+															'inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold whitespace-nowrap',
+															ppnBadgeClass(part.ppn),
+														]"
+														:title="ppnBadgeTitle(part.ppn)"
+														data-test="ppn-badge"
+														>{{ part.ppn }}</span
+													>
+												</span>
+											</div>
 											<span
 												:class="[
 													'flex-shrink-0 font-bold rounded-full border px-2 py-px',
-													part.isStore
-														? 'bg-blue-50 border-blue-200 text-blue-700'
-														: 'bg-orange-50 border-orange-200 text-orange-700',
+													part.isShort
+														? 'bg-red-50 border-red-200 text-red-700'
+														: part.isStore
+															? 'bg-blue-50 border-blue-200 text-blue-700'
+															: 'bg-orange-50 border-orange-200 text-orange-700',
 												]"
 												>{{ part.qty }} {{ item.uom || item.stock_uom }}</span
 											>
-											<span class="flex-shrink-0 w-20 sm:w-24 text-end text-slate-600">{{
+											<span
+												class="flex-shrink-0 min-w-[5rem] sm:min-w-[6rem] whitespace-nowrap text-end text-slate-600"
+												>{{
 												formatCurrency(part.amount)
 											}}</span>
 										</div>
@@ -1969,6 +2009,7 @@ import { isOffline } from "@/utils/offline";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { addonKey, hasAvailableAddons, isTintable } from "@/utils/itemAddons";
 import { saleRowKey } from "@/utils/saleSplit";
+import { ppnBadgeClass, ppnBadgeTitle } from "@/utils/ppn";
 import { approvalReasonLabel, otherBranchNote } from "@/utils/salesApproval";
 import { FeatherIcon } from "frappe-ui";
 
@@ -2016,13 +2057,25 @@ const splitGroups = computed(() => {
 // session (toko) warehouse - shown in a panel under the row, one line per
 // warehouse; qty and delete stay on the row
 function rowAllocation(item) {
-	const chunks = cartStore.saleSplit.rows.get(saleRowKey(item));
-	if (!chunks?.length) return null;
 	const native = cartStore.saleSplit.native;
-	if (chunks.length === 1 && chunks[0].warehouse === native) return null;
+	// Two lines of one item are told apart by their warehouse, the store's too
+	const twins =
+		!item.is_free_item &&
+		cartStore.invoiceItems.filter((i) => !i.is_free_item && i.item_code === item.item_code)
+			.length > 1;
+	// Without a split preview (one-warehouse branch) a twin still names its warehouse
+	const chunks =
+		cartStore.saleSplit.rows.get(saleRowKey(item)) ||
+		(twins &&
+			(item.pos_order_chunks ||
+				(item.warehouse && [{ warehouse: item.warehouse, qty: item.quantity }])));
+	if (!chunks?.length) return null;
+	if (chunks.length === 1 && chunks[0].warehouse === native && !chunks[0].short && !twins)
+		return null;
 	const total = chunks.reduce((sum, c) => sum + c.qty, 0) || 1;
 	const amount = item.amount || item.rate * item.quantity || 0;
-	return chunks.map((c) => ({
+	const part = (c, qty, extra) => ({
+		key: c.warehouse,
 		warehouse: c.warehouse,
 		// "Toko Utama - CGNU" -> "Toko Utama"; the company shows as its own tag.
 		// An order shortfall on a company outside the branch has no warehouse yet.
@@ -2033,9 +2086,29 @@ function rowAllocation(item) {
 				: c.warehouse,
 		abbr: c.abbr,
 		isStore: c.warehouse === native,
-		qty: Number.isInteger(c.qty) ? c.qty : Number(c.qty).toFixed(2),
-		amount: (amount * c.qty) / total,
-	}));
+		ppn: cartStore.chunkPpnLabel(item, c),
+		qty: Number.isInteger(qty) ? qty : Number(qty).toFixed(2),
+		amount: (amount * qty) / total,
+		...extra,
+	});
+	const parts = [];
+	const short = [];
+	for (const c of chunks) {
+		// Qty the warehouse does not have is not taken from it: its own line, last.
+		// One without a warehouse already reads "Dipesan ke ...".
+		const missing = c.warehouse ? Math.min(c.short || 0, c.qty) : 0;
+		if (c.qty - missing > 1e-6) parts.push(part(c, c.qty - missing));
+		if (missing)
+			short.push(
+				part(c, missing, { key: `short|${c.warehouse}`, isShort: true, name: __("Stok kurang") })
+			);
+	}
+	return [...parts, ...short];
+}
+
+function allocationTitle(parts) {
+	const sources = parts.filter((part) => !part.isShort && part.warehouse).length;
+	return sources ? __("Diambil dari {0} gudang", [sources]) : __("Stok belum ada di gudang");
 }
 
 const settingsStore = usePOSSettingsStore(); // Pinia store for POS settings

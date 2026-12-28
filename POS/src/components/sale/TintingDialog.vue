@@ -7,7 +7,17 @@
 					<span class="text-gray-500"> · {{ item.warehouse }}</span>
 				</div>
 
-				<label class="flex flex-col gap-1 text-sm text-start">
+				<div v-if="hint?.daftar_warna" class="flex flex-col gap-1 text-sm text-start">
+					<span class="font-medium text-gray-700">{{ hint.label }}</span>
+					<WarnaPicker
+						:model-value="job"
+						:label="hint.label"
+						:item-code="item.item_code"
+						:warehouse="item.warehouse"
+						@update:model-value="setJob"
+					/>
+				</div>
+				<label v-else class="flex flex-col gap-1 text-sm text-start">
 					<span class="font-medium text-gray-700">{{
 						hint?.label || __("No. Job Mesin")
 					}}</span>
@@ -85,6 +95,7 @@
 </template>
 
 <script setup>
+import WarnaPicker from "@/components/sale/WarnaPicker.vue";
 import { formatAmountInput, parseAmountInput } from "@/utils/amountInput";
 import { call } from "@/utils/apiWrapper";
 import { JENIS_TINTA, getAvailableAddons, isOpenPriceItem } from "@/utils/itemAddons";
@@ -159,6 +170,11 @@ function setRate(event) {
 	event.target.value = rate.value;
 }
 
+function setJob(value) {
+	job.value = value;
+	error.value = "";
+}
+
 function setHpp(event) {
 	hpp.value = formatAmountInput(event.target.value);
 	event.target.value = hpp.value;
@@ -207,7 +223,9 @@ async function save() {
 		return;
 	}
 	if (!code || !(total > 0)) {
-		error.value = __("No. job mesin dan HPP tinta (lebih dari 0) wajib diisi.");
+		error.value = hint.value?.daftar_warna
+			? __("Warna dan HPP tinta (lebih dari 0) wajib diisi.")
+			: __("No. job mesin dan HPP tinta (lebih dari 0) wajib diisi.");
 		return;
 	}
 	const name = props.item.item_name || props.item.item_code;

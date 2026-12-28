@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const call = vi.fn();
 vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }));
@@ -234,5 +234,125 @@ describe("TintingDialog: job refused on the spot", () => {
 
 	it("leaves it to the server when the hint could not be loaded", async () => {
 		expect((await tryJob("J1", { hint: null })).saved).toEqual({ job: "J1", hpp_tinta: 5000 });
+	});
+});
+
+describe("TintingDialog: colour list", () => {
+	const HINT = { brand: "A", label: "Warna", daftar_warna: true, pengait_unik: false };
+	const WARNA = ["Lenkote N10 006 (Rustic Look)", "Lenkote N10 007 (Ash)"];
+
+	beforeEach(() => {
+		call.mockReset();
+		globalThis.__tanpaTinta = false;
+		globalThis.__ = (s) => s;
+		vi.useFakeTimers();
+		call.mockImplementation(async (method, args) => {
+			if (method.endsWith("job_hint")) return HINT;
+			const words = args.cari.toUpperCase().split(/\s+/).filter(Boolean);
+			return {
+				warna: WARNA.filter((w) => words.every((word) => w.toUpperCase().includes(word))),
+				ada_lagi: false,
+			};
+		});
+	});
+
+	afterEach(() => vi.useRealTimers());
+
+	async function openPicker(tinting = null) {
+		const wrapper = await open(tinting);
+		await flushPromises();
+		return { wrapper, input: wrapper.find("[data-test=tinting-job]") };
+	}
+
+	async function type(input, text) {
+		await input.setValue(text);
+		await vi.advanceTimersByTimeAsync(300);
+		await flushPromises();
+	}
+
+	const options = (wrapper) => wrapper.findAll("[data-test=warna-pilihan]").map((o) => o.text());
+
+	it("searches by code or name and saves the picked colour", async () => {
+		const { wrapper, input } = await openPicker();
+		expect(input.attributes("role")).toBe("combobox");
+		await input.trigger("focus");
+		await type(input, "rustic");
+		expect(call).toHaveBeenLastCalledWith("nextend.tinting_import.api.cari_warna", {
+			item_code: "BASE",
+			warehouse: "W1",
+			cari: "rustic",
+		});
+		expect(options(wrapper)).toEqual([WARNA[0]]);
+		await wrapper.find("[data-test=warna-pilihan]").trigger("click");
+		expect(input.element.value).toBe(WARNA[0]);
+		expect(wrapper.find("[data-test=warna-luar]").exists()).toBe(false);
+		await hppInput(wrapper).setValue("5000");
+		expect(await save(wrapper)).toEqual({ job: WARNA[0], hpp_tinta: 5000 });
+	});
+
+	it("does not warn while matches are still listed", async () => {
+		const { wrapper, input } = await openPicker();
+		await input.trigger("focus");
+		await type(input, "n10");
+		expect(wrapper.find("[data-test=warna-luar]").exists()).toBe(false);
+		await input.trigger("keydown", { key: "Escape" });
+		expect(wrapper.find("[data-test=warna-luar]").exists()).toBe(true);
+	});
+
+	it("picks with the keyboard", async () => {
+		const { input } = await openPicker();
+		await input.trigger("focus");
+		await type(input, "n10");
+		await input.trigger("keydown", { key: "ArrowDown" });
+		await input.trigger("keydown", { key: "Enter" });
+		expect(input.element.value).toBe(WARNA[1]);
+		expect(input.attributes("aria-expanded")).toBe("false");
+	});
+
+	it("closes only the list on Escape", async () => {
+		const { input } = await openPicker();
+		await input.trigger("focus");
+		await input.trigger("keydown", { key: "Escape" });
+		expect(input.attributes("aria-expanded")).toBe("false");
+	});
+
+	it("keeps a colour outside the list, with a warning", async () => {
+		const { wrapper, input } = await openPicker();
+		await input.trigger("focus");
+		await type(input, "Merah Sendiri");
+		expect(wrapper.find("[data-test=warna-luar]").exists()).toBe(true);
+		await hppInput(wrapper).setValue("5000");
+		expect(await save(wrapper)).toEqual({ job: "Merah Sendiri", hpp_tinta: 5000 });
+	});
+
+	it("does not warn about a saved colour of the list", async () => {
+		const { wrapper, input } = await openPicker({ job: WARNA[1].toUpperCase(), hpp_tinta: 100 });
+		await flushPromises();
+		expect(input.element.value).toBe(WARNA[1].toUpperCase());
+		expect(wrapper.find("[data-test=warna-luar]").exists()).toBe(false);
+	});
+
+	it("still takes free text when the search fails", async () => {
+		const { wrapper, input } = await openPicker();
+		call.mockRejectedValue(new Error("offline"));
+		await input.trigger("focus");
+		await type(input, "Apa Saja");
+		expect(wrapper.find("[data-test=warna-luar]").exists()).toBe(false);
+		await hppInput(wrapper).setValue("5000");
+		expect(await save(wrapper)).toEqual({ job: "Apa Saja", hpp_tinta: 5000 });
+	});
+
+	it("asks for the colour and the HPP", async () => {
+		const { wrapper } = await openPicker();
+		await hppInput(wrapper).setValue("5000");
+		expect(await save(wrapper)).toBeUndefined();
+		expect(wrapper.find("[data-test=tinting-error]").text()).toContain("Warna");
+	});
+
+	it("shows no list for a brand without one", async () => {
+		call.mockResolvedValue({ label: "No. Job Mesin", daftar_warna: false, pengait_unik: true });
+		const { wrapper, input } = await openPicker();
+		expect(input.attributes("role")).toBeUndefined();
+		expect(wrapper.find("[data-test=warna-daftar]").exists()).toBe(false);
 	});
 });

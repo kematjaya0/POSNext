@@ -154,7 +154,10 @@ declare module 'vue' {
     TutupShiftDaftar: typeof import('./src/components/sale/TutupShiftDaftar.vue')['default']
     TutupSoDaftar: typeof import('./src/components/sale/TutupSoDaftar.vue')['default']
     UserMenu: typeof import('./src/components/common/UserMenu.vue')['default']
+    VideoDaftar: typeof import('./src/components/sale/VideoDaftar.vue')['default']
+    VideoDokumentasi: typeof import('./src/components/sale/VideoDokumentasi.vue')['default']
     WarehouseAvailabilityDialog: typeof import('./src/components/sale/WarehouseAvailabilityDialog.vue')['default']
     WarehouseStockList: typeof import('./src/components/sale/WarehouseStockList.vue')['default']
+    WarnaPicker: typeof import('./src/components/sale/WarnaPicker.vue')['default']
   }
 }

@@ -253,12 +253,14 @@
 					</div>
 				</div>
 
-				<FotoDokumentasi
+				<VideoDokumentasi
 					v-if="brand"
-					v-model="foto"
-					:judul="__('Foto saat menuang ({0}/{1})', [foto.length, MAKS_FOTO])"
-					:maks="MAKS_FOTO"
-					@error="(pesan) => (error = pesan)"
+					v-model="video"
+					v-model:sibuk="merekam"
+					:judul="__('Video saat menuang ({0}/{1})', [video.length, MAKS_VIDEO])"
+					:maks="MAKS_VIDEO"
+					:aktif="active"
+					:mobile="mobile"
 				/>
 
 				<div
@@ -269,8 +271,8 @@
 					<div class="text-sm">
 						<div v-if="dipilih.length" class="font-semibold text-[#36414C]">{{ ringkasan }}</div>
 						<div v-else class="text-[#5F6B78]">{{ __("Ketuk Tambah pada tinta yang dituang.") }}</div>
-						<div v-if="dipilih.length && !fotoSiap.length" class="text-xs text-[#B45309]">
-							{{ __("Lampirkan minimal 1 foto saat menuang.") }}
+						<div v-if="dipilih.length && halangan" class="text-xs text-[#B45309]" data-test="halangan">
+							{{ halangan }}
 						</div>
 						<div class="text-xs text-[#5F6B78]">{{ __("Stok dipotong setelah disetujui Auditor.") }}</div>
 					</div>
@@ -296,8 +298,8 @@
 							{{ ringkasan }}
 						</div>
 						<div v-else class="text-gray-500">{{ __("Ketuk tinta yang dituang.") }}</div>
-						<div v-if="dipilih.length && !fotoSiap.length" class="text-xs text-orange-600">
-							{{ __("Lampirkan minimal 1 foto saat menuang.") }}
+						<div v-if="dipilih.length && halangan" class="text-xs text-orange-600" data-test="halangan">
+							{{ halangan }}
 						</div>
 						<div class="text-xs text-gray-500">{{ __("Stok dipotong setelah disetujui Auditor.") }}</div>
 					</div>
@@ -322,8 +324,8 @@ import { call } from "@/utils/apiWrapper";
 import { Button, FeatherIcon } from "frappe-ui";
 import { computed, reactive, ref, watch } from "vue";
 import MobileSpinner from "@/components/mobile/MobileSpinner.vue";
-import FotoDokumentasi from "./FotoDokumentasi.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";
+import VideoDokumentasi from "./VideoDokumentasi.vue";
 
 const METHOD = "nextend.tuang_tinta";
 const KOSONG = {
@@ -332,7 +334,7 @@ const KOSONG = {
 	Batal: "Tidak ada tuang yang batal.",
 };
 
-const MAKS_FOTO = 5;
+const MAKS_VIDEO = 3;
 
 const STATUS_MOBILE = [
 	{ value: "Baru", label: "Menunggu" },
@@ -360,7 +362,8 @@ const brand = ref("");
 const tinta = ref([]);
 const gudangList = ref([]);
 const gudang = ref("");
-const foto = ref([]);
+const video = ref([]);
+const merekam = ref(false);
 const qty = reactive({});
 const saving = ref(false);
 const error = ref("");
@@ -372,10 +375,17 @@ const dipilih = computed(() => tinta.value.filter((row) => qty[row.item_code]));
 const gudangLabel = computed(() => gudangList.value.find((row) => row.warehouse === gudang.value)?.label || gudang.value);
 // Angka saldo kanister hanya dikirim server ke penyetuju cabang; SPG cukup tanda "Hampir habis".
 const tampilSaldo = computed(() => tinta.value.some(ada));
-const fotoSiap = computed(() => foto.value.filter((row) => row.name));
-const bisaAjukan = computed(
-	() => dipilih.value.length > 0 && fotoSiap.value.length > 0 && !foto.value.some((row) => row.uploading)
-);
+const videoSiap = computed(() => video.value.filter((row) => row.name));
+// Alasan Ajukan belum bisa, selain belum memilih tinta.
+const halangan = computed(() => {
+	if (merekam.value) return __("Selesaikan atau batalkan rekaman dulu.");
+	if (video.value.some((row) => row.uploading)) return __("Tunggu video selesai diunggah.");
+	if (video.value.some((row) => row.error)) {
+		return __("Ada video yang gagal diunggah. Ketuk Coba lagi, atau hapus videonya.");
+	}
+	return videoSiap.value.length ? "" : __("Rekam minimal 1 video saat menuang.");
+});
+const bisaAjukan = computed(() => dipilih.value.length > 0 && !halangan.value);
 const ringkasan = computed(() => {
 	const perUom = {};
 	const isiPerSatuan = {};
@@ -561,11 +571,11 @@ async function ajukan() {
 			brand: brand.value,
 			items: JSON.stringify(dipilih.value.map((row) => ({ item_code: row.item_code, qty_kemasan: qty[row.item_code] }))),
 			client_request_id: requestId,
-			foto: JSON.stringify(fotoSiap.value.map((row) => row.name)),
+			video: JSON.stringify(videoSiap.value.map((row) => row.name)),
 		});
 		requestId = newRequestId();
 		kosongkanPilihan();
-		foto.value = [];
+		video.value = [];
 		notice.value = __("Permohonan {0} terkirim, menunggu persetujuan Auditor.", [name]);
 		mode.value = "daftar";
 		if (status.value === "Baru") await muatDaftar();

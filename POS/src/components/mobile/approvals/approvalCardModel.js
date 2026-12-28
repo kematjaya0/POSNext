@@ -9,7 +9,7 @@ import { otherBranchNote } from "@/utils/salesApproval"
 // model = {
 //   id, jenis, title, time, subject, amount, amountText, meta, snippet, chips[{text,tone}],
 //   kartu[{key,label,value,sub,note,tone: emphasis|ok|danger|''}] (ringkasan angka), facts[{label,value}], paragraphs[{text,tone}], sections[{title, collapsible, lines[{title,sub,right,tone,note}]}],
-//   fotos[], notice:{text,tone}|null,
+//   fotos[], videos?[] (tuang tinta), notice:{text,tone}|null,
 //   approve: {label}|null, reject: {label, title, confirmLabel, placeholder, required}|null,
 //   choice: boolean (Dikembalikan / Dititip must be picked), confirmApprove: {title,message,label}|null,
 //   rincian: boolean (the sheet loads the price lines), opname: boolean (Periksa first)
@@ -130,6 +130,7 @@ const MODELS = {
 				},
 			],
 			fotos: row.foto || [],
+			videos: row.video || [],
 			approve: row.bisa_setujui ? { label: __("Setujui") } : null,
 			reject: row.bisa_batal
 				? {

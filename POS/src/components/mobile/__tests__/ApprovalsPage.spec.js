@@ -138,6 +138,13 @@ describe("ApprovalsPage (phone)", () => {
 		expect(w.find("[data-test='detail-foto'] a").attributes("href")).toBe("/files/a.jpg")
 	})
 
+	it("detail sheet tuang tinta memutar video bukti", async () => {
+		const w = await mountPage("tuang_tinta", [{ ...TUANG, foto: [], video: ["/private/files/a.mp4"] }])
+		await openCard(w, "TT-1")
+		expect(w.find("[data-test='detail-video'] video").attributes("src")).toBe("/private/files/a.mp4#t=0.1")
+		expect(w.find("[data-test='detail-foto']").exists()).toBe(false)
+	})
+
 	it("batal_nota detail shows nota, barang, stock comparison and the keterangan", async () => {
 		const w = await mountPage("batal_nota", [BATAL])
 		await openCard(w, "BN-1")

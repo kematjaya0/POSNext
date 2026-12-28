@@ -26,7 +26,7 @@
 				:class="mobile ? 'rounded-2xl border border-[#ECEEF1] bg-white p-4 text-[#36414C]' : 'px-3 py-3'"
 				:data-test="`tuang-${doc.name}`"
 			>
-				<!-- HP: satu kolom - judul + status, daftar tinta, keterangan, foto + nomor -->
+				<!-- HP: satu kolom - judul + status, daftar tinta, keterangan, bukti + nomor -->
 				<template v-if="mobile">
 					<div class="flex items-start justify-between gap-3">
 						<div class="min-w-0">
@@ -71,6 +71,7 @@
 						</div>
 						<div v-if="doc.alasan_batal">{{ __("Alasan: {0}", [doc.alasan_batal]) }}</div>
 					</div>
+					<VideoDaftar class="mt-3" :video="doc.video" />
 					<div class="mt-3 flex items-end justify-between gap-3">
 						<div class="min-w-0 flex-1"><FotoDaftar :foto="doc.foto" /></div>
 						<span class="shrink-0 text-xs tabular-nums text-[#5F6B78]">{{ doc.name }}</span>
@@ -107,6 +108,7 @@
 							{{ shortName(row.item_name, doc.brand) }}
 							<span class="font-semibold">{{ row.qty_kemasan }} {{ row.uom }}</span>
 						</span>
+						<VideoDaftar :video="doc.video" />
 						<FotoDaftar :foto="doc.foto" />
 					</div>
 					<div
@@ -207,6 +209,7 @@ import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
 import { formatJam } from "@/utils/formatJam";
 import FotoDaftar from "./FotoDaftar.vue";
+import VideoDaftar from "./VideoDaftar.vue";
 
 defineProps({
 	items: { type: Array, default: () => [] },

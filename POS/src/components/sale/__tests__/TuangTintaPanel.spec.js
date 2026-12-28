@@ -15,7 +15,7 @@ vi.mock("frappe-ui", () => ({
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
 import TuangTintaPanel from "@/components/sale/TuangTintaPanel.vue";
-import { lampirkanFoto, mockUpload } from "./fotoUpload.js";
+import { mockKamera, mockUnggah, rekamVideo } from "./videoMock.js";
 
 const M = "nextend.tuang_tinta";
 // Penyetuju menerima angka saldo; SPG hanya tanda hampir_habis (server tidak mengirim saldo_kanister).
@@ -151,12 +151,13 @@ describe("TuangTintaPanel", () => {
 
 	it("ajukan memakai id permintaan yang sama saat dikirim ulang, lalu kembali ke daftar", async () => {
 		respond();
-		mockUpload();
+		mockKamera();
+		mockUnggah();
 		const wrapper = await mountPanel({ defaultWarehouse: "Toko - BISC" });
 		await bukaForm(wrapper);
 		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
 		await wrapper.find('[data-test="pilih-PRP-BLUE"]').find('button[aria-label="Tambah"]').trigger("click");
-		await lampirkanFoto(wrapper, 2);
+		await rekamVideo(wrapper, 2);
 
 		call.mockImplementationOnce(async () => {
 			throw new Error("Jaringan putus");
@@ -174,7 +175,8 @@ describe("TuangTintaPanel", () => {
 		expect(sends[0][1].client_request_id).toBe(sends[1][1].client_request_id);
 		expect(JSON.parse(sends[1][1].items)).toEqual([{ item_code: "PRP-BLUE", qty_kemasan: 2 }]);
 		expect(sends[1][1].warehouse).toBe("Toko - BISC");
-		expect(JSON.parse(sends[1][1].foto)).toEqual(["FILE-1", "FILE-2"]);
+		expect(JSON.parse(sends[1][1].video)).toEqual(["FILE-1", "FILE-2"]);
+		expect(sends[1][1].foto).toBeUndefined();
 		expect(wrapper.find('[data-test="tuang-notice"]').text()).toContain("TT-0002 terkirim");
 		expect(wrapper.find('[data-test="daftar-tuang"]').exists()).toBe(true);
 	});
@@ -205,44 +207,89 @@ describe("TuangTintaPanel", () => {
 		expect(wrapper.find('[data-test="gudang-tunggal"]').text()).toBe("Ambil dari gudang Toko (CV · BISC)");
 	});
 
-	it("ajukan baru aktif setelah ada foto, foto bisa dihapus, maksimal 5", async () => {
+	it("ajukan menunggu video: alasan tertulis saat belum ada, merekam, mengunggah, dan gagal", async () => {
 		respond();
-		mockUpload();
+		mockKamera();
+		const unggahan = mockUnggah({ tahan: true });
 		const wrapper = await mountPanel();
 		await bukaForm(wrapper);
 		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
 		const ajukan = () => wrapper.find('[data-test="ajukan-tuang"]').element;
+		const halangan = () => wrapper.find('[data-test="halangan"]').text();
 		expect(ajukan().disabled).toBe(true);
-		expect(wrapper.find('[data-test="ringkasan"]').text()).toContain("minimal 1 foto");
-
-		await lampirkanFoto(wrapper);
-		expect(ajukan().disabled).toBe(false);
-		await wrapper.find('[data-test="foto-0"] button').trigger("click");
-		expect(ajukan().disabled).toBe(true);
-
-		await lampirkanFoto(wrapper, 7);
-		expect(wrapper.findAll('[data-test^="foto-"]')).toHaveLength(5);
+		expect(halangan()).toBe("Rekam minimal 1 video saat menuang.");
 		expect(wrapper.find('[data-test="input-foto"]').exists()).toBe(false);
+		expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+
+		await wrapper.find('[data-test="rekam"]').trigger("click");
+		await flushPromises();
+		expect(halangan()).toBe("Selesaikan atau batalkan rekaman dulu.");
+		await wrapper.find('[data-test="mulai"]').trigger("click");
+		await wrapper.find('[data-test="berhenti"]').trigger("click");
+		await flushPromises();
+		expect(halangan()).toBe("Tunggu video selesai diunggah.");
+		expect(ajukan().disabled).toBe(true);
+
+		unggahan[0].jawab(500);
+		await flushPromises();
+		expect(halangan()).toBe("Ada video yang gagal diunggah. Ketuk Coba lagi, atau hapus videonya.");
+		expect(ajukan().disabled).toBe(true);
+
+		await wrapper.find('[data-test="coba-lagi"]').trigger("click");
+		unggahan[1].jawab(200);
+		await flushPromises();
+		expect(wrapper.find('[data-test="halangan"]').exists()).toBe(false);
+		expect(ajukan().disabled).toBe(false);
+
+		await wrapper.find('[data-test="hapus-video"]').trigger("click");
+		expect(ajukan().disabled).toBe(true);
 	});
 
-	it("foto gagal diunggah: pesan tampil dan foto tidak ikut", async () => {
+	it("video yang sudah direkam tidak hilang saat form ditutup lalu dibuka lagi", async () => {
 		respond();
-		mockUpload({ gagal: true });
+		mockKamera();
+		mockUnggah();
+		const wrapper = await mountPanel();
+		await bukaForm(wrapper);
+		await rekamVideo(wrapper);
+		await wrapper.find('[data-test="kembali"]').trigger("click");
+		await bukaForm(wrapper);
+		expect(wrapper.find('[data-test="video-0"]').exists()).toBe(true);
+	});
+
+	it("penolakan server tampil apa adanya dan video tetap ada untuk dikirim lagi", async () => {
+		respond();
+		mockKamera();
+		mockUnggah();
 		const wrapper = await mountPanel();
 		await bukaForm(wrapper);
 		await wrapper.find('[data-test="tinta-PRP-BLUE"]').trigger("click");
-		await lampirkanFoto(wrapper);
-		expect(wrapper.find('[data-test="tuang-error"]').text()).toContain("Foto gagal diunggah");
-		expect(wrapper.find('[data-test="foto-0"]').exists()).toBe(false);
-		expect(wrapper.find('[data-test="ajukan-tuang"]').element.disabled).toBe(true);
+		await rekamVideo(wrapper);
+		call.mockImplementationOnce(async () => {
+			throw new Error("Berkas rekaman bukan video. Hapus lalu rekam ulang.");
+		});
+		await wrapper.find('[data-test="ajukan-tuang"]').trigger("click");
+		await flushPromises();
+		expect(wrapper.find('[data-test="tuang-error"]').text()).toBe("Berkas rekaman bukan video. Hapus lalu rekam ulang.");
+		expect(wrapper.find('[data-test="video-0"]').exists()).toBe(true);
 	});
 
-	it("daftar menampilkan gudang asal dan foto untuk diperiksa penyetuju", async () => {
-		respond({ items: [{ ...BARU, warehouse: "Toko - BISC", gudang: "Toko (CV · BISC)", foto: ["/private/files/a.jpg"] }] });
+	it("daftar menampilkan gudang asal dan video; dokumen lama tetap menampilkan foto", async () => {
+		const bersama = { ...BARU, warehouse: "Toko - BISC", gudang: "Toko (CV · BISC)" };
+		respond({
+			items: [
+				{ ...bersama, video: ["/private/files/a.mp4"], foto: [] },
+				{ ...bersama, name: "TT-LAMA", video: [], foto: ["/private/files/a.jpg"] },
+			],
+		});
 		const wrapper = await mountPanel();
-		const row = wrapper.find('[data-test="tuang-TT-0001"]');
-		expect(row.find('[data-test="gudang"]').text()).toBe("Dari Toko (CV · BISC)");
-		expect(row.find('[data-test="daftar-foto"] a').attributes("href")).toBe("/private/files/a.jpg");
+		const baru = wrapper.find('[data-test="tuang-TT-0001"]');
+		expect(baru.find('[data-test="gudang"]').text()).toBe("Dari Toko (CV · BISC)");
+		expect(baru.find('[data-test="daftar-video"] video').attributes("src")).toBe("/private/files/a.mp4#t=0.1");
+		expect(baru.find('[data-test="daftar-foto"]').exists()).toBe(false);
+		const lama = wrapper.find('[data-test="tuang-TT-LAMA"]');
+		expect(lama.find('[data-test="daftar-video"]').exists()).toBe(false);
+		expect(lama.find('[data-test="daftar-foto"] a').attributes("href")).toBe("/private/files/a.jpg");
 	});
 
 	it("kepala toko menyetujui, atau membatalkan dengan alasan wajib", async () => {
@@ -373,7 +420,7 @@ describe("TuangTintaPanel di HP (prop mobile)", () => {
 		expect(call).toHaveBeenCalledWith("nextend.tuang_tinta.riwayat", { status: "Disetujui" });
 	});
 
-	it("tinta satu kolom: Tambah lalu -/+ dibatasi stok, Ajukan menunggu foto", async () => {
+	it("tinta satu kolom: Tambah lalu -/+ dibatasi stok, Ajukan menunggu video", async () => {
 		const wrapper = await mountMobile();
 		await wrapper.find('[data-test="tuang-baru-mobile"]').trigger("click");
 		await flushPromises();
@@ -386,7 +433,7 @@ describe("TuangTintaPanel di HP (prop mobile)", () => {
 		expect(pilih.find('[data-test="qty"]').text()).toBe("1");
 		expect(pilih.findAll("button")[1].element.disabled).toBe(true);
 		expect(wrapper.find('[data-test="ajukan-tuang"]').element.disabled).toBe(true);
-		expect(wrapper.text()).toContain("Lampirkan minimal 1 foto saat menuang.");
+		expect(wrapper.text()).toContain("Rekam minimal 1 video saat menuang.");
 		await pilih.findAll("button")[0].trigger("click");
 		expect(wrapper.find('[data-test="pilih-PRP-RED"]').exists()).toBe(false);
 	});

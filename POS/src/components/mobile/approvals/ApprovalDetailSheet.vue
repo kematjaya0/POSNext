@@ -111,6 +111,10 @@
 				{{ __("Memuat rincian harga...") }}
 			</div>
 
+			<div v-if="card.videos?.length" class="mt-4" data-test="detail-video">
+				<VideoDaftar :video="card.videos" />
+			</div>
+
 			<div v-if="card.fotos.length" class="mt-4 flex flex-wrap gap-2" data-test="detail-foto">
 				<a
 					v-for="(url, i) in card.fotos"
@@ -319,6 +323,7 @@
 import BottomSheet from "@/components/mobile/BottomSheet.vue"
 import MobileIcon from "@/components/mobile/MobileIcon.vue"
 import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
+import VideoDaftar from "@/components/sale/VideoDaftar.vue"
 import { pesanDari } from "@/composables/approvalActions"
 import { confirmAction } from "@/composables/useConfirm"
 import { useBusy } from "@/composables/useBusy"

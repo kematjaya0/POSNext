@@ -267,6 +267,46 @@ describe("Bayar step: rows", () => {
 	});
 });
 
+describe("Bayar step: jam transfer", () => {
+	it("shows Jam transfer pre-filled with the default time and sends the cashier's edit", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		let w;
+		try {
+			vi.setSystemTime(new Date(2026, 11, 23, 9, 5));
+			w = await open();
+			vi.setSystemTime(new Date(2026, 11, 23, 9, 12));
+			await add(w, "transfer");
+			const jams = w.findAll("[data-test='pay-jam']");
+			expect(jams).toHaveLength(2);
+			expect(jams.map((input) => input.element.value)).toEqual(["09:12", "09:12"]);
+
+			await jams[0].setValue("08:40");
+			await t(w, "pay-complete").trigger("click");
+			await flushPromises();
+			const entries = JSON.parse(w.emitted("payment-completed")[0][0].transfer.nextend_transfer_per_tujuan);
+			expect(entries.map((entry) => entry.jam)).toEqual(["08:40", "09:12"]);
+		} finally {
+			w?.unmount();
+			vi.useRealTimers();
+		}
+	});
+
+	it("plain QRIS / debit rows do not show Jam transfer", async () => {
+		const w = await open({ setup: SETUP_RUTE });
+		await add(w, "qris");
+		expect(w.find("[data-test='pay-jam']").exists()).toBe(false);
+		await typeAmount(w, 0, "100000");
+		await add(w, "transfer");
+		expect(w.find("[data-test='pay-plain-text']").exists()).toBe(true);
+		expect(w.findAll("[data-test='pay-jam']").length).toBeGreaterThan(0);
+		for (const row of w.findAll("[data-test='pay-row']")) {
+			if (row.attributes("data-kind") !== "transfer") continue;
+			const isPlain = row.find("[data-test='pay-plain-text']").exists();
+			expect(row.find("[data-test='pay-jam']").exists()).toBe(!isPlain);
+		}
+	});
+});
+
 describe("Bayar step: the pay button says why it waits", () => {
 	it("while something is still owed", async () => {
 		const w = await open();

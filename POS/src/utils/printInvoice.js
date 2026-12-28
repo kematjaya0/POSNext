@@ -79,6 +79,11 @@ function receiptDocFromQueuedInvoice(offlineId, raw) {
 		doctype: "Sales Invoice",
 		is_offline: true,
 		pos_profile: raw.pos_profile,
+		owner: raw.owner,
+		sales_team: raw.sales_team,
+		posting_time: raw.posting_time,
+		rounded_total: raw.rounded_total,
+		rounding_adjustment: raw.rounding_adjustment,
 		posting_date: raw.posting_date || new Date().toISOString().slice(0, 10),
 		company: raw.company,
 		customer_name: raw.customer,
@@ -178,9 +183,9 @@ function receiptQrHTML(invoiceData) {
 	const svg = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
 	const name = String(invoiceData.name).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 	return `
-				<div class="nota-qr" style="text-align: center; margin-top: 8px;">
-					<div style="width: 30mm; margin: 0 auto;">${svg}</div>
-					<div style="font-size: 9px;">${name}</div>
+				<div class="nota-qr receipt-verification">
+					<div style="width: 24mm; margin: 0 auto;">${svg}</div>
+					<div style="font-size: 9px;">${name}</div><small>SCAN QR / NOMOR NOTA</small>
 				</div>`;
 }
 
@@ -191,7 +196,8 @@ function escapeReceiptText(value) {
 export function buildReceiptHTML(invoiceData) {
 	const items = foldAddonRows(invoiceData.items || []);
 	const paidAmount = derivePaidAmount(invoiceData);
-	const taxTotal = Number(invoiceData.total_taxes_and_charges) || 0;
+	const grandTotal = Number(invoiceData.grand_total) || 0;
+	const total = Number(invoiceData.rounded_total) || grandTotal;
 	const additionalDiscount = Math.abs(Number(invoiceData.discount_amount) || 0);
 	const itemsHtml = items.map((item) => {
 		const qty = item.quantity ?? item.qty ?? 0;
@@ -207,7 +213,7 @@ export function buildReceiptHTML(invoiceData) {
 			? `<span class="item-warehouse">[${escapeReceiptText(warehouseName)}]</span> ` : "";
 		return `<div class="item-row">
 			<div class="item-name">${warehouse}${escapeReceiptText(item.item_name || item.item_code)}${isFree ? ' <span class="item-free">(GRATIS)</span>' : ""}</div>
-			<div class="receipt-row item-details"><span>${escapeReceiptText(qty)} × ${isFree ? "GRATIS" : formatCurrency(displayRate)}</span><span>${formatCurrency(amount)}</span></div>
+			<div class="receipt-row item-details"><span>${escapeReceiptText(qty)}${item.uom ? ` ${escapeReceiptText(item.uom)}` : ""} × ${isFree ? "GRATIS" : formatCurrency(displayRate)}</span><span>${formatCurrency(amount)}</span></div>
 			${!isFree && discount > 0 ? `<div class="receipt-row item-discount"><span>Diskon${percentage ? ` ${percentage}%` : ""}</span><span>-${formatCurrency(discount)}</span></div>` : ""}
 			${item.serial_no ? `<div class="item-serials">Serial No: ${escapeReceiptText(String(item.serial_no).replace(/\n/g, ", "))}</div>` : ""}
 		</div>`;
@@ -215,27 +221,33 @@ export function buildReceiptHTML(invoiceData) {
 	const postingDate = invoiceData.posting_date || new Date().toLocaleDateString("id-ID");
 	const postingTime = invoiceData.posting_time ? ` ${String(invoiceData.posting_time).split(".")[0]}` : "";
 	const customer = invoiceData.customer_name || invoiceData.customer;
+	const cashier = invoiceData.cashier_name || invoiceData.owner || "";
+	const sales = (invoiceData.sales_team || []).map((row) => row.sales_person).filter(Boolean).join(", ");
 	const partlyPaid = invoiceData.status === "Partly Paid" ||
 		(invoiceData.outstanding_amount > 0 && invoiceData.outstanding_amount < invoiceData.grand_total);
 
 	return `<div class="receipt">
 		<div class="header">
 			<div class="company-name">${escapeReceiptText(invoiceData.company || "POS Next")}</div>
+			${invoiceData.company_address ? `<div class="company-contact">${escapeReceiptText(invoiceData.company_address)}</div>` : ""}
+			${invoiceData.company_phone ? `<div class="company-contact">Telp. ${escapeReceiptText(invoiceData.company_phone)}</div>` : ""}
 			<div class="receipt-title">${escapeReceiptText(invoiceData.header || "Nota Penjualan")}</div>
 		</div>
 		${invoiceData.is_offline ? '<div class="offline-badge">OFFLINE — PENDING SYNC</div>' : ""}
 		<div class="receipt-meta">
 			<div class="receipt-meta-row"><span class="receipt-meta-label">No. nota</span><span class="receipt-meta-value">${escapeReceiptText(invoiceData.name)}</span></div>
 			<div class="receipt-meta-row"><span class="receipt-meta-label">Tanggal</span><span class="receipt-meta-value">${escapeReceiptText(postingDate + postingTime)}</span></div>
+			${cashier ? `<div class="receipt-meta-row"><span class="receipt-meta-label">Kasir</span><span class="receipt-meta-value">${escapeReceiptText(cashier)}</span></div>` : ""}
+			${sales ? `<div class="receipt-meta-row"><span class="receipt-meta-label">SPG input</span><span class="receipt-meta-value">${escapeReceiptText(sales)}</span></div>` : ""}
 			${customer ? `<div class="receipt-meta-row"><span class="receipt-meta-label">Pelanggan</span><span class="receipt-meta-value">${escapeReceiptText(customer)}</span></div>` : ""}
 			${partlyPaid ? '<div class="receipt-meta-row"><span class="receipt-meta-label">Status</span><span class="receipt-meta-value">Pembayaran sebagian</span></div>' : ""}
 		</div>
-		<div class="receipt-items">${itemsHtml}</div>
+		<div class="receipt-items"><div class="receipt-row items-heading"><span>ITEM BARANG</span><span>JUMLAH</span></div>${itemsHtml}</div>
 		<div class="receipt-totals">
-			<div class="receipt-row"><span>Subtotal</span><span>${formatCurrency((Number(invoiceData.grand_total) || 0) - taxTotal + additionalDiscount)}</span></div>
-			${taxTotal ? `<div class="receipt-row"><span>Pajak</span><span>${formatCurrency(taxTotal)}</span></div>` : ""}
+			<div class="receipt-row"><span>Subtotal</span><span>${formatCurrency(grandTotal + additionalDiscount)}</span></div>
 			${additionalDiscount ? `<div class="receipt-row invoice-discount"><span>Diskon tambahan${invoiceData.additional_discount_percentage ? ` ${Number(invoiceData.additional_discount_percentage)}%` : ""}</span><span>-${formatCurrency(additionalDiscount)}</span></div>` : ""}
-			<div class="receipt-row grand-total"><span>TOTAL</span><span>${formatCurrency(invoiceData.grand_total)}</span></div>
+			${invoiceData.rounding_adjustment ? `<div class="receipt-row"><span>Pembulatan</span><span>${formatCurrency(invoiceData.rounding_adjustment)}</span></div>` : ""}
+			<div class="receipt-row grand-total"><span>TOTAL</span><span>${formatCurrency(total)}</span></div>
 		</div>
 		${invoiceData.payments?.length ? `<div class="receipt-payments">
 			${invoiceData.payments.map((p) => `<div class="receipt-row payment-row"><span>${escapeReceiptText(p.mode_of_payment)}</span><span>${formatCurrency(p.amount)}</span></div>`).join("")}
@@ -243,11 +255,12 @@ export function buildReceiptHTML(invoiceData) {
 			${invoiceData.change_amount > 0 ? `<div class="receipt-row"><span>Kembalian</span><span>${formatCurrency(invoiceData.change_amount)}</span></div>` : ""}
 			${invoiceData.outstanding_amount > 0 ? `<div class="receipt-row outstanding-row"><span>Sisa tagihan</span><span>${formatCurrency(invoiceData.outstanding_amount)}</span></div>` : ""}
 		</div>` : ""}
+		<div class="receipt-terms"><b>PERHATIAN &amp; KETENTUAN</b><div>Barang yang sudah dibeli dapat ditukar di hari yang sama dan tidak bisa dikembalikan. Simpan nota asli untuk penukaran barang.</div></div>
+		${receiptQrHTML(invoiceData)}
 		<div class="footer">
 			<div class="receipt-thanks">Terima kasih atas kepercayaan anda.</div>
-			<div class="receipt-policy">Barang yang sudah dibeli dapat ditukar di hari yang sama dan tidak bisa dikembalikan.</div>
+			<div class="receipt-policy">Simpan nota ini untuk layanan purna jual.</div>
 		</div>
-		${receiptQrHTML(invoiceData)}
 	</div>`;
 }
 

@@ -303,3 +303,29 @@ describe("receipt print dispatch", () => {
 		expect(doc).toEqual(original);
 	});
 });
+
+
+describe("redesigned receipt totals", () => {
+	it("hides tax details and keeps the saved rounded total with discount", () => {
+		const doc = invoice({ grand_total: 2250000, rounded_total: 2250100,
+			rounding_adjustment: 100, total_taxes_and_charges: 222973, discount_amount: 27000,
+			taxes: [{ description: "PPN 11%", tax_amount: 222973 }], tax_id: "NPWP-TEST" });
+		const original = structuredClone(doc);
+		const rendered = new JSDOM(buildReceiptHTML(doc)).window.document;
+		expect(rendered.body.textContent).not.toMatch(/NPWP|DPP|PPN|Pajak|Rekening/);
+		expect(rendered.querySelector(".receipt-totals").textContent).toContain("Rp 2.277.000");
+		expect(rendered.querySelector(".grand-total").textContent).toContain("Rp 2.250.100");
+		expect(doc).toEqual(original);
+	});
+
+	it("prints units, escapes staff metadata and includes the QR exactly once", () => {
+		const doc = invoice({ owner: "<Kasir>", sales_team: [{ sales_person: "<SPG>" }],
+			items: [{ item_code: "A", item_name: "Cat", qty: 2, uom: "Pail", rate: 500 }] });
+		const rendered = new JSDOM(buildReceiptHTML(doc)).window.document;
+		expect(rendered.querySelector(".item-details").textContent).toContain("2 Pail ×");
+		expect(rendered.querySelectorAll("svg")).toHaveLength(1);
+		expect(rendered.querySelector(".receipt-meta").textContent).toContain("<Kasir>");
+		expect(rendered.querySelector(".receipt-meta").textContent).toContain("<SPG>");
+		expect(rendered.querySelector("kasir")).toBeNull();
+	});
+});

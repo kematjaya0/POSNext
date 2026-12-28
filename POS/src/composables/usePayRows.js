@@ -332,6 +332,13 @@ export function usePayRows(c) {
 		writeAmount(id, amount);
 	}
 
+	/** Set a transfer row's time from the Bayar step (view id such as "t:3"). */
+	function setJam(id, value) {
+		const target = rows.value.find((r) => r.id === id);
+		if (!target || target.kind !== "transfer" || !target.row) return;
+		target.row.jam = value;
+	}
+
 	function remove(id) {
 		const row = rows.value.find((r) => r.id === id);
 		if (!row) return;
@@ -387,6 +394,7 @@ export function usePayRows(c) {
 				plain,
 				account: kind === "transfer" && !plain ? accountOf(source.mode, source.to) : null,
 				bukti: source.row?.bukti || "",
+				jam: source.row?.jam || "",
 				uploading: Boolean(source.row?.uploading),
 				tags: [],
 				text: "",
@@ -477,6 +485,7 @@ export function usePayRows(c) {
 		note,
 		add,
 		setAmount,
+		setJam,
 		remove,
 		quickCash,
 		modeFor,

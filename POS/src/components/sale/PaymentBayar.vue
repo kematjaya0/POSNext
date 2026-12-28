@@ -157,6 +157,22 @@
 							<path d="M6 6l12 12M18 6 6 18" />
 						</svg>
 					</button>
+					<div
+						v-if="row.kind === 'transfer' && !row.plain"
+						class="pay-line__full pay-line__jam"
+						data-test="pay-transfer-jam"
+					>
+						<label>
+							<span>{{ __("Jam transfer") }}</span>
+							<input
+								:value="row.jam"
+								type="time"
+								:aria-label="__('Jam transfer')"
+								data-test="pay-jam"
+								@input="$emit('jam', row.id, $event.target.value)"
+							/>
+						</label>
+					</div>
 					<div v-if="row.quick" class="pay-line__quick pay-line__full">
 						<button
 							v-for="value in quickValues"
@@ -289,6 +305,7 @@ const emit = defineEmits([
 	"amount",
 	"remove",
 	"proof",
+	"jam",
 	"quick",
 	"pay",
 	"go",
@@ -606,6 +623,29 @@ async function copy(row) {
 	display: grid;
 	grid-column: 1 / -1;
 	gap: 8px;
+}
+.pay-line__jam label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--ink);
+}
+.pay-line__jam input[type="time"] {
+	min-height: 44px;
+	padding: 0 12px;
+	border: 2px solid var(--line-strong);
+	border-radius: 10px;
+	background: #fff;
+	font-size: 16px;
+	font-weight: 700;
+	color: var(--ink);
+}
+.pay-line__jam input[type="time"]:focus {
+	border-color: var(--accent);
+	outline: 0;
 }
 .pay-tag {
 	display: flex;

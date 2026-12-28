@@ -2174,6 +2174,8 @@ def submit_invoice(invoice=None, data=None):
 	# update to "synced" after successful submission.
 	# ========================================================================
 	offline_id = invoice.get("offline_id") or data.get("offline_id")
+	# Validation hooks (nextend) treat a queued offline sale differently: the money is already in.
+	frappe.flags.pos_next_offline_id = offline_id
 	sync_record_name = None
 
 	if offline_id:
@@ -2537,6 +2539,7 @@ def submit_invoice(invoice=None, data=None):
 
 	finally:
 		frappe.flags.pos_next_sale_planned = None
+		frappe.flags.pos_next_offline_id = None
 		# Cleanup sync record if invoice was not successfully submitted
 		if sync_record_name and not invoice_submitted:
 			_cleanup_failed_sync(sync_record_name)

@@ -117,6 +117,43 @@ describe("TutupRingkasan", () => {
 		expect(w.find('[data-test="belum-masuk"]').text()).toContain("SI-9");
 		expect(w.find('[data-test="belum-masuk"]').text()).toContain("SI-8");
 	});
+	const baris = (name, keadaan, extra = {}) => ({
+		name,
+		customer_name: "Ani",
+		grand_total: 116000,
+		keadaan,
+		jenis: "nota",
+		invoices: [{ name }],
+		cek: [{ transfer: `TRF-${name}`, keadaan, alasan: keadaan === "ditolak" ? "Tidak ada ini" : null }],
+		...extra,
+	});
+	it("blokir menyebut status, nomor TRF, alasan tolak, dan tindakan tiap transaksi", () => {
+		const rows = [
+			baris("SI-1", "ditolak"),
+			baris("SI-2", "menunggu"),
+			baris("SI-3", "gagal_terbit", { gagal_terbit: "Stok habis" }),
+		];
+		const w = pasang({ menunggu: { jumlah: 3, rows } });
+		const [ditolak, menunggu, gagal] = w.findAll('[data-test="blokir-baris"]').map((b) => b.text());
+		expect(ditolak).toContain("TRF-SI-1: Ditolak (Tidak ada ini)");
+		expect(ditolak).toContain("Ganti cara bayar atau batalkan");
+		expect(menunggu).toContain("TRF-SI-2: Menunggu");
+		expect(menunggu).toContain("Tunggu treasury mengecek");
+		expect(gagal).toContain("(Stok habis)");
+		expect(gagal).toContain("Terbitkan ulang");
+		const blokir = w.find('[data-test="closing-cek-menunggu"]').text();
+		expect(blokir).toContain("3 transaksi belum selesai");
+		expect(blokir).not.toContain("menerima atau menolak");
+		const tabel = w.find('[data-test="belum-masuk"]').text();
+		expect(tabel).toContain("Ditolak treasury · menghalangi tutup shift");
+		expect(tabel).toContain("Gagal terbit · menghalangi tutup shift");
+	});
+	it("nota pengiriman yang ditolak: batalkan lalu kirim ulang, bukan ganti cara bayar", () => {
+		const w = pasang({ menunggu: { jumlah: 1, rows: [baris("SI-4", "ditolak", { jenis: "pengiriman" })] } });
+		const teks = w.find('[data-test="blokir-baris"]').text();
+		expect(teks).toContain("kirim ulang");
+		expect(teks).not.toContain("Ganti cara bayar");
+	});
 	it("tanpa transaksi tertahan: tabel tertahan tidak muncul", () => {
 		expect(pasang().find('[data-test="belum-masuk"]').exists()).toBe(false);
 	});

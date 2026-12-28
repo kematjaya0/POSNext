@@ -22,10 +22,18 @@ export function tulisRupiah(nilai) {
  * Alasan Setujui & kirim belum bisa ditekan, satu kalimat; kosong = boleh.
  * Urutan = urutan yang dikerjakan kasir.
  */
-export function alasanBelumBisaKirim({ menunggu, disetujui, adaCompany, menungguHp = false }) {
+export function alasanBelumBisaKirim({ menunggu, rows = [], disetujui, adaCompany, menungguHp = false }) {
 	if (!adaCompany) return __("Data tutup shift belum termuat.");
-	if (menunggu > 0)
+	if (menunggu > 0) {
+		const jumlah = (keadaan) => rows.filter((r) => r.keadaan === keadaan).length;
+		if (jumlah("ditolak") === menunggu)
+			return __("{0} transaksi ditolak treasury: ganti cara bayar atau batalkan", [menunggu]);
+		if (jumlah("gagal_terbit") === menunggu)
+			return __("{0} transaksi gagal terbit: terbitkan ulang atau batalkan", [menunggu]);
+		if (jumlah("ditolak") || jumlah("gagal_terbit"))
+			return __("Selesaikan dulu {0} transaksi di daftar belum selesai", [menunggu]);
 		return __("Tunggu {0} transfer selesai dicek treasury", [menunggu]);
+	}
 	if (menungguHp) return __("Menunggu persetujuan dari HP penyetuju");
 	if (!disetujui) return __("Minta persetujuan penyetuju dulu");
 	return "";

@@ -1,11 +1,11 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Transaksi menunggu cek treasury'), size: '3xl' }">
+	<Dialog v-model="show" :options="{ title: __('Transaksi belum selesai'), size: '3xl' }">
 		<template #body-content>
 			<div class="flex flex-col gap-3 text-start" data-test="transaksi-menunggu">
 				<p class="text-xs text-gray-600">
 					{{
 						__(
-							"Penjualan, pesanan, dan pembayaran tagihan yang dibayar transfer menunggu treasury mengecek uangnya. Semuanya baru terbit setelah transfer diterima. Shift tidak bisa ditutup selama daftar ini belum kosong."
+							"Penjualan, pesanan, dan pembayaran tagihan yang dibayar transfer baru terbit setelah treasury menerima uangnya. Menunggu: tunggu treasury. Ditolak: ganti cara bayar atau batalkan. Gagal terbit: terbitkan ulang. Shift tidak bisa ditutup selama daftar ini belum kosong."
 						)
 					}}
 				</p>

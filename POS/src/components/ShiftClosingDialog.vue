@@ -309,6 +309,7 @@ const terakhir = computed(() => step.value === steps.value.length - 1);
 
 const syaratKirim = computed(() => ({
 	menunggu: cekMenunggu.value.jumlah,
+	rows: cekMenunggu.value.rows,
 	adaCompany: companies.value.length > 0,
 }));
 const alasanKirim = computed(() =>

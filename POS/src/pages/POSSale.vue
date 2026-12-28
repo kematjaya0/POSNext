@@ -120,7 +120,7 @@
 						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-amber-50 flex items-center gap-3 transition-colors"
 					>
 						<FeatherIcon name="clock" class="w-5 h-5 text-amber-600" />
-						<span class="flex-1">{{ __("Transaksi Menunggu") }}</span>
+						<span class="flex-1">{{ __("Transaksi Belum Selesai") }}</span>
 						<span
 							v-if="menunggu.jumlah"
 							:class="[

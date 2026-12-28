@@ -298,7 +298,7 @@
 						{{ __(jenisInfo.cetak) }}
 					</Button>
 					<Button v-if="keadaan !== 'terbit'" variant="ghost" @click="emit('open-list')">
-						{{ __("Semua transaksi menunggu") }}
+						{{ __("Semua transaksi belum selesai") }}
 					</Button>
 					<Button variant="subtle" @click="show = false">{{ __("Tutup") }}</Button>
 				</div>
@@ -457,16 +457,16 @@ const catatan = computed(() => {
 		default:
 			if (jenis.value === "pesanan") {
 				return __(
-					"Pesanan tersimpan sebagai draft: tanda terima pesanan belum bisa dicetak. Pesanan terbit otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup untuk melayani customer lain; transaksinya tetap ada di daftar transaksi menunggu."
+					"Pesanan tersimpan sebagai draft: tanda terima pesanan belum bisa dicetak. Pesanan terbit otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup untuk melayani customer lain; transaksinya tetap ada di daftar transaksi belum selesai."
 				);
 			}
 			if (jenis.value === "pelunasan") {
 				return __(
-					"Pembayaran tersimpan sebagai draft: tagihannya masih tercatat belum dibayar dan notanya belum bisa dicetak ulang sebagai lunas. Pembayaran tercatat otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup; transaksinya tetap ada di daftar transaksi menunggu."
+					"Pembayaran tersimpan sebagai draft: tagihannya masih tercatat belum dibayar dan notanya belum bisa dicetak ulang sebagai lunas. Pembayaran tercatat otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup; transaksinya tetap ada di daftar transaksi belum selesai."
 				);
 			}
 			return __(
-				"Nota tersimpan sebagai draft: stok belum keluar, struk belum bisa dicetak, dan barang belum boleh dibawa. Nota terbit otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup untuk melayani customer lain; transaksinya tetap ada di daftar transaksi menunggu."
+				"Nota tersimpan sebagai draft: stok belum keluar, struk belum bisa dicetak, dan barang belum boleh dibawa. Nota terbit otomatis setelah treasury menerima transfer. Jendela ini boleh ditutup untuk melayani customer lain; transaksinya tetap ada di daftar transaksi belum selesai."
 			);
 	}
 });

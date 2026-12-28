@@ -38,6 +38,15 @@ describe("alasanBelumBisaKirim", () => {
 	it("belum disetujui penyetuju", () => {
 		expect(alasanBelumBisaKirim({ ...ok, disetujui: false })).toContain("persetujuan");
 	});
+	const baris = (...keadaan) => keadaan.map((k) => ({ keadaan: k }));
+	it("alasan mengikuti status: ditolak, gagal terbit, menunggu, campuran", () => {
+		const alasan = (...keadaan) =>
+			alasanBelumBisaKirim({ ...ok, menunggu: keadaan.length, rows: baris(...keadaan) });
+		expect(alasan("ditolak", "ditolak")).toBe("2 transaksi ditolak treasury: ganti cara bayar atau batalkan");
+		expect(alasan("gagal_terbit")).toBe("1 transaksi gagal terbit: terbitkan ulang atau batalkan");
+		expect(alasan("menunggu")).toBe("Tunggu 1 transfer selesai dicek treasury");
+		expect(alasan("menunggu", "ditolak")).toBe("Selesaikan dulu 2 transaksi di daftar belum selesai");
+	});
 	it("menunggu persetujuan dari HP menahan tombol kirim", () => {
 		expect(alasanBelumBisaKirim({ ...ok, disetujui: false, menungguHp: true })).toContain("HP");
 	});

@@ -92,6 +92,31 @@ export function rekeningText(rekening) {
 		.join(" · ");
 }
 
+/** What the cashier has to do about a transaction that still blocks closing the shift. */
+export function tindakanTutup(info) {
+	switch (keadaanOf(info)) {
+		case "ditolak":
+			return jenisOf(info) === "pengiriman"
+				? __("Batalkan, lalu kirim ulang dengan cara bayar lain")
+				: __("Ganti cara bayar atau batalkan");
+		case "gagal_terbit":
+			return __("Terbitkan ulang, atau batalkan");
+		default:
+			return (info?.cek || []).some((c) => c.menunggu_kepala)
+				? __("Minta persetujuan Kepala Toko, lalu tunggu treasury")
+				: __("Tunggu treasury mengecek, atau batalkan");
+	}
+}
+
+/** One line per transfer: "TRF-1: Ditolak (reason)". */
+export function transferTutup(info) {
+	return (info?.cek || []).map((c) => {
+		const alasan = c.keadaan === "gagal_terbit" ? info.gagal_terbit : c.alasan;
+		const status = KEADAAN[c.keadaan]?.label;
+		return `${c.transfer}: ${status ? __(status) : c.status || ""}${alasan ? ` (${alasan})` : ""}`;
+	});
+}
+
 /** "baru saja", "12 menit", "2 jam 5 menit", "3 hari" since a server datetime. */
 export function lamaMenunggu(sejak, now = Date.now()) {
 	if (!sejak) return "";

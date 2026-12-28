@@ -44,7 +44,7 @@ export function useCekBayar() {
 				"daftar",
 				"daftar_menunggu",
 				{ pos_profile: posProfile || null },
-				silent ? null : __("Daftar transaksi menunggu tidak bisa dimuat.")
+				silent ? null : __("Daftar transaksi belum selesai tidak bisa dimuat.")
 			),
 		batalkan: (draft, doctype = null) =>
 			run("batal", "batalkan", withDoctype({ draft }, doctype), __("Transaksi tidak bisa dibatalkan.")),

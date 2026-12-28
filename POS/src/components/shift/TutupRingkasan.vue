@@ -68,6 +68,7 @@
 <script setup>
 import { computed } from "vue";
 import { formatRupiah } from "@/utils/angkaId";
+import { invoiceNames, keadaanOf } from "@/utils/cekBayar";
 import { tabelMetode, tulisRupiah } from "@/utils/tutupShift";
 import KartuRingkasan from "./KartuRingkasan.vue";
 import TutupBlokir from "./TutupBlokir.vue";
@@ -87,9 +88,13 @@ const tabel = computed(() => tabelMetode(props.data.companies, props.cashMode));
 
 const belumMasuk = computed(() => {
 	const rows = (props.menunggu.rows || []).map((r) => ({
-		nota: r.name,
+		nota: invoiceNames(r).join(" + "),
 		pelanggan: r.customer_name,
-		menunggu: __("Cek treasury · menghalangi tutup shift"),
+		menunggu: {
+			ditolak: __("Ditolak treasury · menghalangi tutup shift"),
+			gagal_terbit: __("Gagal terbit · menghalangi tutup shift"),
+			menunggu: __("Cek treasury · menghalangi tutup shift"),
+		}[keadaanOf(r)],
 		menghalangi: true,
 		total: r.grand_total,
 	}));

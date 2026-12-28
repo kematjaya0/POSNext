@@ -8,6 +8,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
 from pos_next.api.invoices import apply_offers
+from pos_next.data_test import satuan_uji
 from pos_next.test_promotions import ITEM_A, _cart_payload, _ctx, _line, _make_rule
 
 
@@ -22,7 +23,7 @@ class TestBundledSameItemFree(FrappeTestCase):
 			same_item=1,
 			min_qty=4,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 		)
 		payload = _cart_payload(_ctx(), [_line(_ctx(), ITEM_A, qty=4)])
@@ -46,7 +47,7 @@ class TestBundledSameItemFree(FrappeTestCase):
 			same_item=1,
 			min_qty=4,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 		)
 		payload = _cart_payload(_ctx(), [_line(_ctx(), ITEM_A, qty=3)])

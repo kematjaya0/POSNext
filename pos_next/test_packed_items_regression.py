@@ -15,6 +15,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
 import pos_next  # noqa: F401 — ensure app hooks run (packed_item keying patch).
+from pos_next.data_test import satuan_uji
 
 
 def _assert_no_duplicate_packed_rows(si):
@@ -206,8 +207,8 @@ class TestPackedItemsNoDuplicates(FrappeTestCase):
 				{
 					"item_code": bundle_code,
 					"qty": 1,
-					"uom": "Nos",
-					"stock_uom": "Nos",
+					"uom": satuan_uji(),
+					"stock_uom": satuan_uji(),
 					"rate": 100,
 					"price_list_rate": 100,
 					"warehouse": ctx.warehouse,

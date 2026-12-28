@@ -23,6 +23,7 @@ from frappe.utils import flt
 from frappe.utils.nestedset import get_root_of
 
 from pos_next.api.items import get_item_warehouse_stock, get_session_stock
+from pos_next.data_test import satuan_uji
 
 ITEM = "_PNXT_TEST_WHSTOCK_ITEM"
 UOM_BOX = "_PNXT_TEST_WHSTOCK_BOX"
@@ -104,7 +105,7 @@ class TestGetItemWarehouseStock(FrappeTestCase):
 					"item_code": ITEM,
 					"item_name": ITEM,
 					"item_group": frappe.db.get_value("Item Group", {}, "name") or "All Item Groups",
-					"stock_uom": "Nos",
+					"stock_uom": satuan_uji(),
 					"is_stock_item": 1,
 					"uoms": [{"uom": UOM_BOX, "conversion_factor": 10}],
 				}
@@ -184,11 +185,11 @@ class TestGetItemWarehouseStock(FrappeTestCase):
 		frappe.set_user(TEST_USER)
 
 	def test_empty_inputs_return_empty_list(self):
-		self.assertEqual(get_item_warehouse_stock("", "Nos", self.pos_profile), [])
-		self.assertEqual(get_item_warehouse_stock(ITEM, "Nos", ""), [])
+		self.assertEqual(get_item_warehouse_stock("", satuan_uji(), self.pos_profile), [])
+		self.assertEqual(get_item_warehouse_stock(ITEM, satuan_uji(), ""), [])
 
 	def test_without_group_session_is_native_only(self):
-		result = get_item_warehouse_stock(ITEM, "Nos", self.pos_profile)
+		result = get_item_warehouse_stock(ITEM, satuan_uji(), self.pos_profile)
 
 		self.assertEqual([row["warehouse"] for row in result], [self.native_warehouse])
 		self.assertEqual(result[0]["tier"], "native")
@@ -208,7 +209,7 @@ class TestGetItemWarehouseStock(FrappeTestCase):
 
 	def test_session_tiers_order(self):
 		self._join_branch()
-		result = get_item_warehouse_stock(ITEM, "Nos", self.pos_profile)
+		result = get_item_warehouse_stock(ITEM, satuan_uji(), self.pos_profile)
 		tiers = {row["warehouse"]: row["tier"] for row in result}
 
 		self.assertEqual(result[0]["warehouse"], self.native_warehouse)

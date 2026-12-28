@@ -40,6 +40,7 @@ import pos_next  # noqa: F401 — ensure app hooks load.
 from pos_next.api.invoices import apply_offers, submit_invoice, update_invoice
 from pos_next.promotions import engine
 from pos_next.promotions.scope import get_scope_keys, item_matches_rule_scope
+from pos_next.data_test import satuan_uji
 
 ITEM_A = "_PNXT_TEST_ITEM_A"  # Standard Selling: 50
 ITEM_B = "_PNXT_TEST_ITEM_B"  # Standard Selling: 80
@@ -244,7 +245,7 @@ def _ensure_test_items(company, warehouse, price_list):
 					"item_code": item_code,
 					"item_name": item_code.replace("_PNXT_TEST_", ""),
 					"item_group": item_group,
-					"stock_uom": "Nos",
+					"stock_uom": satuan_uji(),
 					"is_stock_item": 1,
 				}
 			)
@@ -466,7 +467,7 @@ def _line(ctx, item_code, qty=1, price_list_rate=None):
 		"item_code": item_code,
 		"qty": qty,
 		"rate": price_list_rate,
-		"uom": "Nos",
+		"uom": satuan_uji(),
 		"warehouse": ctx.warehouse,
 		"conversion_factor": 1,
 		"price_list_rate": price_list_rate,
@@ -539,7 +540,7 @@ def _apply_offers_and_stamp(payload, selected_offers):
 					"qty": fq,
 					"rate": 0,
 					"price_list_rate": 0,
-					"uom": target.get("uom") or target.get("stock_uom") or "Nos",
+					"uom": target.get("uom") or target.get("stock_uom") or satuan_uji(),
 					"warehouse": target.get("warehouse"),
 					"conversion_factor": target.get("conversion_factor") or 1,
 					"discount_percentage": 0,
@@ -556,7 +557,7 @@ def _apply_offers_and_stamp(payload, selected_offers):
 				"qty": flt(fi.get("qty") or 0),
 				"rate": 0,
 				"price_list_rate": 0,
-				"uom": fi.get("uom") or fi.get("stock_uom") or "Nos",
+				"uom": fi.get("uom") or fi.get("stock_uom") or satuan_uji(),
 				"warehouse": payload["items"][0].get("warehouse"),
 				"conversion_factor": fi.get("conversion_factor") or 1,
 				"discount_percentage": 0,
@@ -725,7 +726,7 @@ class TestPromotions(FrappeTestCase):
 			same_item=1,
 			min_qty=2,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 		)
 		payload = _cart_payload(self.ctx, [_line(self.ctx, ITEM_A, qty=2)])
@@ -760,7 +761,7 @@ class TestPromotions(FrappeTestCase):
 			same_item=0,
 			free_item=ITEM_C,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 		)
 		payload = _cart_payload(self.ctx, [_line(self.ctx, ITEM_B, qty=1)])
@@ -1657,7 +1658,7 @@ class TestPromotions(FrappeTestCase):
 			free_item=ITEM_C,
 			min_qty=2,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 			promotion_type="GWP",
 			priority="1",
@@ -1856,7 +1857,7 @@ class TestPromotionMatrix14214(FrappeTestCase):
 			free_item=free_item,
 			min_qty=2,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 			promotion_type="GWP",
 			priority="1",

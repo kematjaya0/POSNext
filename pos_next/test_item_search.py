@@ -22,6 +22,7 @@ import frappe
 from frappe.utils import nowdate
 
 from pos_next.api import items as api
+from pos_next.data_test import SATUAN, satuan_uji
 from pos_next.services.item_search import parse_query
 
 CASES_FILE = os.path.join(os.path.dirname(__file__), "services", "item_search_cases.json")
@@ -47,7 +48,7 @@ def _insert_item(row):
 		item_group=row.get("item_group") or GROUP,
 		brand=row.get("brand") or None,
 		description=row.get("description"),
-		stock_uom="Nos",
+		stock_uom=satuan_uji(),
 		is_stock_item=1,
 		is_sales_item=1,
 		disabled=row.get("disabled", 0),
@@ -173,10 +174,10 @@ class TestSearchStockAndPrice(ItemSearchCase):
 			item_code=item_code,
 			warehouse=warehouse,
 			actual_qty=qty,
-			stock_uom="Nos",
+			stock_uom=satuan_uji(),
 		)
 
-	def price(self, item_code, rate, uom="Nos"):
+	def price(self, item_code, rate, uom=SATUAN):
 		_insert(
 			"Item Price",
 			name=f"ZZQ-{item_code}-{uom}",
@@ -224,7 +225,7 @@ class TestSearchStockAndPrice(ItemSearchCase):
 		)
 		self.price("ZZQ-TPL-PUT5", 120000, uom="Box")
 		row = self.rows("zzq-tpl-put5")[0]
-		self.assertEqual((row["rate"], row["uom"]), (10000, "Nos"))
+		self.assertEqual((row["rate"], row["uom"]), (10000, satuan_uji()))
 		self.assertEqual(row["uom_prices"], {"Box": 120000})
 
 	def test_no_price_gives_a_zero_rate(self):
@@ -278,7 +279,7 @@ class TestBarcodeLookup(ItemSearchCase):
 		)
 		detail = frappe._dict(
 			item_code="ZZQ-TPL-PUT5",
-			item_uoms=[{"uom": "Box", "conversion_factor": 12}, {"uom": "Nos", "conversion_factor": 1}],
+			item_uoms=[{"uom": "Box", "conversion_factor": 12}, {"uom": satuan_uji(), "conversion_factor": 1}],
 		)
 		# ERPNext's own item details need a full Item document; only the POS additions are tested here
 		with patch.object(api, "get_item_detail", return_value=detail):

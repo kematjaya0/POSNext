@@ -15,6 +15,7 @@ from pos_next.api.invoices import (
 	_strip_out_of_stock_free_items_from_invoice,
 	apply_offers,
 )
+from pos_next.data_test import satuan_uji
 from pos_next.test_promotions import (
 	ITEM_A,
 	ITEM_B,
@@ -37,7 +38,7 @@ def _ensure_oos_item():
 			"item_code": ITEM_OOS,
 			"item_name": "Out Of Stock Gift",
 			"item_group": _resolve_item_group(),
-			"stock_uom": "Nos",
+			"stock_uom": satuan_uji(),
 			"is_stock_item": 1,
 		}
 	)
@@ -181,7 +182,7 @@ class TestApplyOffersSkipsOosFreeItem(FrappeTestCase):
 			same_item=0,
 			free_item=ITEM_OOS,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 		)
 		payload = _cart_payload(self.ctx, [_line(self.ctx, ITEM_A, qty=1)])
@@ -215,7 +216,7 @@ class TestApplyOffersSkipsOosFreeItem(FrappeTestCase):
 			same_item=0,
 			free_item=ITEM_A,
 			free_qty=1,
-			free_item_uom="Nos",
+			free_item_uom=satuan_uji(),
 			free_item_rate=0,
 		)
 		payload = _cart_payload(self.ctx, [_line(self.ctx, ITEM_B, qty=1)])

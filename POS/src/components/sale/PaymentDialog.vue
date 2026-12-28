@@ -74,6 +74,7 @@
 					@amount="payRows.setAmount"
 					@remove="payRows.remove"
 					@proof="uploadPayProof"
+					@jam="payRows.setJam"
 					@quick="payRows.quickCash"
 					@pay="completePayment()"
 					@tempo="addCreditAccountPayment"

@@ -1,3 +1,4 @@
+import { peringatanNotaGanda } from "@/utils/notaSerupa"
 import { angka, shortName } from "@/composables/useOpnameKanister"
 import { formatRupiah } from "@/utils/angkaId"
 import { otherBranchNote } from "@/utils/salesApproval"
@@ -11,7 +12,7 @@ import { otherBranchNote } from "@/utils/salesApproval"
 //   kartu[{key,label,value,sub,note,tone: emphasis|ok|danger|''}] (ringkasan angka), facts[{label,value}], paragraphs[{text,tone}], sections[{title, collapsible, lines[{title,sub,right,tone,note}]}],
 //   fotos[], videos?[] (tuang tinta), notice:{text,tone}|null,
 //   approve: {label}|null, reject: {label, title, confirmLabel, placeholder, required}|null,
-//   choice: boolean (Dikembalikan / Dititip must be picked), confirmApprove: {title,message,label}|null,
+//   choice: boolean (Dikembalikan / Dititip must be picked), confirmApprove: {title,message,label,cancelLabel?}|null,
 //   rincian: boolean (the sheet loads the price lines), opname: boolean (Periksa first)
 // }
 
@@ -443,7 +444,12 @@ const MODELS = {
 		const preview = row.item_preview || []
 		const sisa = sisaWaktu(row)
 		const lain = (row.item_count || 0) - preview.length
+		const ganda = peringatanNotaGanda(row.nota_serupa)
 		return {
+			notice: ganda ? { text: ganda, tone: "warn" } : null,
+			confirmApprove: ganda
+				? { title: __("Tetap setujui?"), message: ganda, label: __("Tetap setujui"), cancelLabel: __("Kembali") }
+				: null,
 			title: judulPenjualan(row),
 			time: row.creation,
 			subject: row.customer || row.sales_docname,
@@ -455,7 +461,10 @@ const MODELS = {
 					: "",
 				__("{0} barang", [row.item_count ?? preview.length])
 			),
-			chips: sisa.text ? [{ text: sisa.text, tone: sisa.expired ? "danger" : "warn" }] : [],
+			chips: [
+				...(ganda ? [{ text: __("Mungkin nota ganda"), tone: "danger" }] : []),
+				...(sisa.text ? [{ text: sisa.text, tone: sisa.expired ? "danger" : "warn" }] : []),
+			],
 			facts: facts(
 				fact(__("Nota"), row.sales_docname),
 				fact(__("Cabang"), row.cabang),

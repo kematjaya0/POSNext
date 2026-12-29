@@ -2006,6 +2006,7 @@ import { roundCurrency, formatCurrency as formatCurrencyUtil } from "@/utils/cur
 import { cartBarAmount, nextMobileTab } from "@/components/mobile/mobileHelpers";
 import { splitSubmissionItems } from "@/utils/saleSplit";
 import { offlineOrderFields } from "@/utils/offlineOrder";
+import { lepasKeranjang } from "@/utils/penjualanDitahan";
 import { cacheInvoiceHistory, getCachedInvoiceHistory, removeCachedInvoices } from "@/utils/offline/sync";
 import {
 	hydrateLocalOnlyInvoice,
@@ -2286,11 +2287,7 @@ onUnmounted(() => {
  * server-side, so the till returns to a clean cart.
  */
 function handleApprovalCancelled(invoiceName) {
-	// A Sales Order delivery never came from the cart: leave the basket alone
-	if (!approvalInfo.value.kode_grup) {
-		cartStore.clearCart();
-		previousCartHash = "";
-	}
+	// Keranjang sudah dilepas saat nota ditahan; isinya sekarang milik pelanggan berikutnya.
 	showWarning(__("Transaksi {0} dibatalkan.", [invoiceName]));
 }
 
@@ -2319,10 +2316,6 @@ async function handleApprovalStatus(status) {
 
 	showApprovalDialog.value = false;
 	approvalInfo.value = {};
-	if (info.cartHash === computeCartHash()) {
-		cartStore.clearCart();
-		previousCartHash = "";
-	}
 	if (awaitingTransfer) {
 		bukaCek(transaction);
 		loadMenunggu();
@@ -4787,17 +4780,38 @@ async function handlePaymentCompleted(paymentData) {
 				receivableAccount: paymentData.receivable_account || null,
 			});
 
+			// If this online checkout originated from editing a still-queued
+			// offline invoice, mark the original row as superseded so the
+			// background sync doesn't push it as a duplicate. We pass the
+			// server invoice name as replaced_by for audit trail.
+			if (result && editingOfflineContext?.originalQueueId) {
+				const serverName = result.name || result.message?.name || null;
+				try {
+					await offlineWorker.supersedeOfflineInvoice(
+						editingOfflineContext.originalQueueId,
+						serverName
+					);
+				} catch (err) {
+					log.error(
+						"Failed to supersede edited offline invoice after online submit:",
+						err
+					);
+				}
+				editingOfflineContext = null;
+				// Refresh pending count so the OfflineInvoicesDialog badge updates.
+				await offlineStore.updatePendingCount();
+			}
+
 			// The sale is priced below the item's selling price and is parked in
 			// the approval queue by nextend (see sales_approval/pos_next_bridge.py).
 			// The invoice exists only as a DRAFT: no stock moved, no payment is
 			// final, so this must not fall through to the success/print path.
 			if (result?.requires_approval) {
-				approvalInfo.value = { ...result, cartHash: computeCartHash() };
+				approvalInfo.value = result;
 				showApprovalDialog.value = true;
 				uiStore.showPaymentDialog = false;
-				// The cart is deliberately left intact: if the approver rejects,
-				// the cashier has to reprice the same basket, and rebuilding it
-				// from scratch at a busy counter is worse than clearing it.
+				lepasKeranjang({ cartStore, draftsStore, draftId: draftIdToDelete });
+				previousCartHash = "";
 				return;
 			}
 
@@ -4807,9 +4821,8 @@ async function handlePaymentCompleted(paymentData) {
 			// payment, not the items), so the till is free for the next customer.
 			if (result?.menunggu_cek) {
 				uiStore.showPaymentDialog = false;
-				cartStore.clearCart();
+				lepasKeranjang({ cartStore, draftsStore, draftId: draftIdToDelete });
 				previousCartHash = "";
-				if (draftIdToDelete) draftsStore.deleteDraft(draftIdToDelete);
 				bukaCek(result);
 				loadMenunggu();
 				return;
@@ -4817,28 +4830,6 @@ async function handlePaymentCompleted(paymentData) {
 
 			if (result) {
 				uiStore.clearLastOfflinePrintDoc();
-
-				// If this online checkout originated from editing a still-queued
-				// offline invoice, mark the original row as superseded so the
-				// background sync doesn't push it as a duplicate. We pass the
-				// server invoice name as replaced_by for audit trail.
-				if (editingOfflineContext?.originalQueueId) {
-					const serverName = result.name || result.message?.name || null;
-					try {
-						await offlineWorker.supersedeOfflineInvoice(
-							editingOfflineContext.originalQueueId,
-							serverName
-						);
-					} catch (err) {
-						log.error(
-							"Failed to supersede edited offline invoice after online submit:",
-							err
-						);
-					}
-					editingOfflineContext = null;
-					// Refresh pending count so the OfflineInvoicesDialog badge updates.
-					await offlineStore.updatePendingCount();
-				}
 
 				const invoiceName = result.name || result.message?.name || __("Unknown");
 				// A split sale returns every invoice it created (split_invoice.py)

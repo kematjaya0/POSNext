@@ -34,6 +34,13 @@
 						</td>
 						<td class="min-w-[12rem] px-3 py-2.5">
 							<div class="text-gray-900">{{ doc.customer }}</div>
+							<div
+								v-if="doc.nota_serupa?.length"
+								class="my-1 text-xs font-medium text-orange-700"
+								data-test="nota-serupa"
+							>
+								{{ peringatanNotaGanda(doc.nota_serupa) }}
+							</div>
 							<div v-for="row in doc.item_preview" :key="row.item_code" class="text-xs text-gray-600">
 								{{ row.item_name || row.item_code }} · {{ row.qty }} {{ row.uom }}
 							</div>
@@ -126,7 +133,9 @@ import {
 	approvalTolakPesan,
 	pesanDari,
 } from "@/composables/approvalActions";
+import { confirmAction } from "@/composables/useConfirm";
 import { formatCurrency } from "@/utils/currency";
+import { peringatanNotaGanda } from "@/utils/notaSerupa";
 import { Button } from "frappe-ui";
 import { reactive, ref } from "vue";
 
@@ -197,7 +206,22 @@ async function aksi(doc, action, message) {
 	}
 }
 
-function setujui(doc) {
+async function setujui(doc) {
+	if (doc.nota_serupa?.length) {
+		const message = peringatanNotaGanda(doc.nota_serupa);
+		const lanjut = await confirmAction(
+			{
+				title: __("Tetap setujui?"),
+				message,
+				confirmLabel: __("Tetap setujui"),
+				cancelLabel: __("Kembali"),
+				danger: true,
+			},
+			// Konfirmasi bawaan browser (komputer) hanya punya OK dan Batal.
+			`${message}\n\n${__("OK = tetap setujui, Batal = kembali.")}`
+		);
+		if (!lanjut) return;
+	}
 	return aksi(doc, () => approvalSetujui(doc.name), (result) => approvalSetujuiPesan(doc, result));
 }
 

@@ -259,3 +259,27 @@ describe("approvalCardModel", () => {
 		expect(waktuLalu("", NOW)).toBe("")
 	})
 })
+
+describe("nota serupa di kartu persetujuan HP", () => {
+	const serupa = [{ name: "TX-1", jam: "11:16", status: "Sudah terbit" }];
+	const teks =
+		"Kemungkinan nota ganda: TX-1 pukul 11:16, Sudah terbit. Pastikan ke kasir sebelum menyetujui.";
+
+	it("memberi peringatan, tanda di kartu, dan konfirmasi sebelum menyetujui", () => {
+		const card = buildCard("approval_penjualan", { ...ROWS.approval_penjualan, nota_serupa: serupa });
+		expect(card.notice).toEqual({ text: teks, tone: "warn" });
+		expect(card.chips.map((chip) => chip.text)).toContain("Mungkin nota ganda");
+		expect(card.confirmApprove).toMatchObject({
+			message: teks,
+			label: "Tetap setujui",
+			cancelLabel: "Kembali",
+		});
+	});
+
+	it("tanpa nota serupa alurnya tetap seperti biasa", () => {
+		const card = buildCard("approval_penjualan", { ...ROWS.approval_penjualan, nota_serupa: [] });
+		expect(card.notice).toBeNull();
+		expect(card.confirmApprove).toBeNull();
+		expect(card.chips.map((chip) => chip.text)).not.toContain("Mungkin nota ganda");
+	});
+});

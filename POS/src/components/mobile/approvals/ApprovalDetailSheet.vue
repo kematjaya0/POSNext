@@ -449,7 +449,7 @@ async function setujui() {
 				title: card.confirmApprove.title,
 				message: card.confirmApprove.message,
 				confirmLabel: card.confirmApprove.label,
-				cancelLabel: __("Tidak jadi"),
+				cancelLabel: card.confirmApprove.cancelLabel || __("Tidak jadi"),
 				danger: true,
 			},
 			card.confirmApprove.title,

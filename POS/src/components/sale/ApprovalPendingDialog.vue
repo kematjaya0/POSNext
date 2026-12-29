@@ -24,6 +24,15 @@
 							{{ headline }}
 						</p>
 
+						<div
+							v-if="peringatanSerupa"
+							class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base text-amber-900"
+							role="alert"
+							data-test="nota-serupa"
+						>
+							{{ peringatanSerupa }}
+						</div>
+
 						<div class="mt-4 space-y-2 rounded-lg bg-gray-50 p-3 text-base">
 							<div class="flex justify-between gap-4">
 								<span class="text-gray-500">{{ __("Nomor Draft") }}</span>
@@ -64,7 +73,7 @@
 							{{
 								rejected
 									? __(
-											"Ubah harga jual atau gudang asalnya, atau hubungi atasan yang menolak."
+											"Buat ulang transaksi dengan harga atau gudang yang sesuai, atau hubungi atasan yang menolak."
 									  )
 									: __(
 										"Transaksi masih tersimpan sebagai draft. Struk bisa dicetak setelah dokumen terbit."
@@ -114,6 +123,7 @@
 import { confirmAction } from "@/composables/useConfirm";
 import { computed, ref } from "vue";
 import { Dialog, Button, FeatherIcon, createResource } from "frappe-ui";
+import { formatCurrency } from "@/utils/currency";
 import { approvalReasonLabel, otherBranchNote } from "@/utils/salesApproval";
 
 const props = defineProps({
@@ -133,6 +143,27 @@ const show = computed({
 
 const rejected = computed(() => Boolean(props.info?.approval_rejected));
 const approved = computed(() => props.info?.approval_status === "Approved");
+
+// Nota lain yang persis sama hari ini (nextend.sales_approval.nota_serupa): hanya
+// peringatan, selagi kasir masih bisa membatalkan.
+const peringatanSerupa = computed(() => {
+	const rows = props.info?.nota_serupa || [];
+	if (!rows.length || approved.value || rejected.value) return "";
+	const daftar = rows
+		.map((row) =>
+			__("{0} pukul {1}, {2}, {3}", [
+				row.name,
+				row.jam,
+				formatCurrency(Number(row.grand_total) || 0, "IDR"),
+				row.status,
+			])
+		)
+		.join("; ");
+	return __(
+		"Pelanggan ini sudah punya nota yang sama hari ini: {0}. Bila ini transaksi yang sama, tekan Batalkan Transaksi. Bila memang belanja lagi, lanjutkan.",
+		[daftar]
+	);
+});
 
 const headline = computed(() => {
 	if (rejected.value) {

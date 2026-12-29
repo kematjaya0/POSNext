@@ -13,6 +13,7 @@ vi.mock("@/composables/useConfirm", () => ({ confirmAction: vi.fn() }));
 globalThis.__ = (text, args = []) => text.replace(/\{(\d)\}/g, (_, i) => args[i]);
 
 import ApprovalPendingDialog from "@/components/sale/ApprovalPendingDialog.vue";
+import { formatCurrency } from "@/utils/currency";
 
 function mountDialog(info) {
 	return mount(ApprovalPendingDialog, {
@@ -62,5 +63,30 @@ describe("POS sales approval status", () => {
 		expect(wrapper.text()).toContain("Approval Selesai");
 		expect(wrapper.text()).toContain("Dokumen perlu di-submit manual.");
 		expect(wrapper.text()).not.toContain("Batalkan Transaksi");
+	});
+});
+
+describe("peringatan nota serupa di kasir", () => {
+	const serupa = { name: "TX-1", jam: "11:16", grand_total: 3800000, status: "Sudah terbit" };
+	const peringatan = (w) => w.find('[data-test="nota-serupa"]');
+
+	it("menyebut nota, jam, total, status, dan cara membatalkan", () => {
+		const w = mountDialog({ name: "N-2", lines: [], nota_serupa: [serupa] });
+		const teks = peringatan(w).text();
+		expect(teks).toContain("Pelanggan ini sudah punya nota yang sama hari ini: TX-1 pukul 11:16");
+		expect(teks).toContain(formatCurrency(3800000, "IDR"));
+		expect(teks).toContain("Sudah terbit");
+		expect(teks).toContain("tekan Batalkan Transaksi. Bila memang belanja lagi, lanjutkan.");
+	});
+
+	it("tidak muncul tanpa nota serupa atau setelah keputusan", () => {
+		for (const extra of [
+			{},
+			{ nota_serupa: [] },
+			{ nota_serupa: [serupa], approval_status: "Approved" },
+			{ nota_serupa: [serupa], approval_rejected: true },
+		]) {
+			expect(peringatan(mountDialog({ name: "N-2", lines: [], ...extra })).exists()).toBe(false);
+		}
 	});
 });

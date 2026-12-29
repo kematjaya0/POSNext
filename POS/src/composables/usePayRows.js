@@ -357,11 +357,16 @@ export function usePayRows(c) {
 		writeAmount(id, amount);
 	}
 
-	/** Set a transfer row's time from the Bayar step (view id such as "t:3"). */
-	function setJam(id, value) {
+	/** Edit a transfer row's data from the Bayar step (view id such as "t:3"). */
+	function setField(id, field, value) {
+		if (!["pengirim", "tanggal", "jam"].includes(field)) return;
 		const target = rows.value.find((r) => r.id === id);
 		if (!target || target.kind !== "transfer" || !target.row) return;
-		target.row.jam = value;
+		target.row[field] = value;
+	}
+
+	function setJam(id, value) {
+		setField(id, "jam", value);
 	}
 
 	function remove(id) {
@@ -423,6 +428,8 @@ export function usePayRows(c) {
 						? `Untuk nota ${[notaOf(source.to).name, notaOf(source.to).tag].filter(Boolean).join(" · ")}`
 						: "",
 				bukti: source.row?.bukti || "",
+				pengirim: source.row?.pengirim || "",
+				tanggal: source.row?.tanggal || "",
 				jam: source.row?.jam || "",
 				uploading: Boolean(source.row?.uploading),
 				tags: [],
@@ -522,6 +529,7 @@ export function usePayRows(c) {
 		note,
 		add,
 		setAmount,
+		setField,
 		setJam,
 		remove,
 		quickCash,

@@ -3691,7 +3691,7 @@ function onRowField(id, field, value) {
 }
 
 function onRowAdd(company) {
-	const mode = transferRows.value.find((row) => row.company === company)?.mode || transferSetup.value?.modes?.[0];
+	const mode = transferRows.value.find((row) => row.company === company)?.mode || payRows.modeFor(company);
 	if (!mode) return;
 	transferManual.value = true;
 	// Next to the other transfers of the same account.

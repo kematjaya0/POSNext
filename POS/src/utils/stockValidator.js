@@ -103,23 +103,44 @@ export function isStockEmpty(item, entry) {
 	return territoryQty(item) <= 0;
 }
 
-/** Branch warehouses plus the outside ones a cart line picked, in stock UOM. */
-function supplyOf(entry, picked) {
-	let supply = Number(entry.qty) || 0;
-	for (const warehouse of picked) {
-		if (warehouse in (entry.byWarehouse || {})) continue;
-		supply += Number(entry.outsideByWarehouse?.[warehouse]) || 0;
+/**
+ * Stock-UOM quantity no warehouse supplies. Outside stock counts only where a line picked
+ * it; what a pick lacks falls to the branch, like split_invoice._allocate_rows.
+ *
+ * @param {Map<string, number>} picked - quantity per hand-picked warehouse
+ */
+function lackOf(stock, requested, picked) {
+	let need = requested;
+	for (const [warehouse, qty] of picked) {
+		if (warehouse in (stock.byWarehouse || {})) continue;
+		need -= Math.min(qty, Number(stock.outsideByWarehouse?.[warehouse]) || 0);
 	}
-	return supply;
+	return Math.max(0, need - Math.max(0, Number(stock.qty) || 0));
 }
 
-/** The outside warehouse with the most stock, when picking it would cover `requested`. */
-function warehouseToPick(entry, requested) {
-	const rows = Object.entries(entry?.outsideByWarehouse || {});
-	if (!rows.length) return null;
-	const [warehouse, qty] = rows.reduce((best, row) => (row[1] > best[1] ? row : best));
-	const branch = Number(entry.qty) || 0;
-	return qty > 0 && branch + qty >= requested ? { warehouse, qty } : null;
+/** The fewest outside warehouses that cover `requested` with the branch, [] if none do. */
+function warehousesToPick(stock, requested) {
+	const rows = Object.entries(stock.outsideByWarehouse || {})
+		.map(([warehouse, qty]) => ({ warehouse, qty: Number(qty) || 0 }))
+		.filter((row) => row.qty > 0)
+		.sort((a, b) => b.qty - a.qty);
+	const picks = [];
+	let need = requested - Math.max(0, Number(stock.qty) || 0);
+	for (const row of rows) {
+		picks.push(row);
+		need -= row.qty;
+		if (need <= 1e-6) return picks;
+	}
+	return [];
+}
+
+/** Stock to name in the message: the branch's when other warehouses can help, else all of it. */
+function stockToName(stock, requested, gap, picks) {
+	const branch = Math.max(0, Number(stock?.qty) || 0);
+	if (picks.length) return Math.min(branch, requested - gap);
+	const outside = Object.values(stock?.outsideByWarehouse || {});
+	const territory = outside.reduce((sum, qty) => sum + (Number(qty) || 0), branch);
+	return stock && territory < requested ? territory : requested - gap;
 }
 
 /**
@@ -134,7 +155,7 @@ function warehouseToPick(entry, requested) {
  *   falls back to the row's own snapshot
  * @param {Map} [splitRows] - saleSplit rows: a warehouse that lacks its share (`short`)
  * @returns {Array<{item_code: string, item_name: string, requested: number,
- *   available: number, uom: string, pick?: {warehouse: string, qty: number}}>}
+ *   available: number, uom: string, picks?: Array<{warehouse: string, qty: number}>}>}
  */
 export function orderOnlyItems(cartItems, stockOf, splitRows) {
 	const byItem = new Map();
@@ -146,11 +167,13 @@ export function orderOnlyItems(cartItems, stockOf, splitRows) {
 		if (qty <= 0) continue;
 		let entry = byItem.get(row.item_code);
 		if (!entry) {
-			entry = { row, requested: 0, missing: 0, picked: new Set() };
+			entry = { row, requested: 0, missing: 0, picked: new Map() };
 			byItem.set(row.item_code, entry);
 		}
 		entry.requested += qty;
-		if (row.warehouse_manual && row.warehouse) entry.picked.add(row.warehouse);
+		if (row.warehouse_manual && row.warehouse) {
+			entry.picked.set(row.warehouse, (entry.picked.get(row.warehouse) || 0) + qty);
+		}
 		for (const chunk of splitRows?.get(saleRowKey(row)) || []) {
 			entry.missing += (Number(chunk.short) || 0) * factor;
 		}
@@ -159,17 +182,19 @@ export function orderOnlyItems(cartItems, stockOf, splitRows) {
 	for (const [item_code, { row, requested, missing, picked }] of byItem) {
 		const live = stockOf ? stockOf(item_code) : null;
 		const stock = live && typeof live === "object" ? live : null;
-		let available = stock ? supplyOf(stock, picked) : (live ?? territoryQty(row));
-		if (requested <= available) available = requested - missing;
-		if (requested - available > 1e-6) {
-			const pick = stock ? warehouseToPick(stock, requested) : null;
+		const lack = stock
+			? lackOf(stock, requested, picked)
+			: Math.max(0, requested - (live ?? territoryQty(row)));
+		const gap = lack > 1e-6 ? lack : missing;
+		if (gap > 1e-6) {
+			const picks = stock ? warehousesToPick(stock, requested) : [];
 			short.push({
 				item_code,
 				item_name: row.item_name || item_code,
 				requested,
-				available: Math.max(0, available),
+				available: Math.max(0, stockToName(stock, requested, gap, picks)),
 				uom: row.stock_uom || "",
-				...(pick ? { pick } : {}),
+				...(picks.length ? { picks } : {}),
 			});
 		}
 	}
@@ -188,12 +213,19 @@ const qtyText = (n) => String(Math.round(n * 1000) / 1000).replace(".", ",");
 export function shortageLine(short) {
 	const unit = short.uom || "";
 	const args = [short.item_name, qtyText(short.available), qtyText(short.requested), unit];
-	if (short.pick) {
+	if (short.picks?.length === 1) {
 		return say("Stok {0} di cabang ini {1} {3}, diminta {2}. Pilih gudang {4} (stok {5}).", [
 			...args,
-			short.pick.warehouse,
-			qtyText(short.pick.qty),
+			short.picks[0].warehouse,
+			qtyText(short.picks[0].qty),
 		]).replace(/ ,/g, ",");
+	}
+	if (short.picks?.length) {
+		const list = short.picks.map((row) => `${row.warehouse} (stok ${qtyText(row.qty)})`);
+		return say(
+			"Stok {0} di cabang ini {1} {3}, diminta {2}. Ambil dari beberapa gudang, satu baris per gudang: {4}.",
+			[...args, list.join(", ")]
+		).replace(/ ,/g, ",");
 	}
 	return say(
 		"Stok {0} hanya {1} {3}, diminta {2}. Kurangi jumlahnya atau minta Kepala Toko membuat Sales Order.",

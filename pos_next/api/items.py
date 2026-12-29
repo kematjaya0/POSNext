@@ -300,6 +300,7 @@ def _apply_session_stock(item, session_stock):
 	item["stock_by_warehouse"] = entry.get("stock_by_warehouse", {})
 	item["stock_by_company"] = entry.get("stock_by_company", {})
 	item["outside_qty"] = entry.get("outside_qty", 0.0)
+	item["outside_by_warehouse"] = entry.get("outside_by_warehouse", {})
 	item["order_company"] = entry.get("order_company")
 
 

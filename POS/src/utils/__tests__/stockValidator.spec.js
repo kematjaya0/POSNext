@@ -166,7 +166,7 @@ describe("shortageReason", () => {
 	});
 
 	it("asks for the outside warehouse that would cover it", () => {
-		const text = shortageReason([{ ...one, pick: { warehouse: "DKB - PT", qty: 8 } }]);
+		const text = shortageReason([{ ...one, picks: [{ warehouse: "DKB - PT", qty: 8 }] }]);
 		expect(text).toBe(
 			"Stok Cat A di cabang ini 2 Kg, diminta 5. Pilih gudang DKB - PT (stok 8)."
 		);
@@ -223,7 +223,7 @@ describe("orderOnlyItems with stock entries", () => {
 		expect(short[0]).toMatchObject({
 			available: 2,
 			requested: 4,
-			pick: { warehouse: "DKB - PT", qty: 9 },
+			picks: [{ warehouse: "DKB - PT", qty: 9 }],
 		});
 		expect(
 			orderOnlyItems([row({ warehouse: "DKB - PT", warehouse_manual: 1 })], entry)

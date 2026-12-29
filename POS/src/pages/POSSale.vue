@@ -4112,8 +4112,13 @@ function handleItemSelected(item, autoAdd = false) {
 		);
 		return;
 	}
+	// SPG scan of an item only another branch has: the dialog below lets them pick the warehouse
+	const pickWarehouse =
+		autoAdd &&
+		Number(item.outside_qty) > 0 &&
+		cartStore.supplyProblem(item, { qty: item.resolved_qty || 1 });
 	// Auto-add mode
-	if (autoAdd) {
+	if (autoAdd && !pickWarehouse) {
 		try {
 			// Check if item has resolved barcode data (weighted/priced)
 			if (item.resolved_qty && item.resolved_barcode_type) {

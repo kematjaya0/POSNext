@@ -18,6 +18,8 @@ const CACHE_STRUCTURE = {
 		"stock_by_company",
 		"outside_qty",
 		"outside_by_warehouse",
+		// Not a field: caches saved before the server sent outside_by_warehouse lack its values
+		"outside_by_warehouse_filled",
 		"template_barcodes",
 	],
 	customers: ["name", "customer_name", "mobile_no", "email_id"],

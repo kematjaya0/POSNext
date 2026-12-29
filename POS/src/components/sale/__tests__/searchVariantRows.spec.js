@@ -103,17 +103,24 @@ describe("tapping a row (POSSale.handleItemSelected)", () => {
 	const source = readFileSync(resolve(process.cwd(), "src/pages/POSSale.vue"), "utf8");
 	const body = source.match(/\nfunction handleItemSelected\([\s\S]*?\n}\n/)[0];
 
-	function tap(item, { warehouseChoice = false } = {}) {
-		const cartStore = { posOrder: null, addItem: vi.fn(), setPendingItem: vi.fn() };
+	function tap(item, { warehouseChoice = false, autoAdd = false, problem = "" } = {}) {
+		const cartStore = {
+			posOrder: null,
+			addItem: vi.fn(),
+			setPendingItem: vi.fn(),
+			supplyProblem: () => problem,
+		};
 		const uiStore = {};
+		const addToWarehouse = vi.fn();
 		new Function(
 			"cartStore",
 			"uiStore",
 			"shiftStore",
 			"hasWarehouseChoice",
+			"addItemToSessionWarehouse",
 			`${body}; return handleItemSelected;`
-		)(cartStore, uiStore, {}, () => warehouseChoice)(item);
-		return { cartStore, uiStore };
+		)(cartStore, uiStore, {}, () => warehouseChoice, addToWarehouse)(item, autoAdd);
+		return { cartStore, uiStore, addToWarehouse };
 	}
 
 	it("a variant with one unit and one warehouse goes straight to the cart", () => {
@@ -130,5 +137,25 @@ describe("tapping a row (POSSale.handleItemSelected)", () => {
 		expect(cartStore.setPendingItem).toHaveBeenCalledWith(item, 1, "uom");
 		expect(uiStore.showItemSelectionDialog).toBe(true);
 		expect(cartStore.addItem).not.toHaveBeenCalled();
+	});
+
+	const LUAR = { ...ROWS[0], outside_qty: 50 };
+
+	it("SPG scan of an item only another branch has opens the warehouse picker", () => {
+		const { cartStore, uiStore, addToWarehouse } = tap(LUAR, {
+			autoAdd: true,
+			warehouseChoice: true,
+			problem: "Pilih gudang UTAMA (stok 50).",
+		});
+		expect(cartStore.setPendingItem).toHaveBeenCalledWith(LUAR, 1, "uom");
+		expect(uiStore.showItemSelectionDialog).toBe(true);
+		expect(addToWarehouse).not.toHaveBeenCalled();
+	});
+
+	// supplyProblem is "" for an item the branch has, and always for the cashier
+	it("any other scan goes straight to the cart", () => {
+		const { uiStore, addToWarehouse } = tap(LUAR, { autoAdd: true, warehouseChoice: true });
+		expect(addToWarehouse).toHaveBeenCalledWith(LUAR, 1, true);
+		expect(uiStore.showItemSelectionDialog).toBeUndefined();
 	});
 });

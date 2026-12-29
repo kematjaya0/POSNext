@@ -1,8 +1,11 @@
 <!--
 SPG: last step before an order (nextend POS Order) is saved and its slip
 printed - customer, delivered or taken along, and a confirmation with the
-totals per company (PT/CV). Items short of stock do not block the save: the
-cashier turns them into a Sales Order, which needs a named customer.
+totals per company (PT/CV). Items short of stock block the save.
+
+Kepala Toko / Wakil (`kt`): the same steps make a Sales Order - a named
+customer, the delivery date and PO number, then the confirmation. Goods not in
+stock are allowed; delivery and tax invoice are decided later at the cashier.
 -->
 <template>
 	<BottomSheet
@@ -13,7 +16,7 @@ cashier turns them into a Sales Order, which needs a named customer.
 		panel-class="save-sheet"
 	>
 		<h2 id="save-sheet-title" class="text-lg font-semibold text-[#36414C]">
-			{{ __("Simpan Pesanan") }}
+			{{ saveLabel }}
 		</h2>
 		<SpgSaveOrderBody
 			mobile
@@ -51,7 +54,7 @@ cashier turns them into a Sales Order, which needs a named customer.
 				@click="save"
 			>
 				<MobileSpinner v-if="saving" class="me-1" />
-				{{ saving ? __("Menyimpan...") : __("Simpan Pesanan") }}
+				{{ saving ? __("Menyimpan...") : saveLabel }}
 			</button>
 			<p v-if="stepBlocker && state.step < 3" class="text-xs text-[#8F2C1A]" data-test="step-blocker">
 				{{ stepBlocker }}
@@ -76,7 +79,7 @@ cashier turns them into a Sales Order, which needs a named customer.
 			</button>
 		</div>
 	</BottomSheet>
-	<Dialog v-else v-model="open" :options="{ title: __('Simpan Pesanan'), size: '4xl' }">
+	<Dialog v-else v-model="open" :options="{ title: saveLabel, size: '4xl' }">
 		<template #body-content>
 			<SpgSaveOrderBody
 				:state="state"
@@ -111,7 +114,7 @@ cashier turns them into a Sales Order, which needs a named customer.
 					:disabled="Boolean(blocker)"
 					@click="save"
 				>
-					{{ __("Simpan Pesanan") }}
+					{{ saveLabel }}
 				</Button>
 			</div>
 		</template>
@@ -124,6 +127,8 @@ import MobileSpinner from "@/components/mobile/MobileSpinner.vue";
 import SpgSaveOrderBody from "@/components/sale/SpgSaveOrderBody.vue";
 import { formatCurrency } from "@/utils/currency";
 import { orderTotals } from "@/utils/spgOrderSummary";
+import { shortageLine, shortageReason } from "@/utils/stockValidator";
+import { localIso, tanggalId } from "@/utils/tanggal";
 import { Button, Dialog } from "frappe-ui";
 import { computed, reactive, watch } from "vue";
 
@@ -151,6 +156,9 @@ const props = defineProps({
 	/** The customer picker is open over this dialog */
 	suspended: Boolean,
 	saving: Boolean,
+	/** Kepala Toko / Wakil: the cart becomes a Sales Order */
+	kt: Boolean,
+	offline: Boolean,
 });
 
 const emit = defineEmits(["update:modelValue", "save", "pick-customer", "show-offers", "show-coupon", "release-discounts"]);
@@ -166,15 +174,19 @@ const state = reactive({
 	jalurKirim: "Pusat",
 	alamat: "",
 	catatan: "",
+	tanggal: "",
+	poNo: "",
 });
 
-const hasShort = computed(() => props.shortItems.length > 0);
-const totals = computed(() => orderTotals(props.items, props.split, props.shortItems, props.grandTotal));
+const saveLabel = computed(() => (props.kt ? __("Buat Sales Order") : __("Simpan Pesanan")));
+
+const shortItems = computed(() => (props.kt ? [] : props.shortItems));
+const totals = computed(() => orderTotals(props.items, props.split, shortItems.value, props.grandTotal));
 const view = computed(() => ({
 	customer: props.customer,
 	customerName: props.customerName,
-	hasShort: hasShort.value,
-	shortItems: props.shortItems,
+	kt: props.kt,
+	shortLines: shortItems.value.map(shortageLine),
 	totals: totals.value,
 	subtotal: props.subtotal,
 	discount: props.discount,
@@ -187,11 +199,21 @@ const view = computed(() => ({
 	currency: props.currency,
 	customerMissing: customerMissing.value,
 	deliveryMissing: deliveryMissing.value,
+	dateProblem: dateProblem.value,
+	today: localIso(),
 }));
 
-// Short items become a Sales Order at the cashier: it must be someone by name
-const customerMissing = computed(() => hasShort.value && !props.customer);
-const deliveryMissing = computed(() => state.dikirim && !state.alamat.trim());
+const customerMissing = computed(() => props.kt && !props.customer);
+const deliveryMissing = computed(() => !props.kt && state.dikirim && !state.alamat.trim());
+const dateProblem = computed(() => {
+	if (!props.kt) return "";
+	if (!state.tanggal) return __("Isi tanggal kirim dulu.");
+	return state.tanggal < localIso()
+		? __("Tanggal kirim {0} sudah lewat. Pilih hari ini atau sesudahnya.", [
+				tanggalId(state.tanggal),
+			])
+		: "";
+});
 
 // A walk-in gets no discount, promo or coupon whatever its source: auto promo, row discount, free item
 const discountAmount = computed(() => {
@@ -225,13 +247,28 @@ const discountReason = computed(() => {
 
 const customerReason = computed(() =>
 	customerMissing.value
-		? __("Ada barang yang stoknya kurang, jadi pesanan ini diproses sebagai Sales Order di kasir. Pilih customer bernama dulu (bukan umum).")
+		? __("Sales Order harus atas nama customer. Pilih customer bernama dulu (bukan umum).")
 		: ""
 );
 const deliveryReason = computed(() =>
-	deliveryMissing.value ? __("Isi alamat pengiriman dulu, atau pilih Ambil sendiri.") : ""
+	deliveryMissing.value
+		? __("Isi alamat pengiriman dulu, atau pilih Ambil sendiri.")
+		: dateProblem.value
 );
-const blocker = computed(() => customerReason.value || deliveryReason.value || discountReason.value);
+const offlineReason = computed(() => {
+	if (!props.offline) return "";
+	return props.kt
+		? __("Sambungkan POS ke internet untuk membuat Sales Order.")
+		: __("Pesanan hanya bisa disimpan saat online");
+});
+const blocker = computed(
+	() =>
+		offlineReason.value ||
+		shortageReason(shortItems.value) ||
+		customerReason.value ||
+		deliveryReason.value ||
+		discountReason.value
+);
 // What stops "Lanjut" on the current step
 const stepBlocker = computed(() => {
 	if (state.step === 1) return customerReason.value;
@@ -247,6 +284,8 @@ watch(
 		state.jalurKirim = props.initial?.jalur || "Pusat";
 		state.alamat = props.initial?.alamat || "";
 		state.catatan = props.initial?.catatan || "";
+		state.tanggal = localIso();
+		state.poNo = "";
 		// Opens on the first step that is not complete yet
 		state.step = customerMissing.value ? 1 : deliveryMissing.value ? 2 : 3;
 	}
@@ -264,8 +303,20 @@ function pickCustomer() {
 	emit("pick-customer");
 }
 
-/** POS Order fields of the order; delivery fields are empty when the customer takes the goods along. */
+/**
+ * POS Order fields of the order; delivery fields are empty when the customer takes the goods
+ * along. A Sales Order of the Kepala Toko carries its delivery date and PO number instead.
+ */
 function save() {
+	if (blocker.value) return;
+	if (props.kt) {
+		emit("save", {
+			customer: props.customer,
+			delivery_date: state.tanggal,
+			po_no: state.poNo.trim(),
+		});
+		return;
+	}
 	emit("save", {
 		customer: props.customer || null,
 		dikirim: state.dikirim ? 1 : 0,

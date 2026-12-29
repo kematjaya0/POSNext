@@ -68,169 +68,110 @@ export function serverMessage(error) {
 	return "";
 }
 
+// Text a cashier must never read: exception names, tracebacks, addresses, field names
+const TECHNICAL =
+	/Traceback|[A-Za-z]+(Error|Exception)\b|frappe\.|https?:\/\/|\/api\/|Internal Server Error|Failed to fetch|\b(posa|nextend|custom)_\w+/;
+
+const STOCK_SENTENCE =
+	/(\d+\.?\d*)\s+units?\s+of\s+(?:Item\s+)?(.+?)\s+needed\s+in\s+(?:Warehouse\s+)?(.+?)(?:\s+to complete|\.?$)/i;
+
+/** The title and sentence our server wrote, as far as the error carries them. */
+function serverText(error) {
+	if (error._server_messages) {
+		try {
+			const first = JSON.parse(JSON.parse(error._server_messages)[0]);
+			return {
+				title: cleanErrorMessage(first.title),
+				message: cleanErrorMessage(first.message || first.title),
+			};
+		} catch {
+			// fall through to the other fields
+		}
+	}
+	return {
+		title: cleanErrorMessage(error.title),
+		message: cleanErrorMessage(error.messages?.[0] || error.message),
+	};
+}
+
 /**
  * Parse error and return structured error information
  * @param {Error} error - The error object from API call
+ * @param {{title?: string}} [options] - title saying what failed, used when the server gave none
  * @returns {Object} - Structured error information
  */
-export function parseError(error) {
+export function parseError(error, { title = "" } = {}) {
+	const status = error?.httpStatus || error?.status || error?.response?.status;
+	const excType = error?.exc_type || "";
+	const server = serverText(error || {});
+
+	// Only for the separate details area
+	const details = [];
+	if (excType) details.push(__("Type: {0}", [excType]));
+	if (status) details.push(__("Status: {0}", [status]));
+	if (error?.exception) details.push(__("Exception: {0}", [error.exception]));
+
 	const context = {
-		title: __("Error"),
-		message: __("An unexpected error occurred"),
-		type: "error", // error, warning, validation
+		title: title || __("Belum berhasil"),
+		message: __(
+			"Terjadi kesalahan. Coba sekali lagi. Bila tetap gagal, catat isi Detail teknis lalu hubungi admin."
+		),
+		type: "error",
 		retryable: false,
-		technicalDetails: null,
+		technicalDetails: details.length ? details.join(" | ") : null,
 	};
 
-	// Build technical details
-	const detailsParts = [];
-	if (error.exc_type) detailsParts.push(__("Type: {0}", [error.exc_type]));
-	if (error.httpStatus || error.status)
-		detailsParts.push(__("Status: {0}", [error.httpStatus || error.status]));
-	if (error.exception) detailsParts.push(__("Exception: {0}", [error.exception], "Error"));
-	context.technicalDetails = detailsParts.length > 0 ? detailsParts.join(" | ") : null;
+	const stock =
+		excType === "NegativeStockError" ||
+		/needed in|insufficient stock|negative stock/i.test(server.message);
+	const offline =
+		!status && !excType && /failed to fetch|network|timeout|connection/i.test(server.message);
 
-	// Detect error type from status code
-	if (error.httpStatus === 417 || error.status === 417) {
-		context.type = "validation";
-		context.title = __("Validation Error");
-	} else if (error.httpStatus === 403 || error.status === 403) {
-		context.type = "error";
-		context.title = __("Permission Denied");
-	} else if (error.httpStatus === 404 || error.status === 404) {
+	if (stock) {
+		const match = server.message.match(STOCK_SENTENCE);
+		const what = match
+			? __('Stok "{0}" di gudang "{2}" tidak cukup: perlu {1}.', [
+					match[2],
+					Number.parseFloat(match[1]),
+					match[3],
+				])
+			: __("Stok di gudang tidak cukup.");
 		context.type = "warning";
-		context.title = __("Not Found");
-	} else if (error.httpStatus >= 500 || error.status >= 500) {
-		context.type = "error";
-		context.title = __("Server Error");
+		context.title = __("Stok tidak cukup");
+		context.message = `${what} ${__(
+			"Jika stok memang kurang, kurangi jumlahnya atau minta Kepala Toko membuat Sales Order."
+		)}`;
+		context.retryable = true;
+		return context;
+	}
+	if (offline) {
+		context.type = "warning";
+		context.message = __("Tidak tersambung ke server. Periksa internet, lalu coba lagi.");
+		context.retryable = true;
+		return context;
 	}
 
-	// Extract primary message
-	if (error.messages && Array.isArray(error.messages) && error.messages.length > 0) {
-		context.message = cleanErrorMessage(error.messages[0]);
-	} else if (error._server_messages) {
-		try {
-			const serverMessages = JSON.parse(error._server_messages);
-			if (serverMessages && serverMessages.length > 0) {
-				const firstMessage = JSON.parse(serverMessages[0]);
-				context.message = cleanErrorMessage(firstMessage.message || firstMessage.title);
-				if (firstMessage.title) context.title = firstMessage.title;
-			}
-		} catch (parseError) {
-			console.error("Error parsing _server_messages:", parseError);
-		}
-	} else if (error.message) {
-		context.message = cleanErrorMessage(error.message);
-	}
-
-	// Categorize by exception type and message content
-	const normalizedMessage = (context.message || "").toLowerCase();
-	const excType = (error.exc_type || "").toLowerCase();
-
-	// Insufficient Stock
-	if (
-		excType === "negativestockerror" ||
-		normalizedMessage.includes("needed in") ||
-		normalizedMessage.includes("insufficient stock") ||
-		normalizedMessage.includes("negative stock")
-	) {
+	if (excType === "PermissionError" || status === 403) {
+		context.message = __("Anda tidak punya izin untuk langkah ini. Minta bantuan Kepala Toko atau admin.");
+	} else if (status === 404) {
 		context.type = "warning";
-		context.title = __("Insufficient Stock");
-		const ORDER_HINT = __("Jika stok memang kurang, ubah transaksi ini menjadi Pesanan.");
-
-		// Parse the message to extract item and quantity information
-		// Example: "1.0 units of Item IPhone 17-WHI needed in Warehouse Goods In Transit - BrD"
-		const match = context.message.match(
-			/(\d+\.?\d*)\s+units?\s+of\s+(?:Item\s+)?(.+?)\s+needed\s+in\s+(?:Warehouse\s+)?(.+?)(?:\s+to complete|$)/i
+		context.message = __("Data tidak ditemukan. Muat ulang halaman, lalu coba lagi.");
+	} else if (status >= 500) {
+		context.message = __(
+			"Server sedang bermasalah. Tunggu sebentar lalu coba lagi. Bila tetap gagal, hubungi admin."
 		);
+		context.retryable = true;
+	} else if (excType === "ValidationError" || status === 417) {
+		context.type = "validation";
+		context.retryable = true;
+	}
 
-		if (match) {
-			const [, quantity, itemName, warehouse] = match;
-			const qty = Number.parseFloat(quantity);
-			const unit = qty === 1 ? "unit" : "units";
-			context.message = `Not enough stock for "${itemName}".\n\nYou need ${qty} ${unit} but the warehouse "${warehouse}" doesn't have enough available.\n\nPlease reduce the quantity or check another warehouse.\n\n${ORDER_HINT}`;
-		} else if (!context.message || context.message === "An unexpected error occurred") {
-			context.message = __(
-				"Not enough stock available in the warehouse.\n\nPlease reduce the quantity or check stock availability."
-			);
-			context.message += `\n\n${ORDER_HINT}`;
+	if (server.message && !TECHNICAL.test(server.message)) {
+		context.message = server.message;
+		if (server.title && !TECHNICAL.test(server.title) && !/^(Message|Error)$/i.test(server.title)) {
+			context.title = server.title;
 		}
-
-		context.retryable = true;
 	}
-	// Validation Errors
-	else if (excType === "validationerror" || context.type === "validation") {
-		context.type = "validation";
-		context.title = __("Validation Error");
-		context.retryable = true;
-	}
-	// Price List Errors
-	else if (
-		normalizedMessage.includes("price list") ||
-		normalizedMessage.includes("price not found")
-	) {
-		context.type = "warning";
-		context.title = __("Pricing Error");
-		context.retryable = true;
-	}
-	// Customer/Party Errors
-	else if (normalizedMessage.includes("customer") || normalizedMessage.includes("party")) {
-		context.type = "validation";
-		context.title = __("Customer Error");
-		context.retryable = true;
-	}
-	// Tax Errors
-	else if (normalizedMessage.includes("tax") || normalizedMessage.includes("account")) {
-		context.type = "warning";
-		context.title = __("Tax Configuration Error");
-		context.retryable = false;
-	}
-	// Payment Errors
-	else if (
-		normalizedMessage.includes("payment") ||
-		normalizedMessage.includes("mode of payment")
-	) {
-		context.type = "validation";
-		context.title = __("Payment Error");
-		context.retryable = true;
-	}
-	// Series/Naming Errors
-	else if (normalizedMessage.includes("series") || normalizedMessage.includes("naming")) {
-		context.type = "error";
-		context.title = __("Naming Series Error");
-		context.retryable = false;
-	}
-	// Permission Errors
-	else if (
-		normalizedMessage.includes("permission") ||
-		normalizedMessage.includes("not allowed")
-	) {
-		context.type = "error";
-		context.title = __("Permission Denied");
-		context.retryable = false;
-	}
-	// Network/Connection Errors
-	else if (
-		normalizedMessage.includes("network") ||
-		normalizedMessage.includes("timeout") ||
-		normalizedMessage.includes("connection") ||
-		normalizedMessage.includes("fetch")
-	) {
-		context.type = "warning";
-		context.title = __("Connection Error");
-		context.message = __("Unable to connect to server. Check your internet connection.");
-		context.retryable = true;
-	}
-	// Duplicate Errors
-	else if (
-		normalizedMessage.includes("duplicate") ||
-		normalizedMessage.includes("already exists")
-	) {
-		context.type = "validation";
-		context.title = __("Duplicate Entry");
-		context.retryable = false;
-	}
-
 	return context;
 }
 

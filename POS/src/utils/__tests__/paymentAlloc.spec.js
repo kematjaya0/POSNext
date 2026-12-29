@@ -189,3 +189,14 @@ describe("shrinkAfterCredit", () => {
 		expect(amounts[1]).toBe(1450000);
 	});
 });
+
+describe("a row naming a company that is not in the sale", () => {
+	it("pays nothing and is never counted as cash", () => {
+		const result = allocate({
+			notas: [{ id: "PT", total: 100 }],
+			rows: [{ id: 1, kind: "transfer", to: "CV", amount: 100 }],
+		});
+		expect(result.totalKurang).toBe(100);
+		expect(result.change).toBe(0);
+	});
+});

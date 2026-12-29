@@ -53,12 +53,6 @@
 					</template>
 					{{ __("Create New Coupon") }}
 				</Button>
-				<Button v-if="deskAccess" @click="openInDesk()" variant="solid" class="w-full">
-					<template #prefix>
-						<FeatherIcon name="external-link" class="w-4 h-4" />
-					</template>
-					{{ __("Kelola di Desk") }}
-				</Button>
 				<Button @click="loadCoupons" variant="outline" class="w-full" :loading="loading">
 					<template #prefix>
 						<FeatherIcon name="refresh-cw" class="w-4 h-4" />
@@ -173,7 +167,7 @@
 					<p class="text-sm text-gray-600 mb-6">
 						{{
 							__(
-								"Pilih kupon dari daftar untuk melihat detailnya. Kupon dibuat dan diubah di Desk (backend)."
+								"Pilih kupon dari daftar untuk melihat detailnya. Kupon diatur oleh admin."
 							)
 						}}
 					</p>
@@ -184,7 +178,7 @@
 						{{ __("Create New Coupon") }}
 					</Button>
 					<p v-else class="text-sm text-amber-600">
-						{{ __("Kupon hanya bisa dibuat di Desk (backend)") }}
+						{{ __("Kupon diatur oleh admin.") }}
 					</p>
 				</div>
 			</div>
@@ -218,7 +212,7 @@
 								{{
 									isCreating
 										? __("Fill in the details to create a new coupon")
-										: __("Hanya lihat - ubah kupon di Desk")
+										: __("Hanya lihat - kupon diatur oleh admin")
 								}}
 							</p>
 						</div>
@@ -256,16 +250,6 @@
 								v-if="!isCreating && (permissions.write || permissions.delete)"
 								class="w-px h-6 bg-gray-200"
 							></div>
-							<Button
-								v-if="deskAccess && selectedCoupon?.name"
-								@click="openInDesk(selectedCoupon.name)"
-								variant="outline"
-							>
-								<template #prefix>
-									<FeatherIcon name="external-link" class="w-4 h-4" />
-								</template>
-								{{ __("Buka di Desk") }}
-							</Button>
 							<Button @click="handleCancel" variant="ghost">
 								{{ __("Close") }}
 							</Button>
@@ -287,7 +271,7 @@
 					</div>
 
 					<!-- Form Content -->
-					<!-- Read-only in POS: promotions & coupons are entered in Desk -->
+					<!-- Read-only in POS: promotions & coupons are entered by an admin -->
 					<fieldset disabled class="flex flex-col gap-6 min-w-0">
 						<!-- Basic Information Card -->
 						<Card>
@@ -854,13 +838,7 @@ const props = defineProps({
 			delete: true,
 		}),
 	},
-	/** User may edit coupons in Desk: show shortcuts there (POS itself is read-only) */
-	deskAccess: Boolean,
 });
-
-function openInDesk(name = null) {
-	window.open(`/app/pos-coupon${name ? `/${encodeURIComponent(name)}` : ""}`, "_blank");
-}
 
 const emit = defineEmits(["coupon-saved", "refresh-requested"]);
 

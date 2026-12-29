@@ -25,6 +25,7 @@ vi.hoisted(() => {
 import InvoiceCart from "@/components/sale/InvoiceCart.vue";
 import { usePOSCartStore } from "@/stores/posCart";
 import { useStockStore } from "@/stores/stock";
+import { shiftState } from "@/composables/useShift";
 
 const PT = "MAJU PT";
 const CV = "BUANA CV";
@@ -111,13 +112,15 @@ describe("InvoiceCart - label PPN / NON PPN", () => {
 
 	it("order shortfall on a company without a warehouse: no badge on that line", async () => {
 		stockStore.getOrderCompany = () => "LAIN CV";
-		cart.targetDoctype = "Sales Order";
+		// Only the Kepala Toko's cart is a Sales Order
+		shiftState.value.kepalaToko = true;
 		const w = setup({ stocks: { A: { [TOKO]: 2 } }, rows: [row({ quantity: 5 })] });
 		await nextTick();
 		const parts = w.findAll("[data-test='ppn-part']");
 		expect(parts).toHaveLength(2);
 		expect(inPanel(w)).toEqual(["PPN"]);
 		expect(parts[1].find("[data-test='ppn-badge']").exists()).toBe(false);
+		shiftState.value.kepalaToko = false;
 	});
 
 	it("unknown company: no badge", () => {

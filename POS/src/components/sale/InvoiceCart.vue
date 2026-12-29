@@ -234,70 +234,6 @@
 								</button>
 							</div>
 						</div>
-
-						<!-- Document Type Card -->
-						<div
-							v-if="settingsStore.allowSalesOrder && !spgMode"
-							class="flex items-center bg-white border border-gray-200 rounded-xl p-1.5 shadow-sm flex-shrink-0"
-						>
-							<div class="flex items-center bg-gray-100 rounded-lg p-0.5">
-								<button
-									type="button"
-									@click="selectDocType('Sales Invoice')"
-									:disabled="Boolean(cartStore.lockedDoctype)"
-									class="px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-all duration-200 flex items-center gap-1"
-									:class="
-										cartStore.targetDoctype === 'Sales Invoice'
-											? 'bg-white text-blue-600 shadow-sm'
-											: cartStore.lockedDoctype
-												? 'text-gray-300 cursor-not-allowed'
-												: 'text-gray-500 hover:text-gray-700'
-									"
-									:title="cartStore.orderOnlyReason || __('Sales Invoice')"
-								>
-									<svg
-										class="w-3.5 h-3.5"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											stroke-width="2"
-											d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-										/>
-									</svg>
-									<span>{{ __("Invoice") }}</span>
-								</button>
-								<button
-									type="button"
-									@click="selectDocType('Sales Order')"
-									class="px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-all duration-200 flex items-center gap-1"
-									:class="
-										cartStore.targetDoctype === 'Sales Order'
-											? 'bg-white text-orange-600 shadow-sm'
-											: 'text-gray-500 hover:text-gray-700'
-									"
-									:title="__('Sales Order')"
-								>
-									<svg
-										class="w-3.5 h-3.5"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											stroke-width="2"
-											d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"
-										/>
-									</svg>
-									<span>{{ __("Sales Order") }}</span>
-								</button>
-							</div>
-						</div>
 					</div>
 				</div>
 				<div v-else>
@@ -368,68 +304,6 @@
 								/>
 							</svg>
 						</button>
-
-						<!-- Document Type Toggle (Sales Invoice / Sales Order) -->
-						<div
-							v-if="settingsStore.allowSalesOrder && !spgMode"
-							class="flex items-center bg-gray-100 rounded-xl p-0.5 h-10"
-						>
-							<button
-								type="button"
-								@click="selectDocType('Sales Invoice')"
-								:disabled="Boolean(cartStore.lockedDoctype)"
-								class="h-full px-2.5 text-xs font-semibold rounded-lg transition-all duration-200 flex items-center gap-1.5"
-								:class="
-									cartStore.targetDoctype === 'Sales Invoice'
-										? 'bg-white text-blue-600 shadow-sm'
-										: cartStore.lockedDoctype
-											? 'text-gray-300 cursor-not-allowed'
-											: 'text-gray-500 hover:text-gray-700'
-								"
-								:title="cartStore.orderOnlyReason || __('Sales Invoice')"
-							>
-								<svg
-									class="w-4 h-4"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-									/>
-								</svg>
-								<span class="hidden sm:inline">{{ __("Invoice") }}</span>
-							</button>
-							<button
-								type="button"
-								@click="selectDocType('Sales Order')"
-								class="h-full px-2.5 text-xs font-semibold rounded-lg transition-all duration-200 flex items-center gap-1.5"
-								:class="
-									cartStore.targetDoctype === 'Sales Order'
-										? 'bg-white text-orange-600 shadow-sm'
-										: 'text-gray-500 hover:text-gray-700'
-								"
-								:title="__('Sales Order')"
-							>
-								<svg
-									class="w-4 h-4"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"
-									/>
-								</svg>
-								<span class="hidden sm:inline">{{ __("Sales Order") }}</span>
-							</button>
-						</div>
 					</div>
 				</div>
 
@@ -542,18 +416,6 @@
 					</button>
 				</div>
 			</div>
-		</div>
-
-		<!-- Stock lock: a basket above the territory stock can only be a Pesanan -->
-		<div
-			v-if="stockBannerText || cartStore.stockLockOfflineNote"
-			class="px-2 py-1.5 border-b border-orange-200 bg-orange-50 text-[11px] leading-snug text-orange-800 space-y-0.5"
-			data-test="order-only-banner"
-		>
-			<p v-if="stockBannerText" class="font-semibold">
-				{{ stockBannerText }}
-			</p>
-			<p v-if="cartStore.stockLockOfflineNote">{{ cartStore.stockLockOfflineNote }}</p>
 		</div>
 
 		<!-- Action Buttons Section -->
@@ -916,11 +778,11 @@
 							</svg>
 						</div>
 						<span class="text-[11px] sm:text-xs font-semibold text-gray-700">{{
-							__("Pesanan Saya")
+							shiftStore.isKepalaToko ? __("Sales Order") : __("Pesanan Saya")
 						}}</span>
 					</button>
 
-					<!-- Sales Order Aktif: opens the list of active orders to deliver (badge = orders, not SO docs) -->
+					<!-- Sales Order: unpaid and active orders (badge = orders, not SO docs) -->
 					<button
 						v-if="!spgMode && soAktifEnabled"
 						type="button"
@@ -954,7 +816,7 @@
 							</svg>
 						</div>
 						<span class="text-[11px] sm:text-xs font-semibold text-gray-700">{{
-							__("Sales Order Aktif")
+							__("Sales Order")
 						}}</span>
 					</button>
 
@@ -962,9 +824,22 @@
 					<button
 						type="button"
 						@click="$emit('show-history')"
-						class="flex flex-col items-center justify-center p-3 sm:p-4 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:bg-gray-50 active:bg-gray-100 transition-colors shadow-sm hover:shadow touch-manipulation group"
+						data-test="riwayat-card"
+						:aria-label="riwayatLabel"
+						class="relative flex flex-col items-center justify-center p-3 sm:p-4 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:bg-gray-50 active:bg-gray-100 transition-colors shadow-sm hover:shadow touch-manipulation group"
 						:title="__('View invoice history')"
 					>
+						<span
+							v-if="!spgMode && notaDitolak + notaMenunggu > 0"
+							data-test="riwayat-badge"
+							aria-hidden="true"
+							:class="[
+								'absolute top-1.5 end-1.5 min-w-[1.5rem] text-xs font-bold text-white px-1.5 py-0.5 rounded-full',
+								notaDitolak > 0 ? 'bg-red-700' : 'bg-amber-700',
+							]"
+						>
+							{{ notaDitolak + notaMenunggu }}
+						</span>
 						<div
 							class="w-9 h-9 sm:w-10 sm:h-10 bg-gray-50 rounded-full flex items-center justify-center mb-2 group-hover:bg-gray-100 transition-colors"
 						>
@@ -983,8 +858,15 @@
 							</svg>
 						</div>
 						<span class="text-[11px] sm:text-xs font-semibold text-gray-700">{{
-							__("Invoice History")
+							spgMode ? __("Invoice History") : __("Riwayat Sales Invoice")
 						}}</span>
+						<span
+							v-if="!spgMode && riwayatRincian"
+							data-test="riwayat-rincian"
+							class="text-[11px] font-medium text-gray-600"
+						>
+							{{ riwayatRincian }}
+						</span>
 					</button>
 
 					<!-- Close Shift -->
@@ -1910,16 +1792,33 @@
 				</div>
 			</div>
 
+			<!-- Stock the basket cannot take: each item, its stock and what to do -->
+			<div
+				v-if="shortLines.length || cartStore.stockOfflineNote"
+				class="mb-1.5 rounded-lg border border-orange-200 bg-orange-50 px-2 py-1.5 text-[11px] leading-snug text-orange-800 space-y-0.5"
+				data-test="stock-short-banner"
+			>
+				<p v-if="shortLines.length" class="font-semibold">
+					{{
+						spgMode
+							? __("Pesanan belum bisa disimpan, stok tidak cukup:")
+							: __("Belum bisa Checkout, stok tidak cukup:")
+					}}
+				</p>
+				<p v-for="line in shortLines" :key="line">{{ line }}</p>
+				<p v-if="cartStore.stockOfflineNote">{{ cartStore.stockOfflineNote }}</p>
+			</div>
+
 			<!-- Action Buttons -->
 			<div class="flex gap-1.5">
 				<!-- Checkout Button (Primary - 50% width) -->
 				<button
 					type="button"
 					@click="handleProceedToPayment"
-					:disabled="items.length === 0"
+					:disabled="items.length === 0 || checkoutBlocked"
 					:class="[
 						'cart-checkout-btn flex-1 py-2.5 px-3 rounded-lg font-bold text-xs text-white transition-all flex items-center justify-center touch-manipulation',
-						items.length === 0
+						items.length === 0 || checkoutBlocked
 							? 'bg-gray-300 cursor-not-allowed'
 							: 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-lg hover:shadow-xl active:scale-[0.98]',
 					]"
@@ -1938,7 +1837,9 @@
 							d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
 						/>
 					</svg>
-					<span v-if="spgMode">{{ __("Simpan Pesanan") }}</span>
+					<span v-if="spgMode">{{
+						shiftStore.isKepalaToko ? __("Buat Sales Order") : __("Simpan Pesanan")
+					}}</span>
 					<span v-else>{{
 						approvalPreview.needs_approval
 							? __("Checkout (perlu approval)")
@@ -1995,8 +1896,7 @@
  */
 import { usePOSCartStore } from "@/stores/posCart";
 import { usePOSShiftStore } from "@/stores/posShift";
-import { spgShortReason } from "@/utils/stockValidator";
-import { usePOSSettingsStore } from "@/stores/posSettings";
+import { shortageLine } from "@/utils/stockValidator";
 import { usePOSOffersStore } from "@/stores/posOffers";
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
 import { useCustomerSearchStore } from "@/stores/customerSearch";
@@ -2035,10 +1935,9 @@ function pickSpg(spg) {
 	cartStore.directSalesPerson = spg;
 	spgOpen.value = false;
 }
-// SPG: a short item is still saved; the cashier turns it into a Sales Order
-const stockBannerText = computed(() =>
-	props.spgMode ? spgShortReason(cartStore.spgShortItems) : cartStore.orderOnlyReason
-);
+const shortLines = computed(() => cartStore.shortItems.map(shortageLine));
+// The SPG's button stays: the save dialog lists the same items and blocks there
+const checkoutBlocked = computed(() => !props.spgMode && shortLines.value.length > 0);
 const showSpgLocked = computed(
 	() => !props.spgMode && Boolean(cartStore.posOrder) && props.items.length > 0
 );
@@ -2111,7 +2010,6 @@ function allocationTitle(parts) {
 	return sources ? __("Diambil dari {0} gudang", [sources]) : __("Stok belum ada di gudang");
 }
 
-const settingsStore = usePOSSettingsStore(); // Pinia store for POS settings
 const offersStore = usePOSOffersStore(); // Pinia store for offers/promotions
 const customerSearchStore = useCustomerSearchStore(); // Pinia store for customer search
 const { formatQuantity } = useFormatters(); // Quantity formatting utilities
@@ -2168,7 +2066,16 @@ const props = defineProps({
 		type: Number,
 		default: 0,
 	},
-	/** Cashier: show the "Sales Order Aktif" card (POS Settings allow selecting Sales Orders) */
+	/** Cashier: notas treasury rejected / still checks (badge on "Riwayat Sales Invoice") */
+	notaDitolak: {
+		type: Number,
+		default: 0,
+	},
+	notaMenunggu: {
+		type: Number,
+		default: 0,
+	},
+	/** Cashier: show the "Sales Order" card (POS Settings allow selecting Sales Orders) */
 	soAktifEnabled: {
 		type: Boolean,
 		default: true,
@@ -2282,6 +2189,22 @@ const emit = defineEmits([
 ]);
 
 const rowAttributes = useItemAttributes(() => props.items);
+
+// "1 ditolak, 2 menunggu" under the Riwayat Sales Invoice card.
+const riwayatRincian = computed(() =>
+	[
+		props.notaDitolak > 0 && __("{0} ditolak", [props.notaDitolak]),
+		props.notaMenunggu > 0 && __("{0} menunggu", [props.notaMenunggu]),
+	]
+		.filter(Boolean)
+		.join(", ")
+);
+const riwayatLabel = computed(() => {
+	if (props.spgMode) return undefined;
+	return riwayatRincian.value
+		? __("Riwayat Sales Invoice: {0}", [riwayatRincian.value])
+		: __("Riwayat Sales Invoice");
+});
 
 // Cart sort composable (must be after defineProps)
 const {
@@ -3074,10 +2997,6 @@ async function handleUpdateItem(updatedItem) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Event Handlers & Lifecycle
 // ─────────────────────────────────────────────────────────────────────────────
-
-function selectDocType(type) {
-	cartStore.setTargetDoctype(type);
-}
 
 /**
  * Handle clicks outside interactive elements.

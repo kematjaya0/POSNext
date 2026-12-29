@@ -8,7 +8,8 @@
 				class="ptf__input"
 				data-test="delivery-date"
 				:value="deliveryDate"
-				:min="min"
+				:min="readonly ? undefined : min"
+				:readonly="readonly"
 				:aria-invalid="Boolean(dateError)"
 				aria-describedby="ptf-delivery-date-help"
 				@input="$emit('update:deliveryDate', $event.target.value)"
@@ -18,7 +19,7 @@
 				:class="['ptf__help', dateError ? 'ptf__help--bad' : '']"
 				data-test="delivery-date-help"
 			>
-				{{ dateError || dateHelp }}
+				{{ readonly ? __("Diisi saat Sales Order dibuat.") : dateError || dateHelp }}
 			</p>
 		</div>
 		<div class="ptf__field" :class="{ 'ptf__field--bad': poError }">
@@ -33,7 +34,10 @@
 				data-test="po-no"
 				autocomplete="off"
 				:value="poNo"
-				:placeholder="__('Kosongkan bila customer tidak memberi PO')"
+				:readonly="readonly"
+				:placeholder="
+					readonly ? __('Tidak ada No. PO') : __('Kosongkan bila customer tidak memberi PO')
+				"
 				:aria-invalid="Boolean(poError)"
 				aria-describedby="ptf-po-no-help"
 				@input="$emit('update:poNo', $event.target.value)"
@@ -43,7 +47,11 @@
 				:class="['ptf__help', poError ? 'ptf__help--bad' : '']"
 				data-test="po-no-help"
 			>
-				{{ poError || __("Nomor PO dari customer, tercetak di pesanan dan nota.") }}
+				{{
+					readonly
+						? __("Diisi saat Sales Order dibuat.")
+						: poError || __("Nomor PO dari customer, tercetak di pesanan dan nota.")
+				}}
 			</p>
 		</div>
 	</div>
@@ -55,6 +63,8 @@ import { tanggalPanjang } from "@/utils/tanggal";
 
 const props = defineProps({
 	isSalesOrder: { type: Boolean, default: false },
+	/** A saved Sales Order: date and PO number cannot be changed at payment */
+	readonly: Boolean,
 	deliveryDate: { type: String, default: "" },
 	poNo: { type: String, default: "" },
 	min: { type: String, default: "" },
@@ -109,6 +119,9 @@ const dateHelp = computed(() => {
 	font-size: 12px;
 	font-weight: 400;
 	color: var(--muted);
+}
+.ptf__input[readonly] {
+	background: #f3f4f6;
 }
 .ptf__input {
 	box-sizing: border-box;

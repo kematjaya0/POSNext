@@ -136,7 +136,7 @@ describe("TutupRingkasan", () => {
 		const w = pasang({ menunggu: { jumlah: 3, rows } });
 		const [ditolak, menunggu, gagal] = w.findAll('[data-test="blokir-baris"]').map((b) => b.text());
 		expect(ditolak).toContain("TRF-SI-1: Ditolak (Tidak ada ini)");
-		expect(ditolak).toContain("Ganti cara bayar atau batalkan");
+		expect(ditolak).toContain("Ganti pembayaran atau batalkan");
 		expect(menunggu).toContain("TRF-SI-2: Menunggu");
 		expect(menunggu).toContain("Tunggu treasury mengecek");
 		expect(gagal).toContain("(Stok habis)");
@@ -153,6 +153,42 @@ describe("TutupRingkasan", () => {
 		const teks = w.find('[data-test="blokir-baris"]').text();
 		expect(teks).toContain("kirim ulang");
 		expect(teks).not.toContain("Ganti cara bayar");
+	});
+	const REKENING = [
+		{ company: PT.company, amount: 100000, nota_lain: [{ company: CV.company, amount: 50000 }], kembalian: 50000 },
+	];
+	it("cash di rekening: jumlah yang perlu ditarik, rinciannya, dan total dengan laci", () => {
+		const w = pasang({ data: { ...DATA, cash_di_rekening: REKENING } });
+		expect(teks(w, "cash-rekening-0")).toContain("Masih di rekening PT, perlu ditarik");
+		expect(teks(w, "cash-rekening-0")).toContain("Rp 100.000");
+		expect(teks(w, "cash-rekening-0")).toContain("untuk nota CV Rp 50.000 · mengganti kembalian pelanggan Rp 50.000");
+		expect(teks(w, "cash-laci")).toContain("9.620.000");
+		expect(teks(w, "cash-total")).toContain("9.720.000");
+	});
+	it("cash di rekening dua company: satu baris per rekening, bagian nol tidak ditulis", () => {
+		const data = {
+			...DATA,
+			cash_di_rekening: [
+				{ company: PT.company, amount: 30000, nota_lain: [], kembalian: 30000 },
+				{ company: CV.company, amount: 20000, nota_lain: [{ company: PT.company, amount: 20000 }], kembalian: 0 },
+			],
+		};
+		const w = pasang({ data });
+		expect(teks(w, "cash-rekening-0")).not.toContain("untuk nota");
+		expect(teks(w, "cash-rekening-1")).toContain("rekening CV");
+		expect(teks(w, "cash-rekening-1")).not.toContain("kembalian");
+		expect(teks(w, "cash-total")).toContain("9.670.000");
+	});
+	it("cash di rekening tidak muncul bila kosong atau server lama", () => {
+		expect(pasang().find('[data-test="cash-di-rekening"]').exists()).toBe(false);
+		const w = pasang({ data: { ...DATA, cash_di_rekening: [] } });
+		expect(w.find('[data-test="cash-di-rekening"]').exists()).toBe(false);
+	});
+	it("mode sembunyi: jumlah tarik tampil, isi laci dan total tidak", () => {
+		const w = pasang({ sembunyi: true, data: { ...DATA, cash_di_rekening: REKENING } });
+		expect(teks(w, "cash-rekening-0")).toContain("100.000");
+		expect(w.find('[data-test="cash-laci"]').exists()).toBe(false);
+		expect(w.find('[data-test="cash-total"]').exists()).toBe(false);
 	});
 	it("tanpa transaksi tertahan: tabel tertahan tidak muncul", () => {
 		expect(pasang().find('[data-test="belum-masuk"]').exists()).toBe(false);

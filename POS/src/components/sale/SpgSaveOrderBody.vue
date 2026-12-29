@@ -1,4 +1,7 @@
-<!-- Steps of SpgSaveOrderDialog: Customer -> Kirim / Ambil -> Konfirmasi (state lives in the dialog). -->
+<!--
+Steps of SpgSaveOrderDialog: Customer -> Kirim / Ambil (Kepala Toko: date and PO) -> Konfirmasi.
+The state lives in the dialog.
+-->
 <template>
 	<div class="mt-2" :class="mobile ? 'spg-m' : 'spg-d'">
 		<ol class="spg-steps" data-test="save-steps">
@@ -17,6 +20,11 @@
 			</li>
 		</ol>
 
+		<div v-if="view.shortLines.length" class="spg-warn mt-3" data-test="short-list">
+			<p class="font-semibold">{{ __("Pesanan belum bisa disimpan, stok tidak cukup:") }}</p>
+			<p v-for="line in view.shortLines" :key="line">{{ line }}</p>
+		</div>
+
 		<!-- 1. Customer -->
 		<section v-if="state.step === 1" class="mt-3 flex flex-col gap-3" data-test="step-customer">
 			<div class="spg-card">
@@ -34,7 +42,23 @@
 				</button>
 			</div>
 			<p v-if="view.customerMissing" class="spg-warn" data-test="customer-required">
-				{{ __("Ada barang yang stoknya kurang, jadi pesanan ini diproses sebagai Sales Order di kasir dan harus atas nama customer. Pilih customer bernama dulu.") }}
+				{{ __("Sales Order harus atas nama customer. Pilih customer bernama dulu (bukan umum).") }}
+			</p>
+		</section>
+
+		<!-- 2. Kepala Toko: delivery date and PO number -->
+		<section v-else-if="state.step === 2 && view.kt" class="mt-3 flex flex-col gap-3" data-test="step-tanggal">
+			<label class="spg-card block">
+				<span class="spg-label block">{{ __("Tanggal kirim") }}</span>
+				<input v-model="state.tanggal" type="date" :min="view.today" class="spg-input" data-test="so-date" />
+			</label>
+			<p v-if="view.dateProblem" class="spg-warn">{{ view.dateProblem }}</p>
+			<label class="spg-card block">
+				<span class="spg-label block">{{ __("No. PO (boleh kosong)") }}</span>
+				<input v-model="state.poNo" type="text" class="spg-input" data-test="so-po-no" />
+			</label>
+			<p class="spg-hint">
+				{{ __("Dikirim atau diambil, dan faktur pajak, diatur kasir saat membuat nota.") }}
 			</p>
 		</section>
 
@@ -79,7 +103,7 @@
 				<div class="flex flex-col gap-3">
 					<div v-for="group in view.totals.groups" :key="group.key" class="spg-card" data-test="company-rows">
 						<p class="spg-label">
-							{{ group.tag ? __("Nota {0}", [group.tag]) : __("Barang") }}
+							{{ group.tag ? __(view.kt ? "Sales Order {0}" : "Nota {0}", [group.tag]) : __("Barang") }}
 						</p>
 						<ul class="spg-rows">
 							<li v-for="row in group.rows" :key="row.key" class="spg-row">
@@ -87,10 +111,12 @@
 									{{ row.item_name }}
 									<span class="spg-muted">× {{ fmtQty(row.qty) }} {{ row.uom }}</span>
 								</span>
-								<span v-if="row.short" class="spg-chip spg-chip-short" data-test="chip-short">
-									{{ __("Kurang") }}
-								</span>
-								<span v-else class="spg-chip spg-chip-ok" data-test="chip-ok">{{ __("Cukup") }}</span>
+								<template v-if="!view.kt">
+									<span v-if="row.short" class="spg-chip spg-chip-short" data-test="chip-short">
+										{{ __("Kurang") }}
+									</span>
+									<span v-else class="spg-chip spg-chip-ok" data-test="chip-ok">{{ __("Cukup") }}</span>
+								</template>
 								<span class="spg-amount">{{ money(row.amount) }}</span>
 							</li>
 						</ul>
@@ -100,7 +126,7 @@
 					<div class="spg-card">
 						<p class="spg-label">{{ __("Customer") }}</p>
 						<p class="spg-value">{{ view.customer ? view.customerName || view.customer : __("Umum (tanpa nama)") }}</p>
-						<p class="spg-label mt-2">{{ __("Pengiriman") }}</p>
+						<p class="spg-label mt-2">{{ view.kt ? __("Tanggal kirim") : __("Pengiriman") }}</p>
 						<p class="spg-value">{{ deliverySummary }}</p>
 					</div>
 					<div class="spg-card" data-test="promo">
@@ -151,9 +177,6 @@
 							<div class="spg-grand"><dt>{{ __("Total") }}</dt><dd>{{ money(view.grandTotal) }}</dd></div>
 						</dl>
 					</div>
-					<p v-if="view.hasShort" class="spg-warn" data-test="short-note">
-						{{ __("Stok yang tidak cukup akan diproses sebagai Sales Order di kasir (wajib lunas). Barang yang stoknya cukup tetap disisihkan untuk pesanan ini.") }}
-					</p>
 				</div>
 			</div>
 		</section>
@@ -165,6 +188,7 @@ import DeliveryAddressFields from "@/components/sale/DeliveryAddressFields.vue";
 import DeliveryRouteSelect from "@/components/sale/DeliveryRouteSelect.vue";
 import SpgCompanyTotals from "@/components/sale/SpgCompanyTotals.vue";
 import { formatCurrency } from "@/utils/currency";
+import { tanggalId } from "@/utils/tanggal";
 import { computed } from "vue";
 
 const props = defineProps({
@@ -185,11 +209,15 @@ const companyGroups = computed(() =>
 	}))
 );
 
-const deliverySummary = computed(() =>
-	props.state.dikirim
+const deliverySummary = computed(() => {
+	if (props.view.kt) {
+		const po = props.state.poNo.trim();
+		return `${tanggalId(props.state.tanggal)}${po ? ` · PO ${po}` : ""}`;
+	}
+	return props.state.dikirim
 		? `${__("Dikirim")}${props.state.alamat.trim() ? ` · ${props.state.alamat.trim()}` : ""}`
-		: __("Ambil sendiri")
-);
+		: __("Ambil sendiri");
+});
 const steps = computed(() => [
 	{
 		n: 1,
@@ -205,9 +233,13 @@ const steps = computed(() => [
 	},
 	{
 		n: 2,
-		title: __("Kirim / Ambil"),
-		bad: props.view.deliveryMissing,
-		summary: props.view.deliveryMissing
+		title: props.view.kt ? __("Tanggal") : __("Kirim / Ambil"),
+		bad: props.view.deliveryMissing || Boolean(props.view.dateProblem),
+		summary: props.view.kt
+			? props.view.dateProblem
+				? __("Belum: tanggal kirim")
+				: tanggalId(props.state.tanggal)
+			: props.view.deliveryMissing
 			? __("Belum: alamat kirim")
 			: props.state.dikirim
 				? __("Dikirim")
@@ -220,7 +252,13 @@ const steps = computed(() => [
 function goTo(n) {
 	if (n <= props.state.step) props.state.step = n;
 	else if (n === 2 && !props.view.customerMissing) props.state.step = 2;
-	else if (n === 3 && !props.view.customerMissing && !props.view.deliveryMissing) props.state.step = 3;
+	else if (
+		n === 3 &&
+		!props.view.customerMissing &&
+		!props.view.deliveryMissing &&
+		!props.view.dateProblem
+	)
+		props.state.step = 3;
 }
 </script>
 
@@ -242,6 +280,8 @@ function goTo(n) {
 .spg-card { border: 1px solid var(--spg-line); border-radius: 12px; padding: 10px 12px; color: var(--spg-text); }
 .spg-label { font-size: 11px; font-weight: 600; color: var(--spg-muted); text-transform: uppercase; letter-spacing: 0.03em; }
 .spg-value { font-size: 14px; font-weight: 600; word-break: break-word; }
+.spg-input { display: block; width: 100%; min-height: 44px; margin-top: 4px; border: 1px solid var(--spg-line); border-radius: 10px; padding: 0 10px; font-size: 16px; color: var(--spg-text); background: #fff; }
+.spg-input:focus { border-color: var(--spg-accent); outline: none; box-shadow: 0 0 0 2px var(--spg-tint); }
 .spg-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: 4px; font-size: 14px; font-weight: 600; color: var(--spg-strong); background: none; border: 0; padding: 0; }
 .spg-ico { width: 18px; height: 18px; }
 .spg-warn { border-radius: 10px; padding: 8px 10px; font-size: 12px; background: #fff4db; color: #7a5200; }

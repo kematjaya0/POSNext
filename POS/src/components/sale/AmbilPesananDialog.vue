@@ -1,8 +1,8 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Sales Order Aktif'), size: '4xl' }">
+	<Dialog v-model="show" :options="{ title: __('Sales Order'), size: '4xl' }">
 		<template #body-content>
 			<div class="flex flex-col gap-4 text-start text-gray-900">
-				<p class="text-sm leading-relaxed text-gray-600">
+				<p v-if="tab === 'siap' || grup" class="text-sm leading-relaxed text-gray-600">
 					{{
 						tanpaBayar ? __("Pilih Sales Order untuk melihat isinya. Pengiriman dan pembayaran dibuat kasir.") : __(
 							"Pilih Sales Order dari daftar, atau ketik/pindai kode grupnya. Isi qty yang dikirim sekarang; sisanya bisa dikirim lain kali. Uang muka dikurangi otomatis."
@@ -10,9 +10,45 @@
 					}}
 				</p>
 
+				<!-- A Kepala Toko's Sales Order was just paid -->
+				<div
+					v-if="draftLunas"
+					data-test="draft-lunas"
+					class="rounded-xl bg-green-50 border border-green-200 p-4 flex flex-col gap-3"
+				>
+					<div class="text-base font-semibold text-green-900">
+						{{ __("Sales Order {0} sudah dibayar.", [draftLunas.kode_grup]) }}
+					</div>
+					<dl class="flex flex-col gap-1 text-sm text-green-900 tabular-nums">
+						<div
+							v-for="baris in hasilPesananBaris(draftLunas, formatCurrency)"
+							:key="baris.kunci"
+							class="flex justify-between gap-3"
+						>
+							<dt>{{ __(baris.label) }}</dt>
+							<dd class="font-semibold">{{ baris.nilai }}</dd>
+						</div>
+					</dl>
+					<div class="flex flex-wrap gap-2">
+						<Button
+							variant="solid"
+							theme="blue"
+							size="lg"
+							data-test="draft-buat-nota"
+							:class="{ '!bg-[#B83A23]': hp }"
+							@click="buatNotaSekarang"
+						>
+							{{ __("Buat nota sekarang") }}
+						</Button>
+						<Button variant="outline" size="lg" @click="draftLunas = null">
+							{{ __("Sales Order lain") }}
+						</Button>
+					</div>
+				</div>
+
 				<!-- Selesai -->
 				<div
-					v-if="hasil"
+					v-else-if="hasil"
 					class="rounded-xl bg-green-50 border border-green-200 p-4 flex flex-col gap-3"
 				>
 					<div class="flex items-start gap-3">
@@ -69,6 +105,65 @@
 				</div>
 
 				<template v-else>
+					<div v-if="adaDraft && !grup" class="flex border-b border-gray-200" role="tablist">
+						<button
+							v-for="item in tabs"
+							:key="item.key"
+							type="button"
+							role="tab"
+							:data-test="`tab-${item.key}`"
+							:aria-selected="tab === item.key"
+							class="min-h-11 -mb-px border-b-2 px-4 text-sm font-semibold"
+							:class="
+								tab !== item.key
+									? 'border-transparent text-gray-500'
+									: hp
+										? 'border-[#DC4C31] text-[#B83A23]'
+										: 'border-blue-600 text-blue-700'
+							"
+							@click="pilihTab(item.key)"
+						>
+							{{ item.label }}
+						</button>
+					</div>
+
+					<!-- Belum dibayar: saved by the Kepala Toko, waiting for the cashier -->
+					<div
+						v-if="adaDraft && show && !grup && (!initialKode || tab === 'belum')"
+						v-show="tab === 'belum'"
+						class="flex flex-col gap-2"
+					>
+						<p
+							v-if="draftDitahan"
+							role="alert"
+							data-test="draft-ditahan"
+							class="rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-3 text-base font-semibold text-amber-900"
+						>
+							{{ draftDitahan }}
+						</p>
+						<p
+							v-if="draftGagal"
+							role="alert"
+							data-test="draft-gagal"
+							class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+						>
+							{{ draftGagal }}
+						</p>
+						<p v-if="paying" class="text-sm font-semibold text-gray-700">
+							{{ __("Menyimpan pembayaran...") }}
+						</p>
+						<DraftSoDaftar
+							:pos-profile="posProfile"
+							:currency="currency"
+							:can-pay="!tanpaBayar && !paying"
+							:mobile="hp"
+							:offline="offline"
+							@bayar="mulaiBayarDraft"
+							@count="hitungDraft"
+						/>
+					</div>
+
+					<div v-show="tab === 'siap' || grup" class="flex flex-col gap-4">
 					<!-- Kode grup -->
 					<div class="flex flex-col gap-1.5">
 						<label class="text-sm font-semibold text-gray-800" for="ap-kode">
@@ -813,6 +908,7 @@
 							</div>
 						</div>
 					</template>
+					</div>
 				</template>
 			</div>
 		</template>
@@ -820,6 +916,7 @@
 
 	<!-- Dialog bayar POS yang sama dipakai untuk melunasi sisa pesanan grup. -->
 	<PaymentDialog
+		ref="kirimDialog"
 		v-if="!tanpaBayar"
 		v-model="showPayment"
 		:grand-total="totalTagihan"
@@ -845,15 +942,43 @@
 		@payment-completed="bayar"
 	/>
 
+	<PaymentDialog
+		ref="draftDialog"
+		v-if="adaDraft && !tanpaBayar"
+		v-model="showDraftPayment"
+		:grand-total="Number(draftBayar?.total || 0)"
+		:subtotal="Number(draftBayar?.total || 0)"
+		:pos-profile="posProfile"
+		:currency="currency"
+		:is-offline="offline"
+		:customer="draftCustomer"
+		:company="draftGroups?.[0]?.company || ''"
+		:items="draftItems"
+		:sale-groups="draftGroups"
+		:fixed-order="draftOrder"
+		target-doctype="Sales Order"
+		:is-submitting="paying"
+		:allow-partial-payment="false"
+		:allow-credit-sale="false"
+		:allow-delivery="false"
+		:allow-customer-credit-payment="false"
+		:allow-write-off="false"
+		@payment-completed="bayarDraft"
+	/>
+
 </template>
 
 <script setup>
 import DeliveryRouteSelect from "./DeliveryRouteSelect.vue";
+import { isMobileUiActive } from "@/composables/useMotion";
 import { call } from "@/utils/apiWrapper";
+import { DRAFT_SO, draftSoChanged, serverMessage } from "@/utils/draftSo";
+import { hasilPesananBaris } from "@/utils/hasilPesanan";
 import { formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { useToast } from "@/composables/useToast";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
+import DraftSoDaftar from "@/components/so/DraftSoDaftar.vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
 import PilihanDana from "@/components/sale/PilihanDana.vue";
@@ -868,6 +993,9 @@ const props = defineProps({
 	initialKode: { type: String, default: "" },
 	// Kepala Toko / Wakil: view, check and decide only; delivery and payment are the cashier's.
 	tanpaBayar: { type: Boolean, default: false },
+	// Who may see the unpaid Sales Orders: cashiers, Kepala Toko and Wakil (not SPG).
+	drafts: { type: Boolean, default: true },
+	offline: Boolean,
 });
 const emit = defineEmits(["update:modelValue", "print-invoice", "menunggu", "approval"]);
 const show = computed({
@@ -1030,9 +1158,125 @@ const paymentItems = computed(() =>
 	)
 );
 
+// -- Belum dibayar ---------------------------------------------------------------
+const adaDraft = computed(() => props.drafts);
+// Phones use the orange palette; the desktop keeps its blue
+const hp = ref(false);
+const tab = ref("siap");
+// Until the cashier picks a tab, an empty "Belum dibayar" gives way to the other list
+let tabDipilih = false;
+const jumlahDraft = ref(0);
+const tabs = computed(() => [
+	{
+		key: "belum",
+		label: jumlahDraft.value
+			? __("Belum dibayar ({0})", [jumlahDraft.value])
+			: __("Belum dibayar"),
+	},
+	{ key: "siap", label: __("Siap dibuat nota") },
+]);
+const kirimDialog = ref(null);
+const draftDialog = ref(null);
+const draftBayar = ref(null);
+const showDraftPayment = ref(false);
+const paying = ref(false);
+const draftLunas = ref(null);
+const draftDitahan = ref("");
+const draftGagal = ref("");
+const draftGroups = computed(
+	() =>
+		draftBayar.value?.orders.map((order) => ({
+			company: order.company,
+			abbr: order.abbr,
+			amount: Number(order.total),
+		})) || null
+);
+const draftItems = computed(
+	() => draftBayar.value?.orders.flatMap((order) => order.items) || []
+);
+const draftCustomer = computed(() =>
+	draftBayar.value
+		? { name: draftBayar.value.customer, customer_name: draftBayar.value.customer_name }
+		: null
+);
+const draftOrder = computed(() =>
+	draftBayar.value
+		? { deliveryDate: draftBayar.value.delivery_date, poNo: draftBayar.value.po_no || "" }
+		: null
+);
+
+function pilihTab(key) {
+	tab.value = key;
+	tabDipilih = true;
+}
+
+function hitungDraft(total) {
+	jumlahDraft.value = total;
+	if (!tabDipilih && !total) tab.value = "siap";
+	tabDipilih = true;
+}
+
+async function mulaiBayarDraft(detail) {
+	if (paying.value) return;
+	draftDitahan.value = "";
+	draftGagal.value = "";
+	draftBayar.value = detail;
+	// The dialog reads the order when it opens
+	await nextTick();
+	showDraftPayment.value = true;
+}
+
+async function bayarDraft(paymentData) {
+	const draft = draftBayar.value;
+	if (!draft || paying.value) return;
+	paying.value = true;
+	showDraftPayment.value = false;
+	try {
+		const result = await call(`${DRAFT_SO}.bayar_draft`, {
+			kode_grup: draft.kode_grup,
+			pos_profile: props.posProfile,
+			payments: (paymentData?.payments || []).filter((row) => Number(row.amount) > 0),
+			transfer: paymentData?.transfer ? JSON.stringify(paymentData.transfer) : null,
+			change_amount: Number(paymentData?.change_amount || 0),
+		});
+		if (result?.requires_approval) {
+			// No money was recorded: the message tells the cashier to hand it back
+			draftDitahan.value = result.message;
+		} else if (result?.status === "menunggu_cek") {
+			emit("menunggu", result);
+		} else {
+			draftLunas.value = result;
+		}
+	} catch (err) {
+		draftDialog.value?.keepEntries?.();
+		draftGagal.value = serverMessage(err, __("Pembayaran Sales Order gagal disimpan."));
+		showError(draftGagal.value);
+	} finally {
+		draftBayar.value = null;
+		paying.value = false;
+		draftSoChanged();
+	}
+}
+
+function buatNotaSekarang() {
+	const kodeGrup = draftLunas.value.kode_grup;
+	draftLunas.value = null;
+	pilihTab("siap");
+	kode.value = kodeGrup;
+	cari();
+}
+
 watch(show, (open) => {
 	if (!open) return;
 	reset();
+	draftLunas.value = null;
+	draftDitahan.value = "";
+	draftGagal.value = "";
+	showDraftPayment.value = false;
+	draftBayar.value = null;
+	hp.value = isMobileUiActive();
+	tabDipilih = Boolean(props.initialKode);
+	tab.value = props.initialKode || !adaDraft.value ? "siap" : "belum";
 	if (props.initialKode) {
 		kode.value = props.initialKode;
 		cari();
@@ -1379,7 +1623,8 @@ async function simpan(payments, transfer = null) {
 		}
 		showSuccess(__("Nota pengiriman tersimpan."));
 	} catch (err) {
-		error.value = err.message || __("Nota pengiriman gagal dibuat.");
+		kirimDialog.value?.keepEntries?.();
+		error.value = serverMessage(err, __("Nota pengiriman belum bisa disimpan."));
 		showError(error.value);
 		// The credit may have changed since the preview: show the new figures.
 		if (pakaiSaldo.value) hitungUlang.value += 1;

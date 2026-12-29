@@ -62,6 +62,8 @@ const props = defineProps({
 	},
 	active: { type: String, default: "" },
 	badges: { type: Object, default: () => ({}) },
+	/** Kepala Toko: their orders are Sales Orders */
+	salesOrder: Boolean,
 	title: { type: String, default: "" },
 })
 const emit = defineEmits(["navigate"])
@@ -76,7 +78,11 @@ const tabs = computed(() =>
 			]
 		: [
 				{ key: "beranda", label: __("Beranda"), icon: "home" },
-				{ key: "pesanan", label: __("Pesanan"), icon: "clipboard" },
+				{
+					key: "pesanan",
+					label: props.salesOrder ? __("Sales Order") : __("Pesanan"),
+					icon: "clipboard",
+				},
 				{ key: "kaskecil", label: __("Kas Kecil"), icon: "wallet" },
 				{ key: "setujui", label: __("Setujui"), icon: "check-circle" },
 				{ key: "lainnya", label: __("Lainnya"), icon: "more" },

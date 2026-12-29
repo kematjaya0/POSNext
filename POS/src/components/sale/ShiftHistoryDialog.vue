@@ -115,7 +115,6 @@
 									<th class="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-widest text-right">{{ __('Closing') }}</th>
 									<th class="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-widest text-right">{{ __('Sales') }}</th>
 									<th class="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-widest text-right">{{ __('Cash Diff') }}</th>
-									<th class="px-5 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-widest text-right">{{ __('Actions') }}</th>
 								</tr>
 							</thead>
 							<tbody class="divide-y divide-gray-50 bg-white">
@@ -152,26 +151,6 @@
 											<svg v-else-if="shift.difference < 0" class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>
 											{{ formatCurrency(shift.difference) }}
 										</span>
-									</td>
-									<!-- FIX #17: actions column — user can open either Opening or Closing shift -->
-									<td class="px-3 py-4 text-right">
-										<div class="flex items-center justify-end gap-1">
-											<button
-												@click.stop="openShiftDoc(shift, 'opening')"
-												class="text-[10px] font-semibold px-2 py-1 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
-												:title="__('View Opening Shift')"
-											>
-												{{ __('Open') }}
-											</button>
-											<button
-												v-if="shift.closing_shift_name"
-												@click.stop="openShiftDoc(shift, 'closing')"
-												class="text-[10px] font-semibold px-2 py-1 rounded bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
-												:title="__('View Closing Shift')"
-											>
-												{{ __('Close') }}
-											</button>
-										</div>
 									</td>
 								</tr>
 							</tbody>
@@ -400,16 +379,6 @@ function exportToCSV() {
 	document.body.removeChild(link)
 	// Release the object URL from memory — must happen after the click
 	URL.revokeObjectURL(url)
-}
-
-// FIX #17: replaced the old viewShift() that always opened the closing shift
-// (if it existed) with openShiftDoc() that lets the user pick explicitly.
-function openShiftDoc(shift, type) {
-	if (type === 'closing' && shift.closing_shift_name) {
-		window.open(`/app/pos-closing-shift/${shift.closing_shift_name}`, '_blank')
-	} else {
-		window.open(`/app/pos-opening-shift/${shift.opening_shift_name}`, '_blank')
-	}
 }
 
 function formatCurrency(amount) {

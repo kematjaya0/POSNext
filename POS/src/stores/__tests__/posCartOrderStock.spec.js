@@ -59,20 +59,20 @@ beforeEach(() => {
 });
 afterEach(() => cart.$dispose());
 
-describe("stock never blocks the cart; a short basket locks to a Sales Order", () => {
-	it("takes a sale above the branch stock into the cart and locks it to Pesanan", () => {
+describe("a cashier basket above the branch stock is kept and blocks payment", () => {
+	it("takes the quantity into the cart and says what is short", () => {
 		cart.addItem({ ...ITEM }, 20, false, PROFILE);
 		expect(cart.invoiceItems[0].quantity).toBe(20);
-		expect(cart.targetDoctype).toBe("Sales Order");
-		expect(cart.lockedDoctype).toBe("Sales Order");
+		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.shortReason).toContain("Stok Pail hanya");
 	});
 
-	it("raising the quantity above the stock is allowed and locks", () => {
+	it("raising the quantity above the stock is kept and flagged", () => {
 		cart.addItem({ ...ITEM }, 2, false, PROFILE);
-		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.shortItems).toHaveLength(0);
 		cart.updateItemQuantity("PAIL", 25);
 		expect(showWarning).not.toHaveBeenCalled();
 		expect(cart.invoiceItems[0].quantity).toBe(25);
-		expect(cart.targetDoctype).toBe("Sales Order");
+		expect(cart.shortItems[0]).toMatchObject({ requested: 25, available: 13 });
 	});
 });

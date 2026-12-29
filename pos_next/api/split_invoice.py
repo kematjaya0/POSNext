@@ -597,7 +597,11 @@ def _explicit_payments(invoice, groups, totals, explicit, change):
 		)
 		if abs(total - sent) > 0.01:
 			frappe.throw(
-				_("The transfers listed for {0} ({1}) do not add up to the payment ({2}).").format(mode, total, sent),
+				_("The transfers listed for {0} ({1}) do not add up to the payment ({2}).").format(
+					mode,
+					frappe.format_value(total, {"fieldtype": "Currency"}),
+					frappe.format_value(sent, {"fieldtype": "Currency"}),
+				),
 				title=_("Split Sale"),
 			)
 	rest = [p for p in invoice.get("payments") or [] if p.get("mode_of_payment") not in modes]

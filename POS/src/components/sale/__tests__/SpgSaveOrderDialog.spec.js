@@ -10,6 +10,7 @@ vi.mock("frappe-ui", () => ({
 }));
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
+import { localIso } from "@/utils/tanggal";
 import SpgSaveOrderDialog from "@/components/sale/SpgSaveOrderDialog.vue";
 
 const global = { mocks: { __: globalThis.__ } };
@@ -42,18 +43,23 @@ describe("SpgSaveOrderDialog", () => {
 		]);
 	});
 
-	it("opens on step 1 and blocks Lanjut with the reason when stock is short and no customer", async () => {
-		const wrapper = await open({ shortItems: SHORT });
-		expect(wrapper.find("[data-test='step-customer']").exists()).toBe(true);
-		expect(wrapper.find("[data-test='customer-required']").text()).toContain("harus atas nama customer");
-		expect(wrapper.find("[data-test='step-1']").text()).toContain("Belum: customer bernama");
-		const next = wrapper.findAll("button").find((b) => b.text() === "Lanjut");
-		expect(next.attributes("disabled")).toBeDefined();
-		expect(wrapper.find("[data-test='step-blocker']").exists() || wrapper.text().includes("Pilih customer bernama")).toBe(true);
+	it("short stock blocks saving and lists the item with what to do", async () => {
+		const wrapper = await open({ customer: "Andi", customerName: "Andi", shortItems: SHORT });
+		expect(wrapper.find("[data-test='short-list']").text()).toContain(
+			"Stok Cat Putih hanya 3 Nos, diminta 10"
+		);
+		expect(saveButton(wrapper).attributes("disabled")).toBeDefined();
+		expect(wrapper.find("[data-test='save-blocker']").text()).toContain("Kurangi jumlahnya");
+	});
+
+	it("phone: the save button stays off while an item is short", async () => {
+		const wrapper = await open({ mobile: true, shortItems: SHORT });
+		expect(wrapper.find("[data-test='save-sheet-save']").attributes("disabled")).toBeDefined();
+		expect(wrapper.find("[data-test='short-list']").exists()).toBe(true);
 	});
 
 	it("asks the parent to open the customer picker and hides while it is open", async () => {
-		const wrapper = await open({ mobile: true, shortItems: SHORT });
+		const wrapper = await open({ mobile: true, kt: true });
 		await wrapper.find("[data-test='pick-customer']").trigger("click");
 		expect(wrapper.emitted("pick-customer")).toHaveLength(1);
 		await wrapper.setProps({ suspended: true });
@@ -79,14 +85,11 @@ describe("SpgSaveOrderDialog", () => {
 		});
 	});
 
-	it("confirmation tags short rows and notes the Sales Order, phone is a bottom sheet", async () => {
+	it("confirmation tags short rows, phone is a bottom sheet", async () => {
 		const wrapper = await open({ mobile: true, customer: "Andi", customerName: "Andi", shortItems: SHORT });
 		expect(wrapper.find("[data-test='save-sheet']").exists()).toBe(true);
 		expect(wrapper.findAll("[data-test='chip-short']")).toHaveLength(1);
 		expect(wrapper.findAll("[data-test='chip-ok']")).toHaveLength(1);
-		expect(wrapper.find("[data-test='short-note']").text()).toContain("Sales Order di kasir");
-		await wrapper.find("[data-test='save-sheet-save']").trigger("click");
-		expect(wrapper.emitted("save")[0][0].customer).toBe("Andi");
 	});
 
 	const SPLIT = () => ({
@@ -185,5 +188,50 @@ describe("SpgSaveOrderDialog", () => {
 		const wrapper = await open({ customer: "Andi", customerName: "Andi", discount: 25000 });
 		expect(saveButton(wrapper).attributes("disabled")).toBeUndefined();
 		expect(wrapper.find("[data-test='release-discounts']").exists()).toBe(false);
+	});
+});
+
+describe("SpgSaveOrderDialog - Kepala Toko (Sales Order)", () => {
+	const create = (w) => w.findAll("button").find((b) => b.text() === "Buat Sales Order");
+	const today = localIso();
+	const kt = (props) => open({ kt: true, customer: "Andi", customerName: "Andi", ...props });
+
+	it("needs a named customer", async () => {
+		const wrapper = await open({ kt: true });
+		expect(wrapper.find("[data-test='step-customer']").exists()).toBe(true);
+		expect(wrapper.find("[data-test='customer-required']").text()).toContain("Sales Order");
+		const next = wrapper.findAll("button").find((b) => b.text() === "Lanjut");
+		expect(next.attributes("disabled")).toBeDefined();
+	});
+
+	it("has no Kirim/Ambil or short chips and saves date and PO number", async () => {
+		const wrapper = await kt({});
+		expect(wrapper.find("[data-test='step-konfirmasi']").exists()).toBe(true);
+		expect(wrapper.find("[data-test='chip-ok']").exists()).toBe(false);
+		await wrapper.find("[data-test='step-2']").trigger("click");
+		expect(wrapper.find("[data-test='choice-kirim']").exists()).toBe(false);
+		await wrapper.find("[data-test='so-po-no']").setValue(" PO-7 ");
+		await wrapper.find("[data-test='step-3']").trigger("click");
+		await create(wrapper).trigger("click");
+		expect(wrapper.emitted("save")[0]).toEqual([
+			{ customer: "Andi", delivery_date: today, po_no: "PO-7" },
+		]);
+	});
+
+	it("a past delivery date is refused with the reason", async () => {
+		const wrapper = await kt({});
+		await wrapper.find("[data-test='step-2']").trigger("click");
+		await wrapper.find("[data-test='so-date']").setValue("2020-01-01");
+		const next = wrapper.findAll("button").find((b) => b.text() === "Lanjut");
+		expect(next.attributes("disabled")).toBeDefined();
+		expect(wrapper.text()).toContain("sudah lewat");
+	});
+
+	it("offline: the button is off and says why", async () => {
+		const wrapper = await kt({ offline: true });
+		expect(create(wrapper).attributes("disabled")).toBeDefined();
+		expect(wrapper.find("[data-test='save-blocker']").text()).toBe(
+			"Sambungkan POS ke internet untuk membuat Sales Order."
+		);
 	});
 });

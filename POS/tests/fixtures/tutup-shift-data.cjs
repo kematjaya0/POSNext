@@ -125,5 +125,6 @@ module.exports = {
 	returns_count: 1,
 	change_total: 1130000,
 	change_count: 9,
+	cash_di_rekening: [{ company: pt.company, amount: 100000, nota_lain: [{ company: cv.company, amount: 50000 }], kembalian: 50000 }],
 	companies: [pt, cv],
 }

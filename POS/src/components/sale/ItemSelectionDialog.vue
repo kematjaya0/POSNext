@@ -86,14 +86,20 @@
 								v-for="value in values"
 								:key="value"
 								@click="selectAttribute(attrName, value)"
+								:disabled="valueEmpty(attrName, value)"
 								:class="[
 									'px-4 py-2 rounded-lg border-2 text-sm font-medium transition-all',
-									selectedAttributes[attrName] === value
-										? 'border-blue-500 bg-blue-500 text-white'
-										: 'border-gray-300 bg-white text-gray-700 hover:border-blue-300',
+									valueEmpty(attrName, value)
+										? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed'
+										: selectedAttributes[attrName] === value
+											? 'border-blue-500 bg-blue-500 text-white'
+											: 'border-gray-300 bg-white text-gray-700 hover:border-blue-300',
 								]"
 							>
 								{{ value }}
+								<span v-if="valueEmpty(attrName, value)" class="ms-1 text-xs">{{
+									__("(stok kosong)")
+								}}</span>
 							</button>
 						</div>
 					</div>
@@ -384,7 +390,11 @@
 		</template>
 
 		<template #actions>
-			<div class="phone-brand flex gap-2 w-full">
+			<div class="phone-brand flex flex-col gap-2 w-full">
+			<p v-if="supplyProblem" class="text-xs font-medium text-red-700" data-test="supply-problem">
+				{{ supplyProblem }}
+			</p>
+			<div class="flex gap-2 w-full">
 				<Button class="flex-1" variant="subtle" @click="cancel">
 					{{ __("Cancel") }}
 				</Button>
@@ -393,10 +403,11 @@
 					variant="solid"
 					theme="blue"
 					@click="confirm"
-					:disabled="!selectedOption || (mode === 'uom' && butuhAlasan)"
+					:disabled="!selectedOption || (mode === 'uom' && butuhAlasan) || Boolean(supplyProblem)"
 				>
 					{{ confirmButtonText }}
 				</Button>
+			</div>
 			</div>
 		</template>
 	</Dialog>
@@ -410,7 +421,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import TranslatedHTML from "../common/TranslatedHTML.vue";
 import WarehouseStockList from "./WarehouseStockList.vue";
 import { usePOSCartStore } from "@/stores/posCart";
-import { cartStockQty } from "@/utils/stockValidator";
+import { cartStockQty, isStockEmpty } from "@/utils/stockValidator";
 import { takenByWarehouse } from "@/utils/saleSplit";
 import { offlineState } from "@/utils/offline/offlineState";
 import { getCachedVariants, cacheItems } from "@/utils/offline/items";
@@ -461,6 +472,32 @@ const neededQty = computed(
 			(Number(selectedOption.value?.conversion_factor) || 1)
 );
 
+// SPG: a value whose every variant has no stock anywhere cannot be picked
+function valueEmpty(attribute, value) {
+	if (!cartStore.spgStockOnly) return false;
+	const matches = options.value.filter((option) => option.attributes?.[attribute] === value);
+	return matches.every((option) => isStockEmpty({ is_stock_item: 1, ...option.data }));
+}
+
+// SPG: why this add is beyond the stock ("" when it is not)
+const supplyProblem = computed(() => {
+	const option = selectedOption.value;
+	if (!cartStore.spgStockOnly || !option) return "";
+	if (props.mode === "variant") {
+		return isStockEmpty({ is_stock_item: 1, ...option.data })
+			? __("Stok {0} kosong. Minta Kepala Toko membuat Sales Order.", [option.label])
+			: "";
+	}
+	return (
+		cartStore.supplyProblem?.(props.item, {
+			qty: Number(quantity.value) || 0,
+			conversionFactor: option.conversion_factor,
+			warehouse: selectedWarehouse.value || undefined,
+			manual: warehouseManual.value,
+		}) || ""
+	);
+});
+
 // Where the cart's lines of the item already draw from
 const taken = computed(() =>
 	takenByWarehouse(
@@ -494,7 +531,8 @@ const confirmButtonText = computed(() => {
 
 // Computed: Stock warning when quantity exceeds available stock
 const stockWarning = computed(() => {
-	if (props.mode !== "uom" || !selectedOption.value) return null;
+	// The cap below already says it, with what to do next
+	if (props.mode !== "uom" || !selectedOption.value || supplyProblem.value) return null;
 
 	// Prefer what WarehouseStockList draws the qty from (the store first, the
 	// rest from the other warehouses; already in the selected UOM) - falls
@@ -784,7 +822,7 @@ function selectOption(option) {
 
 function confirm() {
 	if (selectedOption.value) {
-		if (props.mode === "uom" && butuhAlasan.value) return;
+		if ((props.mode === "uom" && butuhAlasan.value) || supplyProblem.value) return;
 		// Emit first, let parent decide if dialog should close
 		// Parent can keep dialog open by switching mode (variant → UOM)
 		const option = { ...selectedOption.value };

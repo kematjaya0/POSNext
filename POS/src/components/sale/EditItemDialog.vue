@@ -497,6 +497,9 @@
 							</div>
 
 							<p v-if="uomPriceError" class="px-6 text-sm text-red-600" role="alert">{{ uomPriceError }}</p>
+							<p v-if="supplyProblem" class="px-6 text-sm text-red-600" data-test="supply-problem">
+								{{ supplyProblem }}
+							</p>
 							<!-- Actions - matching frappe-ui Dialog style -->
 							<div class="px-4 pb-7 pt-4 sm:px-6">
 								<div class="flex items-center justify-end gap-2">
@@ -506,7 +509,13 @@
 									<Button
 										variant="solid"
 										@click="updateItem"
-										:disabled="isLoadingUomPrice || isLoadingPriceLists || !!uomPriceError || butuhAlasan"
+										:disabled="
+											isLoadingUomPrice ||
+											isLoadingPriceLists ||
+											!!uomPriceError ||
+											butuhAlasan ||
+											Boolean(supplyProblem)
+										"
 									>
 										<span>{{ __("Update Item") }}</span>
 									</Button>
@@ -789,6 +798,18 @@ const neededQty = computed(() => {
 		Math.max(otherRows, 0) / getConversionFactorForUom(localUom.value)
 	);
 });
+
+// SPG: why this quantity is beyond the stock ("" when it is not)
+const supplyProblem = computed(
+	() =>
+		cartStore.supplyProblem?.(localItem.value, {
+			qty: Number(localQuantity.value) || 0,
+			conversionFactor: getConversionFactorForUom(localUom.value),
+			warehouse: localWarehouse.value || undefined,
+			manual: warehousePickedByHand.value || localItem.value?.warehouse_manual,
+			replaceLine: props.item?.line_id,
+		}) || ""
+);
 
 // Where the item's other cart lines draw from
 const taken = computed(() =>
@@ -1082,7 +1103,7 @@ function formatCurrency(amount) {
 
 function updateItem() {
 	if (isLoadingUomPrice.value || isLoadingPriceLists.value || uomPriceError.value) return;
-	if (butuhAlasan.value) return;
+	if (butuhAlasan.value || supplyProblem.value) return;
 	// Check if rate was manually edited
 	const isRateManuallyEdited = localRate.value !== originalPriceListRate.value;
 

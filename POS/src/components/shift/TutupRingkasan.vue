@@ -4,6 +4,14 @@
 
 		<KartuRingkasan :kartu="kartu" :sembunyi="sembunyi" :label-company="labelCompany" />
 
+		<CashDiRekening
+			v-if="(data.cash_di_rekening || []).length"
+			:rekening="data.cash_di_rekening"
+			:laci="kartu.tunaiSistem"
+			:sembunyi="sembunyi"
+			:label-company="labelCompany"
+		/>
+
 		<section class="flex flex-col gap-3 rounded-2xl border border-[#ECEEF1] bg-white px-4 py-[18px] md:px-6" data-test="tabel-metode">
 			<div class="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
 				<h2 class="m-0 text-lg font-bold text-[#36414C]">{{ __("Uang masuk per metode bayar") }}</h2>
@@ -70,6 +78,7 @@ import { computed } from "vue";
 import { formatRupiah } from "@/utils/angkaId";
 import { invoiceNames, keadaanOf } from "@/utils/cekBayar";
 import { tabelMetode, tulisRupiah } from "@/utils/tutupShift";
+import CashDiRekening from "./CashDiRekening.vue";
 import KartuRingkasan from "./KartuRingkasan.vue";
 import TutupBlokir from "./TutupBlokir.vue";
 

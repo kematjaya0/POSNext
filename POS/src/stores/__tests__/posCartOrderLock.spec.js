@@ -34,9 +34,15 @@ vi.mock("@/stores/posOffers", () => ({
 vi.mock("@/stores/posSettings", () => ({
 	usePOSSettingsStore: () => ({ shouldEnforceStockValidation: () => true, allowSalesOrder: true }),
 }));
-vi.mock("@/stores/posShift", () => ({
-	usePOSShiftStore: () => ({ currentProfile: { selling_price_list: "Normal" } }),
-}));
+vi.mock("@/stores/posShift", async () => {
+	const { reactive } = await import("vue");
+	const shift = reactive({
+		currentProfile: { selling_price_list: "Normal" },
+		isSpgMode: false,
+		isKepalaToko: false,
+	});
+	return { __shift: shift, usePOSShiftStore: () => shift };
+});
 vi.mock("@/stores/stock", async () => {
 	const { reactive } = await import("vue");
 	// item_code -> { qty (branch), outside }, as the real stock store keeps it
@@ -52,18 +58,20 @@ vi.mock("@/stores/stock", async () => {
 		}),
 	};
 });
+const { showWarning } = vi.hoisted(() => ({ showWarning: vi.fn() }));
 vi.mock("@/composables/useToast", () => ({
 	useToast: () => ({
 		showSuccess: vi.fn(),
 		showCartSuccess: vi.fn(),
 		showError: vi.fn(),
-		showWarning: vi.fn(),
+		showWarning,
 	}),
 }));
 globalThis.__ = (s) => s;
 import { usePOSCartStore } from "@/stores/posCart";
 import { offlineState } from "@/utils/offline/offlineState";
 import { __server as stock } from "@/stores/stock";
+import { __shift as shift } from "@/stores/posShift";
 
 const item = (code, over = {}) => ({
 	item_code: code,
@@ -87,121 +95,165 @@ beforeEach(() => {
 	cart.posProfile = "POS";
 	call.mockReset().mockResolvedValue([]);
 	stock.clear();
+	showWarning.mockReset();
+	shift.isSpgMode = false;
+	shift.isKepalaToko = false;
 	offlineState.set(false);
 });
 afterEach(() => cart.$dispose());
 
-describe("stock lock to Pesanan", () => {
-	it("stock 10, asking 2: Nota stays, no lock", () => {
+// Stock store entry: branch quantity plus warehouses elsewhere in the territory
+const entry = (qty, outside = {}) => ({
+	qty,
+	byWarehouse: { "WH PT": qty },
+	outside: Object.values(outside).reduce((sum, n) => sum + n, 0),
+	outsideByWarehouse: outside,
+});
+const asSpg = () => {
+	shift.isSpgMode = true;
+};
+const asKepalaToko = () => {
+	shift.isSpgMode = true;
+	shift.isKepalaToko = true;
+};
+
+describe("cashier: a basket above the stock cannot be paid", () => {
+	it("stock 10, asking 2: a Sales Invoice with nothing short", () => {
 		cart.addItem(item("A"), 2, false, PROFILE);
-		expect(cart.lockedDoctype).toBeNull();
 		expect(cart.targetDoctype).toBe("Sales Invoice");
-		cart.setTargetDoctype("Sales Order");
-		expect(cart.targetDoctype).toBe("Sales Order");
+		expect(cart.shortReason).toBe("");
 	});
 
-	it("branch 0 but 5 elsewhere in the territory, asking 3: no lock", () => {
-		cart.addItem(item("A", { actual_qty: 0, outside_qty: 5 }), 3, false, PROFILE);
-		expect(cart.lockedDoctype).toBeNull();
+	it("the basket never turns into a Sales Order", () => {
+		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
 		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.shortReason).toContain("Stok Barang A hanya");
+		expect(cart.shortReason).toContain("minta Kepala Toko");
 	});
 
-	it("no stock anywhere: locked to Pesanan, with a reason", () => {
-		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
-		expect(cart.lockedDoctype).toBe("Sales Order");
-		expect(cart.targetDoctype).toBe("Sales Order");
-		expect(cart.orderOnlyReason).toContain("Barang A");
-		expect(cart.orderOnlyReason).toContain("hanya bisa jadi Pesanan");
+	it("stock elsewhere counts only when the cashier picked that warehouse", () => {
+		stock.set("A", entry(0, { "WH DKB": 5 }));
+		cart.addItem(item("A"), 3, false, PROFILE);
+		expect(cart.shortReason).toContain("Pilih gudang WH DKB (stok 5)");
+		cart.invoiceItems[0].warehouse = "WH DKB";
+		cart.invoiceItems[0].warehouse_manual = true;
+		expect(cart.shortReason).toBe("");
 	});
 
-	it("the cashier cannot switch back to Nota while locked", () => {
-		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
-		cart.setTargetDoctype("Sales Invoice");
-		expect(cart.targetDoctype).toBe("Sales Order");
-	});
-
-	it("3 in total, asking 10: locked; lowered to 3: Nota opens again", () => {
+	it("3 in stock, asking 10 is short; lowered to 3 it clears", () => {
 		cart.addItem(item("A", { actual_qty: 3 }), 10, false, PROFILE);
-		expect(cart.targetDoctype).toBe("Sales Order");
+		expect(cart.shortItems).toHaveLength(1);
 		cart.updateItemQuantity("A", 3);
-		expect(cart.lockedDoctype).toBeNull();
-		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.shortItems).toHaveLength(0);
 	});
 
-	it("one line of a dus of 12 plus 5 pcs against 15 pcs is short", () => {
+	it("one dus of 12 plus 5 pcs against 15 pcs is short", () => {
 		cart.addItem(item("A", { actual_qty: 15, uom: "Dus", conversion_factor: 12 }), 1, false, PROFILE);
-		expect(cart.lockedDoctype).toBeNull();
+		expect(cart.shortItems).toHaveLength(0);
 		cart.addItem(item("A", { actual_qty: 15, uom: "Nos", conversion_factor: 1 }), 5, false, PROFILE);
 		expect(cart.invoiceItems).toHaveLength(2);
-		expect(cart.lockedDoctype).toBe("Sales Order");
+		expect(cart.shortItems[0]).toMatchObject({ requested: 17, available: 15 });
 	});
 
-	it("mixed basket: one empty item locks the whole cart, removing it reopens Nota", () => {
-		cart.addItem(item("A"), 1, false, PROFILE);
-		cart.addItem(item("B", { actual_qty: 0 }), 1, false, PROFILE);
-		expect(cart.targetDoctype).toBe("Sales Order");
-		expect(cart.orderOnlyReason).toContain("Barang B");
-		cart.removeItem("B");
-		expect(cart.lockedDoctype).toBeNull();
-		expect(cart.targetDoctype).toBe("Sales Invoice");
-	});
-
-	it("does not override the cashier's own Pesanan when the lock goes away", () => {
-		cart.addItem(item("A"), 1, false, PROFILE);
-		cart.setTargetDoctype("Sales Order");
-		cart.addItem(item("B", { actual_qty: 0 }), 1, false, PROFILE);
-		expect(cart.lockedDoctype).toBe("Sales Order");
-		cart.removeItem("B");
-		expect(cart.lockedDoctype).toBeNull();
-		expect(cart.targetDoctype).toBe("Sales Order");
-	});
-
-	it("non-stock items and bundles do not lock", () => {
+	it("non-stock items and bundles never block", () => {
 		cart.addItem(item("S", { is_stock_item: 0, actual_qty: 0 }), 5, false, PROFILE);
 		cart.addItem(item("K", { is_bundle: true, actual_qty: 0 }), 5, false, PROFILE);
-		expect(cart.lockedDoctype).toBeNull();
+		expect(cart.shortItems).toHaveLength(0);
 	});
 
-	it("a variant with no stock can be added and locks", () => {
-		cart.addItem(item("V-RED", { actual_qty: 0, variant_of: "V" }), 1, false, PROFILE);
-		expect(cart.targetDoctype).toBe("Sales Order");
-	});
-
-	it("stock that runs out while the item sits in the cart (realtime) locks", () => {
-		stock.set("A", { qty: 10, outside: 0 });
+	it("stock that runs out while the item sits in the cart (realtime) blocks", () => {
+		stock.set("A", entry(10));
 		cart.addItem(item("A"), 4, false, PROFILE);
-		expect(cart.lockedDoctype).toBeNull();
-		stock.set("A", { qty: 1, outside: 0 });
-		expect(cart.lockedDoctype).toBe("Sales Order");
-		stock.set("A", { qty: 6, outside: 0 });
-		expect(cart.lockedDoctype).toBeNull();
-		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.shortItems).toHaveLength(0);
+		stock.set("A", entry(1));
+		expect(cart.shortItems).toHaveLength(1);
+		stock.set("A", entry(6));
+		expect(cart.shortItems).toHaveLength(0);
+	});
+});
+
+describe("SPG: only what is in stock goes into the cart", () => {
+	beforeEach(asSpg);
+
+	it("refuses an empty item with the reason", () => {
+		stock.set("A", entry(0));
+		expect(cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE)).toBe(false);
+		expect(cart.invoiceItems).toHaveLength(0);
+		expect(showWarning.mock.calls[0][0]).toContain("Stok Barang A hanya 0 Nos");
 	});
 
-	it("clearing the cart returns to Nota", () => {
-		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
+	it("caps the quantity over two lines of one item", () => {
+		stock.set("A", entry(15));
+		cart.addItem(item("A", { uom: "Dus", conversion_factor: 12 }), 1, false, PROFILE);
+		expect(cart.addItem(item("A", { uom: "Nos", conversion_factor: 1 }), 4, false, PROFILE)).toBe(false);
+		cart.addItem(item("A", { uom: "Nos", conversion_factor: 1 }), 3, false, PROFILE);
+		expect(cart.invoiceItems).toHaveLength(2);
+	});
+
+	it("keeps the old quantity when it is raised beyond the stock, lowering is free", () => {
+		stock.set("A", entry(5));
+		cart.addItem(item("A"), 5, false, PROFILE);
+		cart.updateItemQuantity("A", 6);
+		expect(cart.invoiceItems[0].quantity).toBe(5);
+		expect(showWarning.mock.calls.at(-1)[0]).toContain("diminta 6");
+		cart.updateItemQuantity("A", 2);
+		expect(cart.invoiceItems[0].quantity).toBe(2);
+	});
+
+	it("takes stock of a picked outside warehouse", () => {
+		stock.set("A", entry(1, { "WH DKB": 5 }));
+		const picked = item("A", { warehouse: "WH DKB", warehouse_manual: true });
+		cart.addItem(picked, 6, false, PROFILE);
+		expect(cart.invoiceItems[0].quantity).toBe(6);
+		expect(cart.shortItems).toHaveLength(0);
+	});
+
+	it("lists the item when the stock runs out while the cart is open, also without Sales Orders", () => {
+		stock.set("A", entry(4));
+		cart.addItem(item("A"), 4, false, PROFILE);
+		stock.set("A", entry(2));
+		expect(cart.shortReason).toContain("hanya 2 Nos, diminta 4");
+	});
+});
+
+describe("Kepala Toko: the cart is a Sales Order", () => {
+	beforeEach(asKepalaToko);
+
+	it("takes an empty item and picks the warehouse at delivery", () => {
+		stock.set("A", entry(0));
+		cart.addItem(item("A", { actual_qty: 0 }), 7, false, PROFILE);
+		expect(cart.invoiceItems[0].quantity).toBe(7);
+		expect(cart.targetDoctype).toBe("Sales Order");
+		expect(cart.shipsLater).toBe(true);
+		expect(cart.shortItems).toHaveLength(0);
+		cart.updateItemQuantity("A", 30);
+		expect(cart.invoiceItems[0].quantity).toBe(30);
+		expect(showWarning).not.toHaveBeenCalled();
+	});
+
+	it("stays a Sales Order after the cart is cleared", () => {
+		cart.addItem(item("A"), 1, false, PROFILE);
 		cart.clearCart();
-		expect(cart.targetDoctype).toBe("Sales Invoice");
-		expect(cart.lockedDoctype).toBeNull();
+		expect(cart.targetDoctype).toBe("Sales Order");
 	});
 });
 
 describe("offline note", () => {
-	it("offline with a cached 0 stock: locked and the note shows", () => {
+	it("offline with a cached 0 stock: short and the note shows", () => {
 		offlineState.set(true);
-		stock.set("A", { qty: 0, outside: 0 });
+		stock.set("A", entry(0));
 		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
-		expect(cart.lockedDoctype).toBe("Sales Order");
-		expect(cart.stockLockOfflineNote).toContain("Sedang offline");
+		expect(cart.shortItems).toHaveLength(1);
+		expect(cart.stockOfflineNote).toContain("Sedang offline");
 	});
 
 	it("online: no note", () => {
 		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
-		expect(cart.stockLockOfflineNote).toBe("");
+		expect(cart.stockOfflineNote).toBe("");
 	});
 
 	it("offline with an empty cart: no note", () => {
 		offlineState.set(true);
-		expect(cart.stockLockOfflineNote).toBe("");
+		expect(cart.stockOfflineNote).toBe("");
 	});
 });

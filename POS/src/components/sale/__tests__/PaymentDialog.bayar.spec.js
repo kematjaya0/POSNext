@@ -193,7 +193,9 @@ describe("Bayar step: rows", () => {
 		await w.findAll("[data-test='pay-remove']")[1].trigger("click");
 		await flushPromises();
 		expect(amounts(w)).toEqual(["2.000.000"]);
-		expect(t(w, "pay-rows").text()).toMatch(/Kembalian .* Rp335\.000 → tunai nota CV Contoh/);
+		expect(t(w, "pay-rows").text()).toContain(
+			"Transfer masuk ke rekening PT Rp2.000.000. Nota PT Rp1.665.000, nota CV Rp335.000 dibayar tunai dari laci."
+		);
 		expect(t(w, "pay-rows").text()).not.toContain("hutang");
 		expect(w.findAll("[data-test='pay-nota']")[1].text()).toContain("tunai dari kembalian rekening PT Contoh");
 		expect(t(w, "pay-pindah").text()).toContain("tunai nota CV Contoh");
@@ -206,7 +208,7 @@ describe("Bayar step: rows", () => {
 		await w.findAll("[data-test='pay-remove']")[1].trigger("click");
 		await typeAmount(w, 0, "2050000");
 		expect(t(w, "pay-kembali").exists()).toBe(false);
-		expect(w.text()).toContain("Kembalian ke pelanggan Rp50.000");
+		expect(w.text()).toContain("kembalian pelanggan Rp50.000");
 		expect(t(w, "pay-kembalian").text()).toBe("Rp50.000");
 		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
@@ -356,7 +358,7 @@ describe("Bayar step: QRIS and debit rows tied to a company", () => {
 		expect(rows(w)).toHaveLength(1);
 		expect(amounts(w)).toEqual(["2.000.000"]);
 		expect(t(w, "pay-plain-text").text()).toContain("CV Contoh");
-		expect(t(w, "pay-rows").text()).toMatch(/Kembalian CV Rp1\.665\.000 → tunai nota PT Contoh/);
+		expect(t(w, "pay-rows").text()).toContain("QRIS masuk ke rekening CV Rp2.000.000. Nota CV Rp335.000, nota PT Rp1.665.000");
 		expect(t(w, "pay-proof").exists()).toBe(false);
 	});
 

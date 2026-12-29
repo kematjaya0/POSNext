@@ -47,7 +47,8 @@ export function deliveryTransferRows(bills, amounts, setup) {
 		.filter(([, amount]) => amount > 0)
 		.map(([mode, amount]) => {
 			const fits = modeCompanies(setup, mode);
-			const company = companies.find((c) => !fits.length || fits.includes(c)) || fits[0] || companies[0];
+			// Never a company outside the bills; a missing account is refused by the dialog
+			const company = companies.find((c) => fits.includes(c)) || companies[0];
 			return { company, mode, amount: Math.round(amount * 100) / 100 };
 		});
 }

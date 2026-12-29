@@ -121,7 +121,7 @@
 										data-test="order-short-badge"
 									>
 										<FeatherIcon name="alert-triangle" class="h-3 w-3" aria-hidden="true" />
-										{{ __("{0} barang kurang → Sales Order", [order.kurang_stok_count]) }}
+										{{ __("{0} barang stok kurang", [order.kurang_stok_count]) }}
 									</span>
 									<span
 										v-if="order.dikirim"

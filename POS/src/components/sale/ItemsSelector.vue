@@ -590,6 +590,9 @@
 						v-for="item in displayedItems"
 						:key="item.item_code"
 						class="items-m-card"
+						:class="{ 'items-empty': emptyForSpg(item) }"
+						:aria-disabled="emptyForSpg(item) ? 'true' : undefined"
+						:data-item-row="item.item_code"
 						data-test="item-card"
 						@pointerdown.passive="markFxSource($event)"
 						@touchstart.passive="getOptimizedClickHandler(item).touchstart"
@@ -632,13 +635,13 @@
 						<p
 							v-if="(item.is_stock_item || item.is_bundle) && !item.has_variants"
 							class="items-m-stock"
-							:class="'items-m-stock-' + mobileStock(item).level"
+							:class="'items-m-stock-' + (emptyForSpg(item) ? 'out' : mobileStock(item).level)"
 							@pointerdown="onLongPressStart(item)"
 							@pointerup="onLongPressEnd"
 							@pointercancel="clearLongPress"
 							@pointerleave="clearLongPress"
 						>
-							{{ mobileStock(item).text }}
+							{{ emptyForSpg(item) ? __("Stok kosong") : mobileStock(item).text }}
 						</p>
 						<p v-if="stockBreakdown(item)" class="items-m-breakdown">
 							{{ stockBreakdown(item) }}
@@ -729,10 +732,21 @@
 						@touchmove.passive="getOptimizedClickHandler(item).touchmove"
 						@touchend.passive="getOptimizedClickHandler(item).touchend"
 						@click="getOptimizedClickHandler(item).click"
+						:data-item-row="item.item_code"
+						:aria-disabled="emptyForSpg(item) ? 'true' : undefined"
 						:class="[
-							'group relative bg-white border border-gray-200 rounded-lg p-1.5 sm:p-2.5 touch-manipulation transition-[border-color,box-shadow] duration-100 cursor-pointer hover:border-blue-400 hover:shadow-md',
+							'group relative bg-white border border-gray-200 rounded-lg p-1.5 sm:p-2.5 touch-manipulation transition-[border-color,box-shadow] duration-100',
+							emptyForSpg(item)
+								? 'items-empty cursor-not-allowed'
+								: 'cursor-pointer hover:border-blue-400 hover:shadow-md',
 						]"
 					>
+						<p
+							v-if="emptyForSpg(item)"
+							class="mb-1 rounded bg-red-100 px-1.5 py-0.5 text-center text-[11px] font-bold text-red-700"
+						>
+							{{ __("Stok kosong") }}
+						</p>
 						<!-- Stock Badge - Tap to select, long press to view warehouse availability -->
 						<div
 							v-if="(item.is_stock_item || item.is_bundle) && !item.has_variants"
@@ -1083,7 +1097,14 @@
 							@touchmove.passive="getOptimizedClickHandler(item).touchmove"
 							@touchend.passive="getOptimizedClickHandler(item).touchend"
 							@click="getOptimizedClickHandler(item).click"
-							class="group cursor-pointer hover:bg-blue-50 hover:shadow-md transition-[background-color,box-shadow] duration-100 touch-manipulation active:bg-blue-100"
+							:data-item-row="item.item_code"
+							:aria-disabled="emptyForSpg(item) ? 'true' : undefined"
+							class="group transition-[background-color,box-shadow] duration-100 touch-manipulation"
+							:class="
+								emptyForSpg(item)
+									? 'items-empty cursor-not-allowed'
+									: 'cursor-pointer hover:bg-blue-50 hover:shadow-md active:bg-blue-100'
+							"
 						>
 							<td class="px-2 sm:px-3 py-2 whitespace-nowrap w-[50px] sm:w-[60px]">
 								<div
@@ -1139,6 +1160,12 @@
 									>
 										{{ item.item_name }}
 									</div>
+									<span
+										v-if="emptyForSpg(item)"
+										class="shrink-0 rounded bg-red-100 px-1.5 text-[11px] font-bold text-red-700"
+									>
+										{{ __("Stok kosong") }}
+									</span>
 									<template v-for="label in [itemPpnLabel(item, stockStore.scope)]" :key="'ppn'">
 										<span
 											v-if="label"
@@ -1378,6 +1405,8 @@ import { mobileStockLine } from "@/components/mobile/mobileHelpers";
 import WarehouseAvailabilityDialog from "@/components/sale/WarehouseAvailabilityDialog.vue";
 import { useItemSearchStore } from "@/stores/itemSearch";
 import { usePOSCartStore } from "@/stores/posCart";
+import { usePOSShiftStore } from "@/stores/posShift";
+import { isStockEmpty } from "@/utils/stockValidator";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { useStockStore } from "@/stores/stock";
 import { useStock } from "@/composables/useStock";
@@ -1455,6 +1484,11 @@ function stockBreakdown(item) {
 const settingsStore = usePOSSettingsStore();
 const cartStore = usePOSCartStore(); // PPN badge
 const stockStore = useStockStore();
+const shiftStore = usePOSShiftStore();
+// SPG only: the cashier and the Kepala Toko may pick an item with no stock
+const emptyForSpg = (item) =>
+	Boolean(shiftStore.isSpgMode && !shiftStore.isKepalaToko) &&
+	isStockEmpty(item, stockStore.server?.get?.(item.item_code));
 const { showWarning } = useToast();
 const { isAnyDialogOpen } = useDialogState();
 
@@ -1845,13 +1879,18 @@ function clearLongPress() {
 }
 
 /**
- * Emits item-selected (stock never blocks: a short basket becomes a Sales Order)
+ * Emits item-selected. An SPG cannot take an item with no stock anywhere (scans too);
+ * a long press still shows the other warehouses.
  * @param {Object} item - Item to select
  * @param {boolean} autoAdd - Auto-add flag for barcode scanning
  * @returns {boolean} - True if item was emitted, false if blocked
  */
 function selectItem(item, autoAdd = false) {
 	if (!item) return false;
+	if (emptyForSpg(item)) {
+		showWarning(__("Stok {0} kosong. Minta Kepala Toko membuat Sales Order.", [item.item_name]));
+		return false;
+	}
 
 	emit("item-selected", item, autoAdd);
 	return true;
@@ -2064,6 +2103,17 @@ function handleClickOutside(event) {
 </script>
 
 <style scoped>
+/* SPG: nothing in stock anywhere - greyed, the "Stok kosong" text stays readable */
+.items-empty {
+	background-color: #f5f6f8;
+}
+.items-empty :deep(img),
+.items-empty svg,
+.items-empty .items-m-name,
+.items-empty .items-m-price {
+	filter: grayscale(1);
+	opacity: 0.45;
+}
 /* Hide scrollbar for Chrome, Safari and Opera */
 .scrollbar-hide::-webkit-scrollbar {
 	display: none;

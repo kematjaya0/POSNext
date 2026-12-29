@@ -86,17 +86,17 @@ describe("TransaksiMenungguDialog", () => {
 
 	it("offers the actions that fit each state", async () => {
 		const [ditolak, gagal, menunggu] = rowsOf(await open());
-		expect(button(ditolak, "Ganti cara bayar")).toBeTruthy();
+		expect(button(ditolak, "Ganti pembayaran")).toBeTruthy();
 		expect(button(ditolak, "Batalkan")).toBeTruthy();
 		expect(button(gagal, "Terbitkan ulang")).toBeTruthy();
 		expect(button(gagal, "Batalkan")).toBeTruthy();
 		expect(button(menunggu, "Batalkan")).toBeTruthy();
-		expect(button(menunggu, "Ganti cara bayar")).toBeUndefined();
+		expect(button(menunggu, "Ganti pembayaran")).toBeUndefined();
 	});
 
 	it("opens the detail on the payment form for Ganti cara bayar", async () => {
 		const wrapper = await open();
-		await button(rowsOf(wrapper)[0], "Ganti cara bayar").trigger("click");
+		await button(rowsOf(wrapper)[0], "Ganti pembayaran").trigger("click");
 		const [info, opts] = wrapper.emitted("open")[0];
 		expect(info.name).toBe("SINV-1");
 		expect(opts).toEqual({ ganti: true });
@@ -179,5 +179,22 @@ describe("TransaksiMenungguDialog", () => {
 		await flushPromises();
 		expect(call).toHaveBeenCalledWith("nextend.cek_bayar.batalkan", { draft: "SINV-2" });
 		expect(toast.showWarning).toHaveBeenCalledWith(expect.stringContaining("sudah diterima treasury"));
+	});
+
+	it("a Kepala Toko Sales Order goes back to unpaid: message shown, lists load again", async () => {
+		const { draftSoTick } = await import("@/utils/draftSo");
+		const wrapper = await open();
+		const before = draftSoTick.value;
+		call.mockImplementationOnce(async () => ({
+			dibatalkan: true,
+			belum_dibayar: true,
+			invoices: ["SINV-3"],
+			message: "Sales Order kembali belum dibayar. Kembalikan tunai Rp 500.000.",
+		}));
+		await button(rowsOf(wrapper)[2], "Batalkan").trigger("click");
+		await button(rowsOf(wrapper)[2], "Ya, batalkan").trigger("click");
+		await flushPromises();
+		expect(toast.showWarning).toHaveBeenCalledWith(expect.stringContaining("belum dibayar"));
+		expect(draftSoTick.value).toBe(before + 1);
 	});
 });

@@ -165,19 +165,42 @@
 					</button>
 					<div
 						v-if="row.kind === 'transfer' && !row.plain"
-						class="pay-line__full pay-line__jam"
-						data-test="pay-transfer-jam"
+						class="pay-line__full pay-line__transfer"
+						data-test="pay-transfer-details"
 					>
-						<label>
-							<span>{{ __("Jam transfer") }}</span>
-							<input
-								:value="row.jam"
-								type="time"
-								:aria-label="__('Jam transfer')"
-								data-test="pay-jam"
-								@input="$emit('jam', row.id, $event.target.value)"
-							/>
-						</label>
+						<div class="pay-transfer-fields">
+							<label>
+								<span>{{ __("Nama pemilik rekening") }}</span>
+								<input
+									:value="row.pengirim"
+									type="text"
+									:placeholder="senderLabel"
+									:aria-label="__('Nama pemilik rekening')"
+									data-test="pay-sender"
+									@input="$emit('field', row.id, 'pengirim', $event.target.value)"
+								/>
+							</label>
+							<label>
+								<span>{{ __("Tanggal transfer") }}</span>
+								<input
+									:value="row.tanggal"
+									type="date"
+									:aria-label="__('Tanggal transfer')"
+									data-test="pay-date"
+									@input="$emit('field', row.id, 'tanggal', $event.target.value)"
+								/>
+							</label>
+							<label>
+								<span>{{ __("Jam transfer") }}</span>
+								<input
+									:value="row.jam"
+									type="time"
+									:aria-label="__('Jam transfer')"
+									data-test="pay-jam"
+									@input="$emit('jam', row.id, $event.target.value)"
+								/>
+							</label>
+						</div>
 					</div>
 					<div v-if="row.quick" class="pay-line__quick pay-line__full">
 						<button
@@ -305,12 +328,14 @@ const props = defineProps({
 	panel: { type: Object, required: true },
 	prev: { type: Object, default: null },
 	currency: { type: String, default: "IDR" },
+	senderLabel: { type: String, default: "" },
 });
 const emit = defineEmits([
 	"add",
 	"amount",
 	"remove",
 	"proof",
+	"field",
 	"jam",
 	"quick",
 	"pay",
@@ -630,16 +655,21 @@ async function copy(row) {
 	grid-column: 1 / -1;
 	gap: 8px;
 }
-.pay-line__jam label {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
+.pay-transfer-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
 	gap: 8px 12px;
+}
+.pay-line__transfer label {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
 	font-size: 14px;
 	font-weight: 600;
 	color: var(--ink);
 }
-.pay-line__jam input[type="time"] {
+.pay-line__transfer input {
+	width: 100%;
 	min-height: 44px;
 	padding: 0 12px;
 	border: 2px solid var(--line-strong);
@@ -649,7 +679,7 @@ async function copy(row) {
 	font-weight: 700;
 	color: var(--ink);
 }
-.pay-line__jam input[type="time"]:focus {
+.pay-line__transfer input:focus {
 	border-color: var(--accent);
 	outline: 0;
 }

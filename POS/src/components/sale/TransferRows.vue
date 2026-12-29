@@ -77,7 +77,7 @@
 						</span>
 					</label>
 					<label class="flex flex-col gap-0.5 text-xs text-gray-700">
-						{{ __("Nama pengirim") }}
+						{{ __("Nama pemilik rekening") }}
 						<input
 							:value="row.pengirim"
 							type="text"
@@ -87,15 +87,26 @@
 						/>
 					</label>
 				</div>
-				<label class="flex flex-col gap-0.5 text-xs text-gray-700">
-					{{ __("Jam transfer") }}
-					<input
-						:value="row.jam"
-						type="time"
-						class="h-11 rounded border border-gray-300 px-2 text-sm"
-						@input="$emit('field', row.id, 'jam', $event.target.value)"
-					/>
-				</label>
+				<div class="grid grid-cols-2 gap-2">
+					<label class="flex flex-col gap-0.5 text-xs text-gray-700">
+						{{ __("Tanggal transfer") }}
+						<input
+							:value="row.tanggal"
+							type="date"
+							class="h-11 rounded border border-gray-300 px-2 text-sm"
+							@input="$emit('field', row.id, 'tanggal', $event.target.value)"
+						/>
+					</label>
+					<label class="flex flex-col gap-0.5 text-xs text-gray-700">
+						{{ __("Jam transfer") }}
+						<input
+							:value="row.jam"
+							type="time"
+							class="h-11 rounded border border-gray-300 px-2 text-sm"
+							@input="$emit('field', row.id, 'jam', $event.target.value)"
+						/>
+					</label>
+				</div>
 				<TransferProofInput
 					:file-url="row.bukti"
 					:uploading="row.uploading"

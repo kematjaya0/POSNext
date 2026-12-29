@@ -7,131 +7,69 @@
 			@click.self="handleClose"
 		>
 			<!-- Main Container -->
-			<div class="fixed inset-0 flex items-center justify-center p-4">
+			<div class="fixed inset-0 flex items-center justify-center p-2 sm:p-4">
 				<div
 					class="w-full h-full max-w-[95vw] max-h-[95vh] bg-white rounded-lg shadow-2xl overflow-hidden flex flex-col"
 				>
 					<!-- Header -->
-					<div
-						class="flex items-center justify-between px-6 py-5 border-b bg-gradient-to-r from-indigo-50 to-purple-50"
-					>
-						<div class="flex items-center gap-3">
-							<div class="p-2 bg-indigo-100 rounded-lg">
-								<svg
-									class="w-6 h-6 text-indigo-600"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-									/>
-								</svg>
-							</div>
-							<div>
-								<h2 class="text-xl font-bold text-gray-900">
-									{{ __("Invoice Management") }}
-								</h2>
-								<p class="text-sm text-gray-600 flex items-center mt-0.5">
-									{{ __("Manage all your invoices in one place") }}
-								</p>
-							</div>
-						</div>
-						<div class="flex items-center gap-2">
-							<Button
-								@click="refreshCurrentTab"
-								:loading="loading"
-								variant="ghost"
-								size="sm"
-							>
-								<template #prefix>
-									<svg
-										class="w-4 h-4"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											stroke-width="2"
-											d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-										/>
-									</svg>
-								</template>
-								{{ __("Refresh") }}
-							</Button>
-							<button
-								@click="handleClose"
-								class="p-2 hover:bg-white/50 rounded-lg transition-colors"
-							>
-								<svg
-									class="w-5 h-5 text-gray-600"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M6 18L18 6M6 6l12 12"
-									/>
-								</svg>
-							</button>
-						</div>
+					<div class="flex items-center gap-3 px-3 py-3 sm:px-5 sm:py-4">
+						<svg class="h-5 w-5 flex-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 3H6v18h12V7zM14 3v4h4M9 12h6M9 16h6" />
+						</svg>
+						<h2 class="min-w-0 flex-1 text-start text-lg font-bold text-gray-900 sm:text-xl">
+							{{ __("Riwayat Sales Invoice") }}
+						</h2>
+						<button
+							type="button"
+							class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-gray-100 hover:bg-gray-200"
+							:aria-label="__('Muat ulang')"
+							:title="__('Muat ulang')"
+							data-test="muat-ulang"
+							@click="refreshCurrentTab"
+						>
+							<svg class="h-5 w-5" :class="{ 'animate-spin': loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 5v5h-5M4 19v-5h5M19 10a7 7 0 00-12-3M5 14a7 7 0 0012 3" />
+							</svg>
+						</button>
+						<button
+							type="button"
+							class="min-h-[44px] rounded-lg bg-gray-100 px-3 text-sm font-semibold hover:bg-gray-200"
+							@click="handleClose"
+						>
+							{{ __("Tutup") }}
+						</button>
 					</div>
 
 					<!-- Tabs Navigation -->
-					<div class="border-b border-gray-200 bg-gray-50">
-						<nav class="flex gap-2 px-6" :aria-label="__('Tabs')">
+					<div class="border-b border-gray-200">
+						<nav class="flex gap-1 overflow-x-auto px-3 sm:px-5" :aria-label="__('Tabs')">
 							<button
 								v-for="tab in tabs"
 								:key="tab.id"
+								type="button"
+								:data-test="`tab-${tab.id}`"
+								:aria-current="activeTab === tab.id ? 'page' : undefined"
 								@click="activeTab = tab.id"
 								:class="[
-									'px-4 py-3 text-sm font-semibold transition-all border-b-2 relative',
+									'flex min-h-[44px] items-center gap-1.5 whitespace-nowrap border-b-[3px] px-2 text-[15px] font-semibold sm:px-3',
 									activeTab === tab.id
-										? getTabActiveClass(tab.id)
-										: 'text-gray-600 border-transparent hover:text-gray-800 hover:border-gray-300',
+										? 'riwayat-tab-aktif border-blue-600 text-blue-600'
+										: 'border-transparent text-gray-600 hover:text-gray-900',
 								]"
 							>
-								<div class="flex items-center gap-2">
-									<svg
-										class="w-4 h-4"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											stroke-width="2"
-											:d="tab.icon"
-										/>
-									</svg>
-									<span>{{ tab.label }}</span>
-									<span
-										v-if="tab.badge && tab.badge() > 0"
-										:class="[
-											'ms-1 px-2 py-0.5 text-xs font-bold rounded-full',
-											activeTab === tab.id
-												? getBadgeActiveClass(tab.id)
-												: getBadgeInactiveClass(tab.id),
-										]"
-									>
-										{{ tab.badge() }}
-									</span>
-								</div>
+								<span>{{ tab.label }}</span>
+								<span
+									v-if="tab.badge && tab.badge() > 0"
+									class="rounded-full bg-gray-200 px-1.5 text-xs font-bold text-gray-700"
+								>
+									{{ tab.badge() }}
+								</span>
 							</button>
 						</nav>
 					</div>
 
 					<!-- Tab Content -->
-					<div class="flex-1 overflow-y-auto bg-gray-50">
+					<div class="flex-1 overflow-y-auto" :class="activeTab === 'history' ? 'bg-white' : 'bg-gray-50'">
 						<!-- Loading State -->
 						<div
 							v-if="loading && activeTab === 'partial'"
@@ -146,7 +84,22 @@
 						</div>
 
 						<!-- Tab Content -->
-						<div class="p-6">
+						<RiwayatNota
+							v-if="activeTab === 'history'"
+							ref="riwayat"
+							:pos-profile="posProfile"
+							:pos-opening-shift="posOpeningShift"
+							:order-only="orderOnly"
+							:offline="offline"
+							:history-invoices="historyInvoices"
+							:refresh-token="refreshToken"
+							:menunggu-key="menungguKey"
+							@view-invoice="(name) => $emit('view-invoice', name)"
+							@print-rows="(names) => $emit('print-rows', names)"
+							@buka-cek="handleBukaCek"
+							@cek-changed="(result) => $emit('cek-changed', result)"
+						/>
+						<div v-else class="p-3 sm:p-6">
 							<!-- Unpaid Tab -->
 							<div v-if="activeTab === 'partial'" class="flex flex-col gap-4">
 								<!-- Filter Buttons -->
@@ -542,236 +495,6 @@
 								</div>
 							</div>
 
-							<!-- Invoice History Tab -->
-							<div v-if="activeTab === 'history'">
-								<!-- Filters Component -->
-								<div class="mb-6">
-									<InvoiceFilters
-										:unique-customers="invoiceFilters.uniqueCustomers.value"
-										:unique-products="invoiceFilters.uniqueProducts.value"
-										:filter-stats="invoiceFilters.filterStats.value"
-									/>
-								</div>
-
-								<!-- Empty State -->
-								<div
-									v-if="filteredHistoryInvoices.length === 0"
-									class="flex flex-col items-center justify-center py-16 text-center"
-								>
-									<svg
-										class="w-16 h-16 text-gray-400 mb-4"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											stroke-width="2"
-											d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-										/>
-									</svg>
-									<p class="text-gray-600 font-medium">
-										{{ __("No invoices found") }}
-									</p>
-								</div>
-
-								<!-- Invoices Grid - 2 columns on large screens -->
-								<div v-else class="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-									<div
-										v-for="invoice in filteredHistoryInvoices"
-										:key="invoice.name"
-										class="bg-white border border-gray-200 rounded-xl shadow-sm hover:shadow-lg transition-all overflow-hidden"
-									>
-										<!-- Card Header with gradient -->
-										<div
-											class="bg-gradient-to-r from-indigo-50 to-blue-50 px-5 py-4 border-b border-gray-200"
-										>
-											<div class="flex items-start justify-between mb-2">
-												<div class="flex-1">
-													<h3 class="text-base font-bold text-gray-900">
-														{{ invoice.name }}
-													</h3>
-													<div class="flex items-center gap-2 mt-1">
-														<span
-															:class="[
-																'text-xs px-2.5 py-1 rounded-full font-semibold',
-																getInvoiceStatusColor(invoice),
-															]"
-														>
-															{{ __(invoice.status) }}
-														</span>
-													</div>
-												</div>
-												<div class="text-end ms-3">
-													<div class="text-xs text-gray-500 mb-1">
-														{{ __("Total") }}
-													</div>
-													<div class="text-lg font-bold text-indigo-600">
-														{{ formatCurrency(invoice.grand_total) }}
-													</div>
-												</div>
-											</div>
-										</div>
-
-										<!-- Card Body -->
-										<div class="px-5 py-4 flex flex-col gap-3">
-											<!-- Customer Info -->
-											<div class="flex items-start">
-												<svg
-													class="w-5 h-5 text-gray-400 me-2 mt-0.5 flex-shrink-0"
-													fill="none"
-													stroke="currentColor"
-													viewBox="0 0 24 24"
-												>
-													<path
-														stroke-linecap="round"
-														stroke-linejoin="round"
-														stroke-width="2"
-														d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-													/>
-												</svg>
-												<div class="flex-1">
-													<div class="text-xs text-gray-500">
-														{{ __("Customer") }}
-													</div>
-													<div
-														class="text-sm font-semibold text-gray-900"
-													>
-														{{
-															invoice.customer_name ||
-															invoice.customer
-														}}
-													</div>
-												</div>
-											</div>
-
-											<!-- Date & Time -->
-											<div class="flex items-start">
-												<svg
-													class="w-5 h-5 text-gray-400 me-2 mt-0.5 flex-shrink-0"
-													fill="none"
-													stroke="currentColor"
-													viewBox="0 0 24 24"
-												>
-													<path
-														stroke-linecap="round"
-														stroke-linejoin="round"
-														stroke-width="2"
-														d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-													/>
-												</svg>
-												<div class="flex-1">
-													<div class="text-xs text-gray-500">
-														{{ __("Date & Time") }}
-													</div>
-													<div class="text-sm font-medium text-gray-900">
-														{{ formatDate(invoice.posting_date) }}
-														{{ formatTime(invoice.posting_time) }}
-													</div>
-												</div>
-											</div>
-
-											<!-- Payment Details -->
-											<div
-												class="grid grid-cols-2 gap-3 pt-2 border-t border-gray-100"
-											>
-												<div>
-													<div class="text-xs text-gray-500 mb-1">
-														{{ __("Paid Amount") }}
-													</div>
-													<div
-														class="text-sm font-semibold text-green-600"
-													>
-														{{
-															formatCurrency(
-																invoice.paid_amount || 0
-															)
-														}}
-													</div>
-												</div>
-												<div>
-													<div class="text-xs text-gray-500 mb-1">
-														{{ __("Outstanding") }}
-													</div>
-													<div
-														class="text-sm font-semibold text-orange-600"
-													>
-														{{
-															formatCurrency(
-																invoice.outstanding_amount || 0
-															)
-														}}
-													</div>
-												</div>
-												<div class="col-span-2">
-													<div class="text-xs text-gray-500 mb-1">
-														{{ __("Payment Mode") }}
-													</div>
-													<div
-														class="text-sm font-semibold text-gray-900"
-													>
-														{{ formatPaymentModes(invoice) }}
-													</div>
-												</div>
-											</div>
-										</div>
-
-										<!-- Card Footer with Actions -->
-										<div
-											class="px-5 py-3 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2"
-										>
-											<button
-												@click="$emit('view-invoice', invoice)"
-												class="px-3 py-2 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors flex items-center gap-1"
-												:title="__('View Details')"
-											>
-												<svg
-													class="w-4 h-4"
-													fill="none"
-													stroke="currentColor"
-													viewBox="0 0 24 24"
-												>
-													<path
-														stroke-linecap="round"
-														stroke-linejoin="round"
-														stroke-width="2"
-														d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-													/>
-													<path
-														stroke-linecap="round"
-														stroke-linejoin="round"
-														stroke-width="2"
-														d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-													/>
-												</svg>
-												<span>{{ __("View") }}</span>
-											</button>
-											<button
-												@click="$emit('print-invoice', invoice)"
-												class="px-3 py-2 text-xs font-semibold text-green-600 bg-green-50 hover:bg-green-100 rounded-lg transition-colors flex items-center gap-1"
-												:title="__('Print')"
-											>
-												<svg
-													class="w-4 h-4"
-													fill="none"
-													stroke="currentColor"
-													viewBox="0 0 24 24"
-												>
-													<path
-														stroke-linecap="round"
-														stroke-linejoin="round"
-														stroke-width="2"
-														d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"
-													/>
-												</svg>
-												<span>{{ __("Print") }}</span>
-											</button>
-										</div>
-									</div>
-								</div>
-							</div>
-
 							<!-- Draft Invoices Tab -->
 							<div v-if="activeTab === 'drafts'">
 								<!-- Empty State -->
@@ -1032,15 +755,13 @@
 </template>
 
 <script setup>
-import InvoiceFilters from "@/components/invoices/InvoiceFilters.vue";
+import RiwayatNota from "@/components/invoices/RiwayatNota.vue";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
-import { useInvoiceFilters } from "@/composables/useInvoiceFilters";
-import { useInvoiceFiltersStore } from "@/stores/invoiceFilters";
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { getInvoiceStatusColor } from "@/utils/invoice";
 import { useFormatters } from "@/composables/useFormatters";
 import { useToast } from "@/composables/useToast";
-import { Button, call, LoadingIndicator } from "frappe-ui";
+import { call, LoadingIndicator } from "frappe-ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { isOffline } from "@/utils/offline/offlineState";
 import {
@@ -1058,6 +779,10 @@ const { formatDate, formatDateTime, formatTime } = useFormatters();
 const props = defineProps({
 	modelValue: Boolean,
 	posProfile: String,
+	posOpeningShift: String,
+	offline: { type: Boolean, default: false },
+	refreshToken: { type: Number, default: 0 },
+	menungguKey: { type: String, default: "" },
 	// SPG / Kepala Toko / Wakil: orders only, payments are taken by the cashier
 	orderOnly: { type: Boolean, default: false },
 	currency: {
@@ -1082,18 +807,15 @@ const emit = defineEmits([
 	"load-draft",
 	"delete-draft",
 	"refresh-history",
+	"print-rows",
+	"buka-cek",
+	"cek-changed",
 ]);
 
 const show = ref(props.modelValue);
 const loading = ref(false);
-const activeTab = ref("partial");
-
-// Initialize filter store and composable
-const filterStore = useInvoiceFiltersStore();
-
-// Create a computed ref for history invoices to use with filter composable
-const historyInvoicesRef = computed(() => props.historyInvoices);
-const invoiceFilters = useInvoiceFilters(historyInvoicesRef);
+const activeTab = ref("history");
+const riwayat = ref(null);
 
 // Unpaid invoices data
 const unpaidInvoices = ref([]);
@@ -1140,104 +862,22 @@ const returnInvoices = computed(() => {
 	return allInvoices.filter((inv) => inv.is_return);
 });
 
-// Filtered history using the composable (exclude returns, show in separate tab)
-const filteredHistoryInvoices = computed(() => {
-	// Filter out return invoices, then apply all filters from the store
-	const allInvoices = Array.isArray(props.historyInvoices) ? props.historyInvoices : [];
-	const nonReturnInvoices = allInvoices.filter((inv) => !inv.is_return);
-
-	// Use the filter composable with non-return invoices
-	const tempInvoicesRef = computed(() => nonReturnInvoices);
-	const tempFilters = useInvoiceFilters(tempInvoicesRef);
-
-	return tempFilters.filteredInvoices.value;
-});
-
 // Tabs configuration
 const tabs = computed(() => [
-	{
-		id: "partial",
-		label: __("Unpaid"),
-		icon: "M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z",
-		color: "orange",
-		activeClass: "text-orange-600",
-		badge: () => unpaidInvoices.value.length,
-	},
-	{
-		id: "history",
-		label: __("Invoice History"),
-		icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
-		color: "indigo",
-		activeClass: "text-indigo-600",
-		badge: () => filteredHistoryInvoices.value.length,
-	},
-	{
-		id: "drafts",
-		label: __("Drafts"),
-		icon: "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z",
-		color: "purple",
-		activeClass: "text-purple-600",
-		badge: () => props.draftInvoices.length,
-	},
-	{
-		id: "returns",
-		label: __("Returns"),
-		icon: "M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6",
-		color: "red",
-		activeClass: "text-red-600",
-		badge: () => returnInvoices.value.length,
-	},
+	{ id: "history", label: __("Riwayat") },
+	{ id: "partial", label: __("Belum lunas"), badge: () => unpaidInvoices.value.length },
+	{ id: "drafts", label: __("Draft"), badge: () => props.draftInvoices.length },
+	{ id: "returns", label: __("Retur"), badge: () => returnInvoices.value.length },
 ]);
 
 const currentTabLabel = computed(() => {
 	return tabs.value.find((t) => t.id === activeTab.value)?.label || "";
 });
 
-// Tab class helpers
-function getTabActiveClass(tabId) {
-	switch (tabId) {
-		case "partial":
-			return "text-orange-600 border-orange-500";
-		case "history":
-			return "text-indigo-600 border-indigo-500";
-		case "drafts":
-			return "text-purple-600 border-purple-500";
-		case "returns":
-			return "text-red-600 border-red-500";
-		default:
-			return "text-gray-600 border-gray-500";
-	}
-}
-
-// Badge class helpers
-function getBadgeActiveClass(tabId) {
-	switch (tabId) {
-		case "partial":
-			return "bg-orange-100 text-orange-700";
-		case "history":
-			return "bg-indigo-100 text-indigo-700";
-		case "drafts":
-			return "bg-purple-100 text-purple-700";
-		case "returns":
-			return "bg-red-100 text-red-700";
-		default:
-			return "bg-gray-100 text-gray-700";
-	}
-}
-
-function getBadgeInactiveClass(tabId) {
-	switch (tabId) {
-		case "partial":
-			return "bg-gray-200 text-gray-600";
-		case "history":
-			return "bg-gray-200 text-gray-600";
-		case "drafts":
-			return "bg-gray-200 text-gray-600";
-		case "returns":
-			return "bg-gray-200 text-gray-600";
-		default:
-			return "bg-gray-200 text-gray-600";
-	}
+// The cashier's dialogs for a held sale live in POSSale: close this popup first.
+function handleBukaCek(row, options) {
+	handleClose();
+	emit("buka-cek", row, options);
 }
 
 // Watchers
@@ -1246,6 +886,7 @@ watch(
 	(val) => {
 		show.value = val;
 		if (val) {
+			activeTab.value = "history";
 			loadUnpaidInvoices();
 			loadUnpaidSummary();
 			// Also request history refresh if we don't have data
@@ -1282,6 +923,7 @@ async function refreshCurrentTab() {
 	if (activeTab.value === "partial") {
 		await Promise.all([loadUnpaidInvoices(), loadUnpaidSummary()]);
 	} else if (activeTab.value === "history") {
+		riwayat.value?.muatUlang();
 		// Request parent to refresh history data
 		emit("refresh-history");
 	} else if (activeTab.value === "drafts") {
@@ -1438,23 +1080,6 @@ function formatCurrency(amount) {
 	return formatCurrencyUtil(Number.parseFloat(amount || 0), props.currency);
 }
 
-function formatPaymentModes(invoice) {
-	const payments = Array.isArray(invoice?.payments) ? invoice.payments : [];
-	const validPayments = payments.filter((payment) => payment.mode_of_payment);
-
-	if (validPayments.length === 0) {
-		return __("No payment mode");
-	}
-
-	if (validPayments.length === 1) {
-		return __(validPayments[0].mode_of_payment);
-	}
-
-	return validPayments
-		.map((payment) => `${__(payment.mode_of_payment)} ${formatCurrency(payment.amount || 0)}`)
-		.join(", ");
-}
-
 function getPaymentSourceLabel(source) {
 	// Convert source to user-friendly label
 	switch (source) {
@@ -1479,8 +1104,6 @@ function calculateDraftTotal(items) {
 
 // Lifecycle
 onMounted(() => {
-	// Load saved filter presets from localStorage
-	filterStore.loadSavedFiltersFromStorage();
 
 	if (show.value) {
 		loadUnpaidInvoices();
@@ -1501,25 +1124,10 @@ onMounted(() => {
 	opacity: 0;
 }
 
-/* Slide down transition for filter panel */
-.slide-down-enter-active,
-.slide-down-leave-active {
-	transition: all 0.3s ease-in-out;
-	max-height: 600px;
-	overflow: hidden;
-}
-
-.slide-down-enter-from,
-.slide-down-leave-to {
-	max-height: 0;
-	opacity: 0;
-	transform: translateY(-10px);
-}
-
-.slide-down-enter-to,
-.slide-down-leave-from {
-	max-height: 600px;
-	opacity: 1;
-	transform: translateY(0);
+@media (max-width: 639px) {
+	.riwayat-tab-aktif {
+		border-color: #b83a23;
+		color: #b83a23;
+	}
 }
 </style>

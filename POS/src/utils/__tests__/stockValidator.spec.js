@@ -62,7 +62,12 @@ describe("hasWarehouseChoice", () => {
 	});
 });
 
-import { orderOnlyItems, orderOnlyReason, territoryQty } from "../stockValidator";
+import {
+	isStockEmpty,
+	orderOnlyItems,
+	shortageReason,
+	territoryQty,
+} from "../stockValidator";
 
 describe("territoryQty", () => {
 	it("adds the other warehouses of the territory to the branch stock", () => {
@@ -150,38 +155,105 @@ describe("orderOnlyItems", () => {
 	});
 });
 
-describe("orderOnlyReason", () => {
-	it("reads out the numbers for the customer", () => {
-		const text = orderOnlyReason([
-			{ item_name: "Cat Avian 5 kg", available: 3, requested: 10, uom: "Nos" },
-		]);
-		expect(text).toContain("Cat Avian 5 kg");
-		expect(text).toContain("3 Nos");
-		expect(text).toContain("10 Nos");
-		expect(text).toContain("hanya bisa jadi Pesanan");
+describe("shortageReason", () => {
+	const one = { item_code: "A", item_name: "Cat A", requested: 5, available: 2, uom: "Kg" };
+
+	it("names the item, both numbers and what to do next", () => {
+		const text = shortageReason([one]);
+		expect(text).toBe(
+			"Stok Cat A hanya 2 Kg, diminta 5. Kurangi jumlahnya atau minta Kepala Toko membuat Sales Order."
+		);
 	});
 
-	it("mentions how many more items are short", () => {
-		const one = { item_name: "A", available: 0, requested: 1, uom: "" };
-		expect(orderOnlyReason([one, one, one])).toContain("2 barang lain");
+	it("asks for the outside warehouse that would cover it", () => {
+		const text = shortageReason([{ ...one, pick: { warehouse: "DKB - PT", qty: 8 } }]);
+		expect(text).toBe(
+			"Stok Cat A di cabang ini 2 Kg, diminta 5. Pilih gudang DKB - PT (stok 8)."
+		);
+	});
+
+	it("counts the other short items", () => {
+		expect(shortageReason([one, one, one])).toContain("Ada 2 barang lain");
 	});
 
 	it("is empty when nothing is short", () => {
-		expect(orderOnlyReason([])).toBe("");
+		expect(shortageReason([])).toBe("");
+	});
+});
+
+describe("isStockEmpty", () => {
+	const goods = { item_code: "A", is_stock_item: 1, actual_qty: 0, outside_qty: 0 };
+
+	it("is true only for a stock item with nothing in the territory", () => {
+		expect(isStockEmpty(goods, { qty: 0, outside: 0 })).toBe(true);
+		expect(isStockEmpty(goods, { qty: 0, outside: 3 })).toBe(false);
+		expect(isStockEmpty(goods, { qty: 2, outside: 0 })).toBe(false);
+		expect(isStockEmpty(goods)).toBe(true);
+	});
+
+	it("trusts the stock store over a list figure the cart already reduced", () => {
+		expect(isStockEmpty(goods, { qty: 4, outside: 0 })).toBe(false);
+	});
+
+	it("leaves services, templates and unknown stock open", () => {
+		expect(isStockEmpty({ ...goods, is_stock_item: 0 })).toBe(false);
+		expect(isStockEmpty({ ...goods, has_variants: 1 })).toBe(false);
+		expect(isStockEmpty({ item_code: "A", is_stock_item: 1 })).toBe(false);
+	});
+});
+
+describe("orderOnlyItems with stock entries", () => {
+	const row = (over = {}) => ({
+		item_code: "A",
+		item_name: "Cat A",
+		quantity: 4,
+		stock_uom: "Kg",
+		is_stock_item: 1,
+		warehouse: "WH PT",
+		...over,
+	});
+	const entry = () => ({
+		qty: 2,
+		byWarehouse: { "WH PT": 2 },
+		outsideByWarehouse: { "DKB - PT": 9, "LAIN - PT": 1 },
+	});
+
+	it("counts an outside warehouse only when a line picked it", () => {
+		const short = orderOnlyItems([row()], entry);
+		expect(short[0]).toMatchObject({
+			available: 2,
+			requested: 4,
+			pick: { warehouse: "DKB - PT", qty: 9 },
+		});
+		expect(
+			orderOnlyItems([row({ warehouse: "DKB - PT", warehouse_manual: 1 })], entry)
+		).toEqual([]);
+	});
+
+	it("caps two lines of one item together", () => {
+		const rows = [row({ quantity: 1, line_id: "a" }), row({ quantity: 2, line_id: "b" })];
+		expect(orderOnlyItems(rows, entry)[0]).toMatchObject({ requested: 3, available: 2 });
+	});
+
+	it("takes a warehouse share the split marks short", () => {
+		const split = new Map([["a|0", [{ warehouse: "WH PT", qty: 2, short: 0.5 }]]]);
+		expect(orderOnlyItems([row({ quantity: 2, line_id: "a" })], entry, split)[0]).toMatchObject({
+			requested: 2,
+			available: 1.5,
+		});
 	});
 });
 
 describe("SPG short rows", () => {
 	it("a plain pos_order_row is never validated, a pos_order_short row is", async () => {
-		const { shouldValidateItemStock, spgShortReason } = await import("../stockValidator");
+		const { shouldValidateItemStock } = await import("../stockValidator");
 		const base = { item_code: "A", is_stock_item: 1, actual_qty: 3, quantity: 10 };
 		expect(shouldValidateItemStock({ ...base, pos_order_row: true })).toBe(false);
 		expect(shouldValidateItemStock({ ...base, pos_order_row: true, pos_order_short: true })).toBe(true);
 		const short = orderOnlyItems([{ ...base, pos_order_row: true, pos_order_short: true }]);
 		expect(short).toHaveLength(1);
 		expect(orderOnlyItems([{ ...base, pos_order_row: true }])).toEqual([]);
-		expect(spgShortReason(short)).toContain("akan diproses sebagai Sales Order di kasir");
-		expect(spgShortReason([])).toBe("");
+		expect(shortageReason(short)).toContain("minta Kepala Toko membuat Sales Order");
 	});
 });
 

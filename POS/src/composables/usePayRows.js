@@ -73,11 +73,11 @@ export function usePayRows(c) {
 		const scale = net > 0 && grand > 0 ? grand / net : 1;
 		const totals = groups.map((g) => round(g.amount * scale));
 		if (net > 0 && grand > 0) totals[0] = round(grand - totals.slice(1).reduce((s, v) => s + v, 0));
-		return groups.map((g, index) => nota(g.company, totals[index]));
+		return groups.map((g, index) => nota(g.company, totals[index], g.is_pkp));
 	});
 
-	function nota(company, total) {
-		const pkp = c.pkpCompanies.value;
+	function nota(company, total, isPkp) {
+		const pkp = c.pkpCompanies.value || (isPkp == null ? null : isPkp ? [company] : []);
 		return {
 			id: company,
 			name: company,
@@ -103,6 +103,22 @@ export function usePayRows(c) {
 		() => new Set([...(c.transferSetup.value?.modes || []), ...(c.transferSetup.value?.rute_modes || [])])
 	);
 	const routeCompanies = (mode) => modeCompanies(c.transferSetup.value, mode);
+	/**
+	 * Where money for a nota goes by this method: its own company's account, else the account
+	 * of the other company in this sale (approved: the customer sends everything to one
+	 * account). Never a company outside the sale.
+	 */
+	function homeFor(mode, company) {
+		const fits = routeCompanies(mode);
+		if (fits.includes(company)) return company;
+		return notas.value.map((n) => n.id).find((id) => fits.includes(id)) || null;
+	}
+	function refuseNoAccount(mode) {
+		const names = notas.value.map((n) => n.name).join(" dan ");
+		c.refuse(
+			`${mode} belum punya rekening ${names}. Pilih cara bayar lain, atau minta admin melengkapi rekeningnya.`
+		);
+	}
 	function kindOf(mode) {
 		const method = c.paymentMethods.value.find((m) => m.mode_of_payment === mode);
 		if (method && c.isCash(method)) return "tunai";
@@ -118,8 +134,11 @@ export function usePayRows(c) {
 			const used = c.transferRows.value[0]?.mode || c.paymentEntries.value[0]?.mode_of_payment;
 			if (used && modes.includes(used)) return used;
 		}
-		const rekening = c.transferSetup.value?.rekening_mode || {};
-		return modes.find((mode) => rekening[mode]?.[company]) || modes[0];
+		return (
+			modes.find((mode) => routeCompanies(mode).includes(company)) ||
+			modes.find((mode) => homeFor(mode, company)) ||
+			modes[0]
+		);
 	}
 	const accountOf = (mode, company) => c.transferSetup.value?.rekening_mode?.[mode]?.[company] || null;
 
@@ -244,9 +263,18 @@ export function usePayRows(c) {
 		}
 		const modes = c.transferSetup.value?.modes || [];
 		if (!modes.length || refusedByOneMode(modeFor(owed[0].id))) return;
-		const rows = [...c.transferRows.value];
+		const add = new Map();
 		for (const nota of owed) {
-			rows.push(newRow(nota.id, modeFor(nota.id), alloc.value.kurang[nota.id], c.rowDefaults()));
+			const mode = modeFor(nota.id);
+			const home = homeFor(mode, nota.id);
+			if (!home) return refuseNoAccount(mode);
+			const key = JSON.stringify([home, mode]);
+			add.set(key, (add.get(key) || 0) + alloc.value.kurang[nota.id]);
+		}
+		const rows = [...c.transferRows.value];
+		for (const [key, amount] of add) {
+			const [home, mode] = JSON.parse(key);
+			rows.push(newRow(home, mode, round(amount), c.rowDefaults()));
 		}
 		c.transferRows.value = rows;
 		c.transferManual.value = true;
@@ -261,13 +289,10 @@ export function usePayRows(c) {
 			return;
 		}
 		if (refusedByOneMode(mode)) return;
-		const companies = routeCompanies(mode);
-		const ids = notas.value.map((n) => n.id);
-		const fits = (id) => !companies.length || companies.includes(id);
-		const home = ids.find(fits) || companies[0] || ids[0];
 		const add = {};
 		for (const nota of owed) {
-			const id = fits(nota.id) ? nota.id : home;
+			const id = homeFor(mode, nota.id);
+			if (!id) return refuseNoAccount(mode);
 			add[id] = (add[id] || 0) + alloc.value.kurang[nota.id];
 		}
 		const rows = [...c.transferRows.value];
@@ -392,7 +417,11 @@ export function usePayRows(c) {
 				to: source.to,
 				toName: source.to ? notaOf(source.to)?.name : "",
 				plain,
-				account: kind === "transfer" && !plain ? accountOf(source.mode, source.to) : null,
+				account: kind === "transfer" ? accountOf(source.mode, source.to) : null,
+				notaText:
+					kind === "transfer" && notaOf(source.to)
+						? `Untuk nota ${[notaOf(source.to).name, notaOf(source.to).tag].filter(Boolean).join(" · ")}`
+						: "",
 				bukti: source.row?.bukti || "",
 				jam: source.row?.jam || "",
 				uploading: Boolean(source.row?.uploading),
@@ -433,18 +462,26 @@ export function usePayRows(c) {
 			}
 			if (kind === "transfer") {
 				if (line.pindah > 0 && line.pindahKe) {
+					// One account takes more than its nota: say where all of it goes
 					const who = notaOf(source.to);
 					const tujuan = notaOf(line.pindahKe);
+					const bagian = [
+						line.own > 0 ? `nota ${who.short} ${c.money(line.own)}` : "",
+						`nota ${tujuan.short} ${c.money(line.other)} dibayar tunai dari laci`,
+						line.left > 0 ? `kembalian pelanggan ${c.money(line.left)}` : "",
+					].filter(Boolean);
+					const kalimat = bagian.join(", ");
 					view.tags.push({
 						tone: "info",
-						text: `Kembalian ${who.short} ${c.money(line.pindah)} → tunai nota ${tujuan.name}. Uang masuk rekening ${who.name}, keluar dari laci ${who.short} dan dibayarkan tunai ke nota ${tujuan.name}.`,
+						text: `${plain ? source.mode : "Transfer"} masuk ke rekening ${who.short} ${c.money(source.amount)}. ${
+							kalimat.charAt(0).toUpperCase() + kalimat.slice(1)
+						}.`,
 					});
-				}
-				if (line.left > 0) {
+				} else if (line.left > 0) {
 					const recv = notaOf(line.leftAt || source.to);
 					view.tags.push({
 						tone: "ok",
-						text: `Kembalian ke pelanggan ${c.money(line.left)} (tunai dari laci ${recv.short}).`,
+						text: `Kembalian ke pelanggan ${c.money(line.left)} (tunai dari laci ${recv?.short || ""}).`,
 					});
 				}
 			}

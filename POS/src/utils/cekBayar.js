@@ -98,7 +98,7 @@ export function tindakanTutup(info) {
 		case "ditolak":
 			return jenisOf(info) === "pengiriman"
 				? __("Batalkan, lalu kirim ulang dengan cara bayar lain")
-				: __("Ganti cara bayar atau batalkan");
+				: __("Ganti pembayaran atau batalkan");
 		case "gagal_terbit":
 			return __("Terbitkan ulang, atau batalkan");
 		default:
@@ -161,9 +161,11 @@ export function gantiTerkunci(info, format = (v) => String(v)) {
 	// The server never replaces a delivery's payment (ganti_cara_bayar): cancel, then deliver again.
 	if (jenisOf(info) === "pengiriman")
 		return __(
-			"Pembayaran nota pengiriman tidak bisa diganti. Batalkan transaksi ini, lalu buat pengiriman lagi dari Sales Order Aktif dengan cara bayar lain."
+			"Pembayaran nota pengiriman tidak bisa diganti. Batalkan transaksi ini, lalu buat pengiriman lagi dari menu Sales Order dengan cara bayar lain."
 		);
 	const cek = info?.cek || [];
+	// A numbered row is replaced on its own, whatever the state of the other transfers.
+	if (cek.some((c) => bisaGantiBaris(info, c))) return null;
 	if (!cek.some((c) => c.keadaan === "ditolak")) return __("Tidak ada transfer yang ditolak.");
 	const lain = cek.filter((c) => c.keadaan !== "ditolak");
 	if (!lain.length) return null;
@@ -256,6 +258,22 @@ export function offlineBlockReason(entries, perluCek, isOffline) {
 		"{0} tidak bisa dipakai saat offline: treasury harus mengecek uangnya dulu sebelum nota terbit. Hapus pembayaran ini dan pakai tunai/QRIS, atau tunggu internet kembali.",
 		[used.join(", ")]
 	);
+}
+
+/** Confirmation asked before a held sale is cancelled. */
+export function batalText(info) {
+	switch (jenisOf(info)) {
+		case "pesanan":
+			return __("Batalkan pesanan ini? Pesanan draftnya dihapus.");
+		case "pelunasan":
+			return __("Batalkan pembayaran ini? Tagihannya kembali belum dibayar.");
+		case "pengiriman":
+			return __(
+				"Batalkan pengiriman ini? Nota draft dan pembayarannya dihapus; barangnya tetap disisihkan untuk pesanan."
+			);
+		default:
+			return __("Batalkan transaksi ini? Nota draftnya dihapus dan barang tidak jadi dijual.");
+	}
 }
 
 /** Money of this sale treasury already accepted (status Diterima), 0 when none. */

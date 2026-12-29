@@ -150,6 +150,7 @@
 						v-model:delivery-date="deliveryDate"
 						v-model:po-no="poNo"
 						:is-sales-order="isSalesOrder"
+						:readonly="Boolean(fixedOrder)"
 						:min="today"
 						:date-error="transaksiCheck.deliveryDate?.text || ''"
 						:po-error="transaksiCheck.poNo?.text || ''"
@@ -170,6 +171,7 @@
 						data-test="dialog-sales-person"
 						v-show="stepIs('sales')"
 						v-if="
+							!fixedOrder &&
 							settingsStore.enableSalesPersons &&
 							!(settingsStore.isSingleSalesPerson && !lockedSalesPerson)
 						"
@@ -1117,7 +1119,8 @@
 										{{ group.abbr || group.company }} ≈ {{ formatCurrency(group.amount) }}
 									</span>
 								</div>
-								<div v-if="isSalesOrder" class="mt-0.5">
+								<template v-if="!fixedOrder">
+									<div v-if="isSalesOrder" class="mt-0.5">
 									{{
 										__(
 											"Stok yang kurang dipesan di company utama barang. Satu Sales Order per company, diikat satu kode grup."
@@ -1131,6 +1134,7 @@
 										)
 									}}
 								</div>
+								</template>
 							</div>
 							<!-- Pesanan wajib lunas: the whole order (PT + CV, tax included), plan 2026-12-16 -->
 							<div
@@ -1159,6 +1163,7 @@
 							v-if="transferRows.length"
 							:rows="transferRows"
 							:accounts="transferSetup?.rekening_mode || {}"
+							:views="payRows.rowsView.value"
 							:addable="transferAddable"
 							:currency="currency"
 							:excess="transferExcessAmount"
@@ -1557,6 +1562,13 @@
 										[hiddenPerluCek.join(", ")]
 									)
 								}}
+							</p>
+							<p
+								v-if="pickedNoAccount && !phoneUi"
+								class="w-full m-0 text-xs font-medium text-red-700 text-start"
+								data-test="method-refusal"
+							>
+								{{ pickedNoAccount }}
 							</p>
 							<!-- Credit Balance as Payment Method -->
 							<button
@@ -2450,12 +2462,18 @@ import { isMobileUiActive } from "@/composables/useMotion";
 import { usePOSUIStore } from "@/stores/posUI";
 import { rupiah } from "@/components/mobile/paymentKeypad";
 import { mixedTransferCashPriority, transferByCompany } from "@/utils/saleSplit";
-import { deliveryTransferRows, transferDestinations, uploadTransferProof } from "@/utils/transfer";
+import {
+	deliveryTransferRows,
+	modeCompanies,
+	transferDestinations,
+	uploadTransferProof,
+} from "@/utils/transfer";
 import TransferRows from "@/components/sale/TransferRows.vue";
 import PaymentStepBar from "@/components/sale/PaymentStepBar.vue";
 import PaymentStepNav from "@/components/sale/PaymentStepNav.vue";
 import PaymentBayar from "@/components/sale/PaymentBayar.vue";
 import { usePayRows } from "@/composables/usePayRows";
+import { cekTreasury, pindahTunai } from "@/utils/payPanel";
 import {
 	entriesPayload,
 	newRow,
@@ -2481,9 +2499,16 @@ const log = logger.create("PaymentDialog");
 const settingsStore = usePOSSettingsStore();
 const cartStore = usePOSCartStore();
 
+// The companies the sale is billed to: the cart's split, or the saved Sales Orders being paid
+const basketSplit = computed(() =>
+	props.saleGroups
+		? { groups: props.saleGroups, company: props.company || props.saleGroups[0]?.company }
+		: cartStore.saleSplit
+);
+
 // Companies the sale is billed to, when it is not just the session's own
 const splitGroups = computed(() => {
-	const { groups, company } = cartStore.saleSplit;
+	const { groups, company } = basketSplit.value;
 	return groups.length > 1 || groups[0]?.company !== company ? groups : [];
 });
 const { showWarning, showInfo } = useToast();
@@ -2510,6 +2535,13 @@ const props = defineProps({
 	},
 	posProfile: String,
 	orderedTransferBills: { type: Array, default: null },
+	/** Sales Orders already saved ({company, abbr, amount}, tax included): used instead of the cart */
+	saleGroups: { type: Array, default: null },
+	/**
+	 * Paying a Sales Order the Kepala Toko saved ({ deliveryDate, poNo }): both are shown
+	 * read-only, and cash and transfer may be combined.
+	 */
+	fixedOrder: { type: Object, default: null },
 	currency: {
 		type: String,
 		default: DEFAULT_CURRENCY,
@@ -3211,7 +3243,10 @@ const changeAmount = computed(() => {
 // and CV orders by each order's own total, so the cashier enters no split.
 const dpTotal = computed(() => roundCurrency(totalPaid.value - changeAmount.value));
 // One mode of payment per payment: a Sales Order and its deliveries (plan 2026-11-29 D6)
-const oneModeOnly = computed(() => isSalesOrder.value || props.singleModeOfPayment);
+// A Kepala Toko's Sales Order is the exception: cash and transfer together
+const oneModeOnly = computed(
+	() => (isSalesOrder.value && !props.fixedOrder) || props.singleModeOfPayment
+);
 // Why the last payment was not added; cleared once the payments change
 const paymentRefusal = ref("");
 watch(
@@ -3234,10 +3269,30 @@ const hiddenPerluCek = computed(() =>
 		: []
 );
 
+// The server books a mixed payment only when every non-cash part names its account
+const unroutedMixReason = computed(() => {
+	const paid = paymentEntries.value.filter((e) => (e.amount || 0) > 0);
+	if (paid.length < 2) return null;
+	const loose = paid.find((entry) => {
+		const method = paymentMethods.value.find((m) => m.mode_of_payment === entry.mode_of_payment);
+		return !isCashPaymentMethod(method) && !routedModeList.value.includes(entry.mode_of_payment);
+	});
+	if (!loose) return null;
+	return __(
+		"{0} tidak bisa digabung dengan cara bayar lain karena belum ada rekening tujuannya. Hapus {0}, atau bayar seluruhnya dengan {0}.",
+		[loose.mode_of_payment]
+	);
+});
+
 const orderBlockReason = computed(() => {
+	if (destinationReason.value) return destinationReason.value;
 	const offlineReason = offlineBlockReason(paymentEntries.value, perluCekModes.value, props.isOffline);
 	if (offlineReason) return offlineReason;
-	if (!oneModeOnly.value) return null;
+	if (!oneModeOnly.value) {
+		// A saved Sales Order paid with cash and transfer is still paid in full
+		if (!props.fixedOrder) return null;
+		return unroutedMixReason.value || lunas.value.reason || null;
+	}
 	const modes = new Set(
 		paymentEntries.value.filter((e) => (e.amount || 0) > 0).map((e) => e.mode_of_payment)
 	);
@@ -3409,9 +3464,15 @@ const allowsOverpayment = computed(() => {
 	// Cash only: allows overpayment
 	if (hasCashPayment.value && !hasNonCashPayment.value) return true;
 
-	// Non-cash or mixed: no overpayment allowed
-	return false;
+	// A transfer to a company account may be higher; other non-cash must be exact
+	return routedPaid.value > 0;
 });
+
+const routedPaid = computed(() =>
+	paymentEntries.value
+		.filter((e) => !e.is_customer_credit && routedModeList.value.includes(e.mode_of_payment))
+		.reduce((sum, e) => sum + (e.amount || 0), 0)
+);
 
 // Check if current payment is valid according to exact amount rules
 const isExactAmountValid = computed(() => {
@@ -3423,8 +3484,8 @@ const isExactAmountValid = computed(() => {
 	// Cash only: always valid (allows overpayment)
 	if (hasCashPayment.value && !hasNonCashPayment.value) return true;
 
-	// Non-cash or mixed: total paid must not exceed grand total
-	return totalPaid.value <= roundCurrency(props.grandTotal);
+	// Non-cash or mixed: only the transfer part may go over the total
+	return roundCurrency(totalPaid.value - props.grandTotal - routedPaid.value) <= 0;
 });
 
 // nextend Pengiriman: the sale is taken to the customer by our own vehicle.
@@ -3490,10 +3551,16 @@ const transferAllocation = computed(() => {
 		const routed = Object.fromEntries(Object.entries(amounts).filter(([mode]) => modes.has(mode)));
 		rows = deliveryTransferRows(props.orderedTransferBills, routed, transferSetup.value);
 	} else {
-		const { groups, company } = cartStore.saleSplit;
+		const { groups, company } = basketSplit.value;
 		const groupTotals = groups.length ? groups : [{ company: props.company || company, amount: 0 }];
 		cashPriority = mixedTransferCashPriority(groupTotals, amounts, transferSetup.value?.cash_priority);
 		rows = transferByCompany(groupTotals, amounts, props.grandTotal, { cashPriority, change: changeAmount.value });
+		// A company without an account for the method: the other company of this sale takes it
+		rows = rows.map((row) => {
+			if (hasAccount(row.mode, row.company)) return row;
+			const other = groupTotals.find((g) => hasAccount(row.mode, g.company));
+			return other ? { ...row, company: other.company } : row;
+		});
 	}
 	return {
 		destinations: transferDestinations(rows.filter((row) => modes.has(row.mode)), transferSetup.value?.rekening_mode),
@@ -3548,6 +3615,47 @@ const transferAddable = computed(() => {
 	return [...companies];
 });
 const uploadingBukti = computed(() => transferRows.value.some((row) => row.uploading));
+
+// -- Destination: only the accounts of the companies in this sale ----------------
+function hasAccount(mode, company) {
+	return modeCompanies(transferSetup.value, mode).includes(company);
+}
+const saleCompanies = () => payRows.notas.value.map((nota) => nota.id);
+function noAccountText(mode, companies) {
+	return __(
+		"{0} belum punya rekening {1}. Pilih cara bayar lain, atau minta admin melengkapi rekeningnya.",
+		[mode, companies.join(__(" dan "))]
+	);
+}
+const destinationReason = computed(() => {
+	if (!transferSetup.value) return null;
+	const companies = saleCompanies();
+	for (const { mode_of_payment: mode, amount } of paymentEntries.value) {
+		if (!(amount > 0) || !routedModeList.value.includes(mode)) continue;
+		if (!companies.some((company) => hasAccount(mode, company))) return noAccountText(mode, companies);
+	}
+	const wrong = transferRows.value.find(
+		(row) => row.amount > 0 && !(companies.includes(row.company) && hasAccount(row.mode, row.company))
+	);
+	return wrong ? noAccountText(wrong.mode, [wrong.company]) : null;
+});
+
+// Picked a method that has no account: say so at once, before an amount is typed
+const pickedNoAccount = computed(() => {
+	const picked = lastSelectedMethod.value?.mode_of_payment;
+	if (!picked || !transferSetup.value || !routedModeList.value.includes(picked)) return "";
+	const companies = saleCompanies();
+	return companies.some((company) => hasAccount(picked, company))
+		? ""
+		: noAccountText(picked, companies);
+});
+
+// -- Exact amount (POS Settings): a transfer to a company account may still be higher,
+// the excess is cash change.
+const isExactMethod = (method) =>
+	isExactAmountModeActive.value &&
+	!isCashPaymentMethod(method) &&
+	!routedModeList.value.includes(method?.mode_of_payment);
 
 function cashMethod() {
 	return oneModeOnly.value ? null : paymentMethods.value.find((method) => isCashPaymentMethod(method)) || null;
@@ -3695,7 +3803,7 @@ async function loadFakturInfo() {
 	fakturInfo.value = null;
 	mintaFaktur.value = false;
 	if (props.isOffline || (isSalesOrder.value && !fakturDariSpg.value) || !props.items.length) return;
-	const { groups, company } = cartStore.saleSplit;
+	const { groups, company } = basketSplit.value;
 	const companies = groups.length ? groups.map((g) => g.company) : [company || props.company];
 	try {
 		const info = await call("nextend.tax_portal.info_faktur", {
@@ -3881,12 +3989,14 @@ const { quickAmounts } = useQuickAmounts(remainingAmount, isLastMethodCash);
 
 // Whether a quick amount button should be disabled in exact-amount mode
 // Non-cash methods can only pay the exact remaining — no rounding allowed
-function isQuickAmountDisabled(amount) {
-	return (
-		isExactAmountModeActive.value &&
-		!isCashPaymentMethod(lastSelectedMethod.value) &&
-		amount !== roundCurrency(remainingAmount.value)
+const noMoreText = (method) =>
+	__(
+		"Tagihan sudah tertutup, jadi {0} tidak bisa ditambah. Untuk uang lebih, terima tunai atau transfer ke rekening perusahaan.",
+		[method.mode_of_payment]
 	);
+
+function isQuickAmountDisabled(amount) {
+	return isExactMethod(lastSelectedMethod.value) && amount !== roundCurrency(remainingAmount.value);
 }
 
 // Preload payment methods and sales persons when posProfile is set.
@@ -3970,10 +4080,12 @@ watch(show, (newVal) => {
 		// Set default delivery date to today for Sales Orders
 		refreshToday();
 		deliveryDate.value = isSalesOrder.value ? today.value : "";
+		if (props.fixedOrder) deliveryDate.value = props.fixedOrder.deliveryDate || "";
 		loadTransferSetup();
 		resetTransfer();
-		poNo.value = "";
+		poNo.value = props.fixedOrder?.poNo || "";
 		paymentSent = false;
+		restoreEntries();
 
 		// Debug logging
 		log.debug("[PaymentDialog] Dialog opened with props:", {
@@ -4101,6 +4213,15 @@ function _upsertPaymentEntry(method, amt) {
 		showWarning(paymentRefusal.value);
 		return;
 	}
+	const mode = method.mode_of_payment;
+	if (
+		transferSetup.value &&
+		routedModeList.value.includes(mode) &&
+		!saleCompanies().some((company) => hasAccount(mode, company))
+	) {
+		showWarning(noAccountText(mode, saleCompanies()));
+		return;
+	}
 	if (isReceivablePaymentMethod(method) && !hasCustomerForPayment.value) {
 		showWarning(
 			__("Please select a customer before paying with {0}", [method.mode_of_payment]),
@@ -4147,7 +4268,7 @@ function quickAddPayment(method) {
 	}
 
 	// Exact amount validation for non-cash payments
-	if (isExactAmountModeActive.value && !isCashPaymentMethod(method)) {
+	if (isExactMethod(method)) {
 		const currentNonCashTotal = paymentEntries.value
 			.filter((entry) => {
 				const m = paymentMethods.value.find(
@@ -4160,7 +4281,7 @@ function quickAddPayment(method) {
 		const maxAllowed = roundCurrency(props.grandTotal) - currentNonCashTotal;
 
 		if (maxAllowed <= 0) {
-			showWarning(__("Cannot add more non-cash payments. Use cash for overpayment."));
+			showWarning(noMoreText(method));
 			return;
 		}
 
@@ -4172,7 +4293,7 @@ function quickAddPayment(method) {
 	if (isExactAmountModeActive.value && hasNonCashPayment.value && isCashPaymentMethod(method)) {
 		const maxAllowed = roundCurrency(props.grandTotal) - totalPaid.value;
 		if (maxAllowed <= 0) {
-			showInfo(__("Invoice fully paid. No additional payment needed."));
+			showInfo(__("Tagihan sudah lunas. Tidak perlu tambah pembayaran."));
 			return;
 		}
 		// For quick add (long press), use exact remaining to complete payment
@@ -4273,20 +4394,23 @@ async function addCustomPayment(method, amount, opts = {}) {
 	}
 
 	// Exact amount validation for non-cash payments
-	if (isExactAmountModeActive.value && !isCashPaymentMethod(method)) {
+	if (isExactMethod(method)) {
 		// Calculate the remaining amount after ALL existing payments (cash + non-cash)
 		// Non-cash payments in exact amount mode must equal the remaining balance exactly
 		const maxAllowed = roundCurrency(props.grandTotal - totalPaid.value);
 
 		if (maxAllowed <= 0) {
-			showWarning(__("Cannot add more non-cash payments. Use cash for overpayment."));
+			showWarning(noMoreText(method));
 			return;
 		}
 
 		// Warn and reject if amount doesn't match exact remaining (use rounded comparison to avoid floating-point issues)
 		if (roundCurrency(amt) !== maxAllowed) {
 			showWarning(
-				__("Non-cash payment must equal {0} exactly", [formatCurrency(maxAllowed)])
+				__("{0} harus pas {1}. Ketik nominal itu, atau terima kelebihannya dalam tunai.", [
+					method.mode_of_payment,
+					formatCurrency(maxAllowed),
+				])
 			);
 			return;
 		}
@@ -4300,7 +4424,7 @@ async function addCustomPayment(method, amount, opts = {}) {
 		const newTotal = totalPaid.value + amt;
 		if (newTotal > roundCurrency(props.grandTotal)) {
 			showWarning(
-				__("Mixed payment cannot exceed invoice total. Limit: {0}", [
+				__("Tunai paling banyak {0} karena pembayaran non-tunainya harus pas. Kurangi nominal tunai.", [
 					formatCurrency(roundCurrency(props.grandTotal) - totalPaid.value),
 				])
 			);
@@ -4426,10 +4550,7 @@ const phoneDue = computed(() => {
 	return Math.max(0, roundCurrency(roundCurrency(props.grandTotal) - others));
 });
 const phoneExactOnly = computed(
-	() =>
-		isExactAmountModeActive.value &&
-		!!lastSelectedMethod.value &&
-		!isCashPaymentMethod(lastSelectedMethod.value)
+	() => !!lastSelectedMethod.value && isExactMethod(lastSelectedMethod.value)
 );
 const phoneModeLabels = computed(() =>
 	Object.fromEntries(paymentMethods.value.map((m) => [m.mode_of_payment, __(m.mode_of_payment)]))
@@ -4440,6 +4561,7 @@ const phonePayLabel = computed(() =>
 );
 // Why Bayar is off when it is not the amount (the amount shows as Kurang under the display)
 const phoneHint = computed(() => {
+	if (pickedNoAccount.value) return pickedNoAccount.value;
 	if (phoneCanPay.value) return "";
 	if (phoneFix.value) return phoneFix.value.text;
 	if (transaksiProblem.value) return __(transaksiProblem.value.text);
@@ -4506,6 +4628,32 @@ async function phonePay() {
 	});
 }
 
+// -- A save that failed: the cashier corrects the wrong part instead of typing all again
+let lastEntries = null;
+let keptEntries = null;
+const saleKey = () =>
+	JSON.stringify([props.grandTotal, customerName.value, props.company, props.targetDoctype]);
+const snapshotEntries = () => ({
+	key: saleKey(),
+	payments: paymentEntries.value.map((entry) => ({ ...entry })),
+	rows: transferRows.value.map((row) => ({ ...row })),
+	manual: transferManual.value,
+});
+function restoreEntries() {
+	const kept = keptEntries;
+	keptEntries = null;
+	if (!kept || kept.key !== saleKey()) return;
+	transferManual.value = true;
+	transferRows.value = kept.rows;
+	paymentEntries.value = kept.payments;
+	transferManual.value = kept.manual;
+}
+/** Called by the page when the server refused the payment: the next opening shows it again. */
+function keepEntries() {
+	keptEntries = lastEntries;
+}
+defineExpose({ keepEntries });
+
 let paymentSent = false;
 async function completePayment(onAccount = false) {
 	log.debug("[PaymentDialog] Complete payment called:", {
@@ -4539,6 +4687,7 @@ async function completePayment(onAccount = false) {
 	}
 	if (uploadingBukti.value || paymentSent) return;
 	paymentSent = true; // one tap, one payment: reset when the dialog opens again
+	lastEntries = snapshotEntries();
 
 	// "Pay on Receivable Account": the chosen account holds the unpaid balance (the invoice's
 	// debit_to). Tendered payments are real money; whatever is left (grand_total − tendered)
@@ -4695,7 +4844,8 @@ const poNo = ref("");
 // discount): said under the field and in the step, before the cashier moves on.
 const transaksiCheck = computed(() =>
 	validateTransaction({
-		isSalesOrder: isSalesOrder.value,
+		// A saved order's date was checked when it was made
+		isSalesOrder: isSalesOrder.value && !props.fixedOrder,
 		deliveryDate: deliveryDate.value,
 		today: today.value,
 		poNo: poNo.value,
@@ -4722,11 +4872,14 @@ const walkInDiscountProblem = computed(
 const wizardOn = computed(() => !phoneUi.value && !isMobileView.value);
 const wizardBayar = computed(() => wizardOn.value && activeStep.value === "bayar");
 const showSalesStep = computed(
-	() => settingsStore.enableSalesPersons && !(settingsStore.isSingleSalesPerson && !props.lockedSalesPerson)
+	() =>
+		!props.fixedOrder &&
+		settingsStore.enableSalesPersons &&
+		!(settingsStore.isSingleSalesPerson && !props.lockedSalesPerson)
 );
 const payRows = usePayRows({
-	groups: computed(() => cartStore.saleSplit.groups),
-	company: () => props.company || cartStore.saleSplit.company,
+	groups: computed(() => basketSplit.value.groups),
+	company: () => props.company || basketSplit.value.company,
 	grandTotal: () => props.grandTotal,
 	bills: () => props.orderedTransferBills,
 	transferSetup,
@@ -4825,23 +4978,7 @@ const payPanel = computed(() => {
 	const notas = payRows.notas.value;
 	const kurang = a.totalKurang;
 	const transfers = payRows.rowsView.value.filter((r) => r.kind === "transfer" && r.amount > 0);
-	const cek = payRows.rowsView.value
-		.map((view, index) => ({ view, line: a.lines[index] }))
-		.filter(({ view }) => view.treasury && view.amount > 0)
-		.map(({ view, line }, i) => {
-			const untuk = notas
-				.map((n) => {
-					const amount = n.id === view.to ? line.own : line.other;
-					return amount > 0 ? `nota ${n.name} ${money(amount)}` : "";
-				})
-				.filter(Boolean)
-				.join(" + ");
-			return {
-				n: i + 1,
-				title: `${view.account ? `${view.account.bank} ${view.account.nomor}` : view.toName} · ${money(view.amount)}`,
-				text: `Untuk ${untuk || "—"}${line.left > 0 ? ` · lebih ${money(line.left)}` : ""}`,
-			};
-		});
+	const cek = cekTreasury(payRows, money);
 	const messages = [];
 	if (payRows.note.value) messages.push({ tone: "info", text: payRows.note.value });
 	for (const step of blockers.value) {
@@ -4895,13 +5032,7 @@ const payPanel = computed(() => {
 		kurang,
 		cod: isCodUnpaid.value,
 		kembalian: roundCurrency(a.change + a.kembaliTransfer),
-		pindah: a.lines
-			.filter((line) => line.pindah > 0)
-			.map((line) => ({
-				dari: notas.find((n) => n.id === line.row.to)?.short || line.row.to,
-				ke: notas.find((n) => n.id === line.pindahKe)?.name || line.pindahKe,
-				amount: line.pindah,
-			})),
+		pindah: pindahTunai(payRows),
 		cek,
 		fix: fix.value,
 		messages,

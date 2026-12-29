@@ -12,7 +12,7 @@
 						← {{ __("Daftar panduan") }}
 					</button>
 					<!-- Written by a System Manager in nextend's Nextend Doc; may contain <video> -->
-					<div class="panduan-article" @click="followLink" v-html="doc.html"></div>
+					<div class="panduan-article" @click="followLink" v-html="tanpaTautanDesk(doc.html)"></div>
 				</template>
 
 				<template v-else>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup>
+import { tanpaTautanDesk } from "@/utils/deskLink"
 import { call } from "@/utils/apiWrapper";
 import { Dialog } from "frappe-ui";
 import { computed, ref, watch } from "vue";

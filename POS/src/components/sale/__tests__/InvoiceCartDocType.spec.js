@@ -22,6 +22,8 @@ vi.hoisted(() => {
 
 import InvoiceCart from "@/components/sale/InvoiceCart.vue";
 import { usePOSSettingsStore } from "@/stores/posSettings";
+import { usePOSCartStore } from "@/stores/posCart";
+import { shiftState } from "@/composables/useShift";
 
 const ITEMS = [
 	{ item_code: "A", item_name: "Cat A", quantity: 1, rate: 10000, uom: "Nos", warehouse: "W", amount: 10000 },
@@ -37,29 +39,77 @@ function mountCart(props = {}) {
 	});
 }
 
-// Both layouts of the Sales Invoice / Sales Order switch carry these two labels
+// The old Sales Invoice / Sales Order switch carried these two labels
 const docTypeButtons = (w) =>
 	w.findAll("button").filter((b) => ["Invoice", "Sales Order"].includes(b.text().trim()));
+const checkout = (w) => w.find(".cart-checkout-btn");
+const banner = (w) => w.find("[data-test='stock-short-banner']");
 
-describe("InvoiceCart - jenis dokumen (Sales Invoice / Sales Order)", () => {
+describe("InvoiceCart - tanpa pilihan jenis dokumen", () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		usePOSSettingsStore().settings.allow_sales_order = 1;
 	});
 
-	it("tampil di kasir bila allowSalesOrder", () => {
-		const w = mountCart();
-		// Invoice + Sales Order buttons of the layout that is rendered
-		expect(docTypeButtons(w).length).toBeGreaterThanOrEqual(2);
+	it.each([
+		["kasir", {}],
+		["kasir di HP", { mobile: true }],
+		["SPG", { spgMode: true }],
+	])("%s tidak punya sakelar Invoice / Sales Order", (name, props) => {
+		expect(docTypeButtons(mountCart(props))).toHaveLength(0);
+	});
+});
+
+describe("InvoiceCart - stok tidak cukup", () => {
+	let cart;
+	const short = {
+		...ITEMS[0],
+		quantity: 4,
+		is_stock_item: 1,
+		actual_qty: 1,
+		stock_uom: "Nos",
+	};
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		shiftState.value.spgMode = false;
+		shiftState.value.kepalaToko = false;
+		usePOSSettingsStore().settings.enabled = 1;
+		usePOSSettingsStore().settings.allow_negative_stock = 0;
+		cart = usePOSCartStore();
+		cart.invoiceItems = [short];
 	});
 
-	it("tidak tampil di kasir bila allowSalesOrder mati", () => {
-		usePOSSettingsStore().settings.allow_sales_order = 0;
-		expect(docTypeButtons(mountCart())).toHaveLength(0);
+	it("kasir: Checkout mati, barang, stok dan jumlahnya disebut", () => {
+		const w = mountCart({ items: cart.invoiceItems });
+		expect(checkout(w).attributes("disabled")).toBeDefined();
+		expect(banner(w).text()).toContain("Belum bisa Checkout");
+		expect(banner(w).text()).toContain("Stok Cat A hanya 1 Nos, diminta 4");
 	});
 
-	it("tidak tampil di keranjang SPG ", () => {
-		expect(docTypeButtons(mountCart({ spgMode: true }))).toHaveLength(0);
+	it("kasir: cukup stoknya, Checkout menyala tanpa keterangan", () => {
+		cart.invoiceItems = [{ ...short, actual_qty: 9 }];
+		const w = mountCart({ items: cart.invoiceItems });
+		expect(checkout(w).attributes("disabled")).toBeUndefined();
+		expect(banner(w).exists()).toBe(false);
+	});
+
+	it("SPG: tombol tetap membuka dialog, keterangannya untuk penyimpanan", () => {
+		shiftState.value.spgMode = true;
+		const w = mountCart({ spgMode: true, items: cart.invoiceItems });
+		expect(checkout(w).attributes("disabled")).toBeUndefined();
+		expect(checkout(w).text()).toBe("Simpan Pesanan");
+		expect(banner(w).text()).toContain("Pesanan belum bisa disimpan");
+	});
+
+	it("Kepala Toko: barang kosong boleh, tombol Buat Sales Order", () => {
+		shiftState.value.spgMode = true;
+		shiftState.value.kepalaToko = true;
+		const w = mountCart({ spgMode: true, items: cart.invoiceItems });
+		expect(checkout(w).attributes("disabled")).toBeUndefined();
+		expect(checkout(w).text()).toBe("Buat Sales Order");
+		expect(banner(w).exists()).toBe(false);
+		shiftState.value.kepalaToko = false;
+		shiftState.value.spgMode = false;
 	});
 });
 

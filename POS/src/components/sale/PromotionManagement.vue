@@ -129,20 +129,9 @@
 										</template>
 										{{ __("Create New Promotion") }}
 									</Button>
-									<Button
-										v-if="deskAccess"
-										@click="openInDesk()"
-										variant="solid"
-										class="w-full"
-									>
-										<template #prefix>
-											<FeatherIcon name="external-link" class="w-4 h-4" />
-										</template>
-										{{ __("Kelola di Desk") }}
-									</Button>
 									<!-- Permission Warning -->
 									<div
-										v-else
+										v-if="!permissions.create"
 										class="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg"
 									>
 										<div class="flex items-start gap-2">
@@ -159,7 +148,7 @@
 											</svg>
 											<div class="flex-1">
 												<p class="text-xs font-medium text-amber-900">
-													{{ __("Create permission required") }}
+													{{ __("Promosi diatur oleh admin.") }}
 												</p>
 											</div>
 										</div>
@@ -314,7 +303,7 @@
 										<p class="text-sm text-gray-600 mb-6">
 											{{
 												__(
-													"Pilih promosi dari daftar untuk melihat detailnya. Promosi dibuat dan diubah di Desk (backend)."
+													"Pilih promosi dari daftar untuk melihat detailnya. Promosi diatur oleh admin."
 												)
 											}}
 										</p>
@@ -329,7 +318,7 @@
 											{{ __("Create New Promotion") }}
 										</Button>
 										<p v-else class="text-sm text-amber-600">
-											{{ __("Promosi hanya bisa dibuat di Desk (backend)") }}
+											{{ __("Promosi diatur oleh admin.") }}
 										</p>
 									</div>
 								</div>
@@ -395,14 +384,14 @@
 													<span v-else>
 														{{
 															__(
-																"Hanya lihat - ubah promosi di Desk"
+																"Hanya lihat - promosi diatur oleh admin"
 															)
 														}}
 													</span>
 												</p>
 											</div>
 											<div class="flex items-center gap-2">
-												<!-- POS is read-only: promotions are edited in Desk -->
+												<!-- POS is read-only: promotions are edited by an admin -->
 												<div
 													class="flex items-center gap-2 px-3 py-1 bg-blue-50 rounded-lg"
 												>
@@ -413,31 +402,11 @@
 													<span
 														class="text-xs text-blue-700 font-medium"
 														>{{
-															__("Read-only: Edit in Back Office")
+															__("Hanya lihat")
 														}}</span
 													>
 												</div>
 
-												<Button
-													v-if="deskAccess && selectedPromotion?.name"
-													@click="
-														openInDesk(
-															isPricingRule
-																? 'pricing-rule'
-																: 'promotional-scheme',
-															selectedPromotion.name
-														)
-													"
-													variant="outline"
-												>
-													<template #prefix>
-														<FeatherIcon
-															name="external-link"
-															class="w-4 h-4"
-														/>
-													</template>
-													{{ __("Buka di Desk") }}
-												</Button>
 												<Button
 													v-if="
 														!isCreating &&
@@ -519,7 +488,7 @@
 										</div>
 
 										<!-- Form Content -->
-										<!-- Read-only in POS: promotions & coupons are entered in Desk -->
+										<!-- Read-only in POS: promotions & coupons are entered by an admin -->
 										<fieldset disabled class="flex flex-col gap-6 min-w-0">
 											<!-- Basic Information Card -->
 											<Card>
@@ -1261,7 +1230,6 @@
 							:company="company"
 							:currency="currency"
 							:permissions="permissions"
-							:desk-access="deskAccess"
 							@coupon-saved="handleCouponSaved"
 						/>
 					</div>
@@ -1329,7 +1297,6 @@
 </template>
 
 <script setup>
-import { usePOSPermissions } from "@/composables/usePermissions";
 import { useToast } from "@/composables/useToast";
 import { useItemSearchStore } from "@/stores/itemSearch";
 import { DEFAULT_CURRENCY, DEFAULT_LOCALE } from "@/utils/currency";
@@ -1345,11 +1312,11 @@ import TranslatedHTML from "../common/TranslatedHTML.vue";
 const { showSuccess, showError, showWarning } = useToast();
 
 // Permission checks
-const { canEditPromotion } = usePOSPermissions();
+// POS is a read-only catalogue (the server rejects writes from POS too).
 const permissions = ref({
-	create: true,
-	write: true,
-	delete: true,
+	create: false,
+	write: false,
+	delete: false,
 });
 
 const props = defineProps({
@@ -1757,7 +1724,6 @@ watch(
 		if (val) {
 			loadPromotions();
 			loadData();
-			checkPermissions();
 		}
 	}
 );
@@ -1809,30 +1775,6 @@ watch(
 		}
 	}
 );
-
-onMounted(() => {
-	checkPermissions();
-});
-
-// POS is a read-only catalogue: promotions and coupons are entered in Desk
-// (the server rejects writes from POS too). Users allowed to edit them in Desk
-// get a shortcut there instead.
-const deskAccess = ref(false);
-
-async function checkPermissions() {
-	permissions.value = { create: false, write: false, delete: false };
-	try {
-		deskAccess.value = await canEditPromotion();
-	} catch (error) {
-		console.error("Error checking promotion permissions:", error);
-		deskAccess.value = false;
-	}
-}
-
-function openInDesk(doctype = null, name = null) {
-	const route = doctype || (activeTab.value === "coupons" ? "pos-coupon" : "promotional-scheme");
-	window.open(`/app/${route}${name ? `/${encodeURIComponent(name)}` : ""}`, "_blank");
-}
 
 // Utility: Parse error messages from server response
 function parseErrorMessage(error) {

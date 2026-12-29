@@ -140,7 +140,7 @@ describe("CekBayarDialog", () => {
 		expect(wrapper.text()).toContain("Transfer ditolak treasury");
 		expect(wrapper.text()).toContain("Alasan: Dana belum masuk");
 
-		await button(wrapper, "Ganti cara bayar").trigger("click");
+		await button(wrapper, "Ganti pembayaran").trigger("click");
 		await flushPromises();
 		const select = wrapper.find("select");
 		// Starts on a mode that needs no check, for the full amount.
@@ -171,7 +171,7 @@ describe("CekBayarDialog", () => {
 		});
 		const wrapper = await open(sebagian, { startGanti: true });
 		expect(wrapper.find("[data-test=ganti-form]").exists()).toBe(false);
-		expect(button(wrapper, "Ganti cara bayar").attributes("disabled")).toBeDefined();
+		expect(button(wrapper, "Ganti pembayaran").attributes("disabled")).toBeDefined();
 		expect(wrapper.find("[data-test=ganti-terkunci]").text()).toContain("belum ditolak treasury");
 		// Cancelling stays possible: the customer may walk away.
 		expect(button(wrapper, "Batalkan transaksi").attributes("disabled")).toBeUndefined();
@@ -233,7 +233,7 @@ describe("CekBayarDialog", () => {
 	it("disables actions offline with the reason", async () => {
 		const wrapper = await open(DITOLAK, { offline: true });
 		expect(wrapper.text()).toContain("POS sedang offline");
-		expect(button(wrapper, "Ganti cara bayar").attributes("disabled")).toBeDefined();
+		expect(button(wrapper, "Ganti pembayaran").attributes("disabled")).toBeDefined();
 		expect(button(wrapper, "Batalkan transaksi").attributes("disabled")).toBeDefined();
 	});
 

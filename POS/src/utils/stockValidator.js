@@ -4,6 +4,7 @@
  */
 
 import { call } from "frappe-ui";
+import { saleRowKey } from "@/utils/saleSplit";
 
 /**
  * Determine whether an item requires stock validation.
@@ -87,74 +88,131 @@ export function territoryQty(item) {
 }
 
 /**
- * Cart items whose total quantity exceeds the territory stock. Such a basket
- * can only become a Sales Order. Rows are summed per item_code across UOMs and
- * lines (stock UOM). Free items, bundles and anything `shouldValidateItemStock`
- * skips (non-stock, batch/serial, SPG order rows) never count.
+ * A stock item with nothing left anywhere in the territory: the SPG cannot pick it
+ * (only the Kepala Toko may order it, as a Sales Order). Templates stay open, their
+ * variants are checked one by one.
+ *
+ * @param {Object} item - Item payload of the item list
+ * @param {{qty: number, outside: number}|null} [entry] - stock store entry, not reduced
+ *   by what the cart holds
+ */
+export function isStockEmpty(item, entry) {
+	if (!item?.is_stock_item || item.has_variants) return false;
+	if (entry) return (Number(entry.qty) || 0) + (Number(entry.outside) || 0) <= 0;
+	if (item.actual_qty === undefined && item.stock_qty === undefined) return false;
+	return territoryQty(item) <= 0;
+}
+
+/** Branch warehouses plus the outside ones a cart line picked, in stock UOM. */
+function supplyOf(entry, picked) {
+	let supply = Number(entry.qty) || 0;
+	for (const warehouse of picked) {
+		if (warehouse in (entry.byWarehouse || {})) continue;
+		supply += Number(entry.outsideByWarehouse?.[warehouse]) || 0;
+	}
+	return supply;
+}
+
+/** The outside warehouse with the most stock, when picking it would cover `requested`. */
+function warehouseToPick(entry, requested) {
+	const rows = Object.entries(entry?.outsideByWarehouse || {});
+	if (!rows.length) return null;
+	const [warehouse, qty] = rows.reduce((best, row) => (row[1] > best[1] ? row : best));
+	const branch = Number(entry.qty) || 0;
+	return qty > 0 && branch + qty >= requested ? { warehouse, qty } : null;
+}
+
+/**
+ * Cart items the stock cannot supply. Such a line cannot be saved as a pesanan nor
+ * billed directly. Rows are summed per item_code across UOMs and lines (stock UOM).
+ * Free items, bundles and anything `shouldValidateItemStock` skips (non-stock,
+ * batch/serial, SPG order rows with their own stock) never count.
  *
  * @param {Array} cartItems - posCart invoiceItems
- * @param {(itemCode: string) => number|null} [stockOf] - live territory stock
- *   (stock store); null/undefined falls back to the row's own snapshot
- * @returns {Array<{item_code: string, item_name: string, requested: number, available: number, uom: string}>}
+ * @param {(itemCode: string) => Object|number|null} [stockOf] - stock store entry
+ *   (branch `qty` plus the picked outside warehouses) or a plain quantity; nothing
+ *   falls back to the row's own snapshot
+ * @param {Map} [splitRows] - saleSplit rows: a warehouse that lacks its share (`short`)
+ * @returns {Array<{item_code: string, item_name: string, requested: number,
+ *   available: number, uom: string, pick?: {warehouse: string, qty: number}}>}
  */
-export function orderOnlyItems(cartItems, stockOf) {
+export function orderOnlyItems(cartItems, stockOf, splitRows) {
 	const byItem = new Map();
 	for (const row of cartItems || []) {
 		if (!row?.item_code || row.is_free_item || row.is_bundle) continue;
 		if (!shouldValidateItemStock(row)) continue;
-		const qty = (Number(row.quantity) || 0) * (Number(row.conversion_factor) || 1);
+		const factor = Number(row.conversion_factor) || 1;
+		const qty = (Number(row.quantity) || 0) * factor;
 		if (qty <= 0) continue;
-		const entry = byItem.get(row.item_code);
-		if (entry) entry.requested += qty;
-		else byItem.set(row.item_code, { row, requested: qty });
+		let entry = byItem.get(row.item_code);
+		if (!entry) {
+			entry = { row, requested: 0, missing: 0, picked: new Set() };
+			byItem.set(row.item_code, entry);
+		}
+		entry.requested += qty;
+		if (row.warehouse_manual && row.warehouse) entry.picked.add(row.warehouse);
+		for (const chunk of splitRows?.get(saleRowKey(row)) || []) {
+			entry.missing += (Number(chunk.short) || 0) * factor;
+		}
 	}
 	const short = [];
-	for (const [item_code, { row, requested }] of byItem) {
+	for (const [item_code, { row, requested, missing, picked }] of byItem) {
 		const live = stockOf ? stockOf(item_code) : null;
-		const available = live ?? territoryQty(row);
-		if (requested > available) {
+		const stock = live && typeof live === "object" ? live : null;
+		let available = stock ? supplyOf(stock, picked) : (live ?? territoryQty(row));
+		if (requested <= available) available = requested - missing;
+		if (requested - available > 1e-6) {
+			const pick = stock ? warehouseToPick(stock, requested) : null;
 			short.push({
 				item_code,
 				item_name: row.item_name || item_code,
 				requested,
 				available: Math.max(0, available),
 				uom: row.stock_uom || "",
+				...(pick ? { pick } : {}),
 			});
 		}
 	}
 	return short;
 }
 
-/**
- * Plain-Indonesian reason a basket is locked to a Sales Order, readable to the
- * customer. Names the first short item (and how many more).
- *
- * @param {ReturnType<typeof orderOnlyItems>} shortItems
- * @returns {string} "" when nothing is short
- */
-export function orderOnlyReason(shortItems) {
-	if (!shortItems?.length) return "";
-	const [first, ...rest] = shortItems;
-	const fmt = (n) => String(Math.round(n * 1000) / 1000).replace(".", ",");
-	const unit = first.uom ? ` ${first.uom}` : "";
-	const more = rest.length ? ` Ada ${rest.length} barang lain yang juga kurang.` : "";
-	return `${first.item_name}: stok di semua gudang teritori ${fmt(first.available)}${unit}, diminta ${fmt(first.requested)}${unit}. Transaksi ini hanya bisa jadi Pesanan.${more}`;
+/** `__` with {0} placeholders filled here, so the text also reads right without Frappe. */
+function say(text, args) {
+	const translated = typeof __ === "function" ? __(text, args) : text;
+	return translated.replace(/\{(\d+)\}/g, (match, index) => args[index] ?? match);
+}
+
+const qtyText = (n) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+
+/** One short item, in the server's words (nextend pos_order._tolak_stok_kurang). */
+export function shortageLine(short) {
+	const unit = short.uom || "";
+	const args = [short.item_name, qtyText(short.available), qtyText(short.requested), unit];
+	if (short.pick) {
+		return say("Stok {0} di cabang ini {1} {3}, diminta {2}. Pilih gudang {4} (stok {5}).", [
+			...args,
+			short.pick.warehouse,
+			qtyText(short.pick.qty),
+		]).replace(/ ,/g, ",");
+	}
+	return say(
+		"Stok {0} hanya {1} {3}, diminta {2}. Kurangi jumlahnya atau minta Kepala Toko membuat Sales Order.",
+		args
+	).replace(/ ,/g, ",");
 }
 
 /**
- * SPG wording of a short basket: the order is saved, the short items become a
- * Sales Order at the cashier (paid in full).
+ * Why the basket cannot go on, readable to the customer. Names the first short
+ * item (and how many more).
  *
  * @param {ReturnType<typeof orderOnlyItems>} shortItems
  * @returns {string} "" when nothing is short
  */
-export function spgShortReason(shortItems) {
+export function shortageReason(shortItems) {
 	if (!shortItems?.length) return "";
 	const [first, ...rest] = shortItems;
-	const fmt = (n) => String(Math.round(n * 1000) / 1000).replace(".", ",");
-	const unit = first.uom ? ` ${first.uom}` : "";
-	const more = rest.length ? ` dan ${rest.length} barang lain` : "";
-	return `${first.item_name}${more}: stok ${fmt(first.available)}${unit}, dipesan ${fmt(first.requested)}${unit}. Barang yang kurang akan diproses sebagai Sales Order di kasir.`;
+	const more = rest.length ? ` ${say("Ada {0} barang lain yang juga kurang.", [rest.length])}` : "";
+	return `${shortageLine(first)}${more}`;
 }
 
 /**

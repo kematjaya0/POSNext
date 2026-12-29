@@ -155,6 +155,7 @@ describe("KtHomePage", () => {
 		const w = await mountPage()
 		await w.find("[data-action='catat']").trigger("click")
 		await w.find("[data-action='periode']").trigger("click")
+		expect(w.find("[data-action='buat-pesanan']").text()).toBe("Buat pesanan")
 		await w.find("[data-action='buat-pesanan']").trigger("click")
 		expect(w.emitted("open-kaskecil")).toHaveLength(2)
 		expect(w.emitted("buat-pesanan")).toHaveLength(1)
@@ -181,5 +182,32 @@ describe("KtHomePage", () => {
 		call.mockRejectedValue({ messages: ["Tidak punya akses"] })
 		const w = await mountPage()
 		expect(w.find("[data-test='error']").text()).toBe("Tidak punya akses")
+	})
+})
+
+describe("KtHomePage - Kepala Toko", () => {
+	it("the button makes a Sales Order", async () => {
+		pasangCall()
+		const w = await mountPage({ salesOrder: true })
+		expect(w.find("[data-action='buat-pesanan']").text()).toBe("Buat Sales Order")
+	})
+})
+
+describe("KtHomePage: tanpa Desk", () => {
+	it("opens the phone screens and never a Desk address", async () => {
+		lainData = [
+			{ key: "tinta", label: "Job tinting", jumlah: 2, tujuan: "pos:tinting" },
+			{ key: "lama", label: "Laporan Desk", jumlah: 1, tujuan: "/desk/query-report/X" },
+		]
+		const open = vi.spyOn(window, "open").mockImplementation(() => {})
+		const w = await mountPage({ kasus: 3 })
+		expect(w.text()).not.toContain("Laporan Desk")
+		const tombol = (label) => w.findAll("button").find((b) => b.text().includes(label))
+		await tombol("Job tinting").trigger("click")
+		await tombol("Pertanyaan auditor").trigger("click")
+		expect(w.emitted("open-tinting")).toHaveLength(1)
+		expect(w.emitted("open-kasus")).toHaveLength(1)
+		expect(open).not.toHaveBeenCalled()
+		open.mockRestore()
 	})
 })

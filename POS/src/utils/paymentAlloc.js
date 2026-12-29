@@ -76,10 +76,11 @@ export function allocate({ notas, rows, credit = [], cashOrder } = {}) {
 		line.left = 0;
 	}
 
-	const named = (line) => line.row.kind !== "saldo" && line.row.to && due[line.row.to] !== undefined;
+	// A row that names a company never counts as cash, also when that company is not in the sale
+	const named = (line) => line.row.kind !== "saldo" && Boolean(line.row.to);
 	// 2. Rows that name a company pay that company's nota.
 	for (const line of lines) {
-		if (!named(line)) continue;
+		if (!named(line) || due[line.row.to] === undefined) continue;
 		const use = Math.min(line.left, owed(line.row.to));
 		line.own = use;
 		line.left = round(line.left - use);
@@ -87,7 +88,7 @@ export function allocate({ notas, rows, credit = [], cashOrder } = {}) {
 	}
 	// 3. What is left of them leaves the drawer as change and is paid in cash into the other nota.
 	for (const line of lines) {
-		if (!named(line) || line.left <= 0) continue;
+		if (!named(line) || due[line.row.to] === undefined || line.left <= 0) continue;
 		line.leftAt = line.row.to;
 		const target = notas.find((nota) => nota.id !== line.row.to && owed(nota.id) > 0);
 		if (!target) continue;

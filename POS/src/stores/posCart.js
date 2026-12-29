@@ -6,7 +6,7 @@ import { parseError } from "@/utils/errorHandler";
 import { unwrapCouponValidation } from "@/utils/invoice";
 import {
 	orderOnlyItems,
-	orderOnlyReason as buildOrderOnlyReason,
+	shortageReason as buildShortageReason,
 } from "@/utils/stockValidator";
 import {
 	expectedAllocation,
@@ -159,9 +159,13 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	const appliedCoupon = ref(null);
 	const selectionMode = ref("uom"); // 'uom' or 'variant'
 	const currentDraftId = ref(null);
-	const targetDoctype = ref("Sales Invoice");
-	// True while the stock lock (not the cashier) is what put the cart on "Sales Order"
-	let lockSetOrder = false;
+	// Kepala Toko / Wakil make Sales Orders (also of goods not in stock); the SPG saves a
+	// pesanan and the cashier sells straight from stock
+	const ktMode = computed(() => Boolean(usePOSShiftStore().isKepalaToko));
+	const spgStockOnly = computed(
+		() => Boolean(usePOSShiftStore().isSpgMode) && !usePOSShiftStore().isKepalaToko
+	);
+	const targetDoctype = computed(() => (ktMode.value ? "Sales Order" : "Sales Invoice"));
 
 	// Offer processing state management
 	const offerProcessingState = ref({
@@ -233,12 +237,12 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 	// The server's allocation of the cart (split_invoice.preview_allocation, or
 	// preview_order_allocation for a Sales Order: a shortfall goes to the item's
-	// order company), asked again whenever the rows, their stock or the target
-	// doctype change. Until it answers, or while offline, saleSplit falls back
+	// order company), asked again whenever the rows, their stock or the mode
+	// change. Until it answers, or while offline, saleSplit falls back
 	// to the local allocation.
 	const isOrder = computed(() => targetDoctype.value === "Sales Order");
-	// A Sales Order picks its warehouse when the goods ship; an SPG saves a POS Order instead
-	const shipsLater = computed(() => isOrder.value && !usePOSShiftStore().isSpgMode);
+	// A Sales Order picks its warehouse when the goods ship
+	const shipsLater = isOrder;
 	const allocationRequest = computed(() => {
 		// An SPG order locked its stock: only the rows it saved short (no lock) are
 		// allocated by the server; the others keep the order's own warehouses.
@@ -363,58 +367,48 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		return settingsStore.shouldEnforceStockValidation() && targetDoctype.value !== "Sales Order";
 	}
 
-	// Items whose cart quantity exceeds the stock of the whole territory
-	// (branch + the companies' other warehouses). Recomputed from the live stock
-	// store (realtime) whenever the cart or the stock changes - never a flag that
-	// sticks. Offline it reads the last copy of the stock.
-	const orderOnlyShort = computed(() => {
-		// A profile without Sales Orders has nowhere to send a short basket
-		if (!settingsStore.shouldEnforceStockValidation() || !settingsStore.allowSalesOrder) return [];
-		return orderOnlyItems(invoiceItems.value, (itemCode) => {
-			const entry = stockStore.server?.get?.(itemCode);
-			return entry ? (Number(entry.qty) || 0) + (Number(entry.outside) || 0) : null;
-		});
+	const stockEntry = (itemCode) => stockStore.server?.get?.(itemCode) || null;
+	// Items the stock cannot supply: the SPG cannot save them and the cashier cannot
+	// take payment. A Sales Order of the Kepala Toko may hold them. Recomputed from
+	// the live stock store (realtime). Offline it reads the last copy of the stock.
+	const shortItems = computed(() => {
+		if (ktMode.value) return [];
+		if (!spgStockOnly.value && !settingsStore.shouldEnforceStockValidation()) return [];
+		return orderOnlyItems(invoiceItems.value, stockEntry, saleSplit.value.rows);
 	});
-	const orderOnlyReason = computed(() => buildOrderOnlyReason(orderOnlyShort.value));
-	// SPG: short items of the basket whatever the profile's Sales Order setting
-	// (the order is saved anyway; the cashier turns the short part into a Sales Order)
-	const spgShortItems = computed(() =>
-		orderOnlyItems(invoiceItems.value, (itemCode) => {
-			const entry = stockStore.server?.get?.(itemCode);
-			return entry ? (Number(entry.qty) || 0) + (Number(entry.outside) || 0) : null;
-		})
-	);
-	// "Sales Order" while the stock forces it, else null (the cashier chooses)
-	const lockedDoctype = computed(() => (orderOnlyShort.value.length ? "Sales Order" : null));
-	// Offline: the lock rests on the last stock copy. offlineState is a plain
+	const shortReason = computed(() => buildShortageReason(shortItems.value));
+	// Offline: the check rests on the last stock copy. offlineState is a plain
 	// object, so its flag is mirrored into a ref for the computed to react.
 	const isOffline = ref(offlineState.isOffline);
 	offlineState.subscribe((state) => {
 		isOffline.value = state.isOffline;
 	});
-	const stockLockOfflineNote = computed(() =>
+	const stockOfflineNote = computed(() =>
 		isOffline.value && invoiceItems.value.length
 			? __("Sedang offline, stok yang tampil adalah data terakhir dan mungkin sudah berubah.")
 			: ""
 	);
 
-	watch(
-		lockedDoctype,
-		(locked) => {
-			if (locked) {
-				if (targetDoctype.value !== locked) {
-					targetDoctype.value = locked;
-					lockSetOrder = true;
-				}
-			} else if (lockSetOrder) {
-				// The lock moved the cashier to Pesanan: give Nota back, but never
-				// override a choice the cashier made
-				lockSetOrder = false;
-				if (targetDoctype.value === "Sales Order") targetDoctype.value = "Sales Invoice";
-			}
-		},
-		{ immediate: true, flush: "sync" }
-	);
+	/**
+	 * SPG: why the cart cannot take this quantity of an item ("" when it can, and for
+	 * everyone else). `replaceLine` is the line being edited.
+	 */
+	function supplyProblem(item, { qty, conversionFactor, warehouse, manual, replaceLine } = {}) {
+		if (!spgStockOnly.value || !item) return "";
+		const probe = {
+			...item,
+			is_free_item: 0,
+			quantity: qty,
+			conversion_factor: conversionFactor || item.conversion_factor || 1,
+			warehouse: warehouse ?? item.warehouse,
+			warehouse_manual: manual ?? item.warehouse_manual,
+		};
+		const others = invoiceItems.value.filter(
+			(row) =>
+				row.item_code === item.item_code && (!replaceLine || row.line_id !== replaceLine)
+		);
+		return buildShortageReason(orderOnlyItems([...others, probe], stockEntry));
+	}
 
 	// Actions
 
@@ -438,7 +432,12 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	 * @returns {Object|null} the line it went to, null while waiting for the answer
 	 */
 	function addItem(item, qty = 1, _autoAdd = false, _currentProfile = null, options = {}) {
-		// No stock check: a basket above the stock is locked to a Sales Order
+		// SPG: only what is in stock. "new" restores a saved cart, checked on screen.
+		const problem = options.into === "new" ? "" : supplyProblem(item, { qty });
+		if (problem) {
+			showWarning(problem);
+			return false;
+		}
 		if (!options.into && needsTintChoice(item)) {
 			const lines = tintedLinesOf(item.item_code, item.uom || item.stock_uom);
 			pendingTintChoice.value = { item, qty, lines };
@@ -455,11 +454,20 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		return addItemToInvoice(pending.item, pending.qty, { into });
 	}
 
-	/**
-	 * Update item quantity. Going above the stock is allowed: the cart then
-	 * locks to a Sales Order (orderOnlyShort).
-	 */
+	/** Update item quantity; an SPG cannot raise it beyond the stock. */
 	function updateItemQuantity(itemCode, quantity, uom = null) {
+		const ref = typeof itemCode === "object" ? itemCode.line_id || itemCode.item_code : itemCode;
+		const line =
+			invoiceItems.value.find((row) => row.line_id && row.line_id === ref) ||
+			invoiceItems.value.find((row) => row.item_code === ref && (!uom || row.uom === uom));
+		const next = Number.parseFloat(quantity) || 1;
+		if (line && next > Number(line.quantity)) {
+			const problem = supplyProblem(line, { qty: next, replaceLine: line.line_id });
+			if (problem) {
+				showWarning(problem);
+				return;
+			}
+		}
 		baseUpdateItemQuantity(itemCode, quantity, uom);
 	}
 
@@ -475,8 +483,6 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		appliedOffers.value = [];
 		appliedCoupon.value = null;
 		currentDraftId.value = null;
-		lockSetOrder = false;
-		targetDoctype.value = "Sales Invoice";
 		lastSkippedFreeKey = "";
 
 		// Reset offer processing state
@@ -486,13 +492,6 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 		// Sync the empty snapshot
 		syncOfferSnapshot();
-	}
-
-	function setTargetDoctype(doctype) {
-		// A short basket stays a Sales Order; otherwise this is the cashier's choice
-		if (lockedDoctype.value) return;
-		lockSetOrder = false;
-		targetDoctype.value = doctype;
 	}
 
 	const deliveryDate = ref("");
@@ -547,10 +546,6 @@ export const usePOSCartStore = defineStore("posCart", () => {
 			writeOffAmount.value = 0;
 		}
 		return result;
-	}
-
-	async function createSalesOrder() {
-		return await submitInvoice();
 	}
 
 	function syncOneTimeContextForCurrentCustomer() {
@@ -3196,14 +3191,12 @@ export const usePOSCartStore = defineStore("posCart", () => {
 
 		// Sales Order feature
 		enforceStock,
-		orderOnlyShort,
-		orderOnlyReason,
-		spgShortItems,
-		lockedDoctype,
-		stockLockOfflineNote,
+		shortItems,
+		shortReason,
+		spgStockOnly,
+		supplyProblem,
+		stockOfflineNote,
 		targetDoctype,
-		setTargetDoctype,
-		createSalesOrder,
 		deliveryDate,
 		setDeliveryDate,
 

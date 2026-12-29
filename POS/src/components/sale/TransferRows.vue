@@ -49,6 +49,17 @@
 						</span>
 					</template>
 				</TransferDestination>
+				<p v-if="viewOf(row)?.notaText" class="m-0 text-sm font-medium text-gray-800" data-test="transfer-nota">
+					{{ viewOf(row).notaText }}
+				</p>
+				<p
+					v-for="(tag, i) in viewOf(row)?.tags || []"
+					:key="i"
+					class="m-0 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
+					data-test="transfer-arah"
+				>
+					{{ tag.text }}
+				</p>
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(10rem,13rem)_1fr]">
 					<label class="flex flex-col gap-0.5 text-xs text-gray-700">
 						{{ __("Jumlah transfer") }}
@@ -92,7 +103,7 @@
 					@pick="$emit('proof', row.id, $event)"
 				/>
 				<p
-					v-if="excess > 0"
+					v-if="excess > 0 && !views.some((view) => view.tags.length)"
 					class="m-0 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950"
 					data-test="transfer-kembalian"
 				>
@@ -123,6 +134,8 @@ import { formatCurrencyId } from "@/utils/currency";
 
 const props = defineProps({
 	rows: { type: Array, required: true },
+	/** Per row (id "t:<row>"): which nota it pays and where the money goes */
+	views: { type: Array, default: () => [] },
 	/** Receiving accounts: {mode: {company: {bank, nomor, atas_nama}}} */
 	accounts: { type: Object, default: () => ({}) },
 	addable: { type: Array, default: () => [] },
@@ -150,4 +163,6 @@ async function copy(text) {
 		copied.value = null;
 	}
 }
+
+const viewOf = (row) => props.views.find((view) => view.id === `t:${row.id}`);
 </script>

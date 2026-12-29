@@ -191,16 +191,16 @@
 
 <script setup>
 import { useFormatters } from "@/composables/useFormatters"
+import { useRiwayatAksi } from "@/composables/useRiwayatAksi"
 import { useToast } from "@/composables/useToast"
 import { DEFAULT_CURRENCY, DEFAULT_LOCALE, formatCurrency as formatCurrencyUtil } from "@/utils/currency"
 import { getInvoiceStatusColor } from "@/utils/invoice"
-import { removeCachedInvoices } from "@/utils/offline/sync"
 import { teksAlasanBatal, teksPenyetujuBatal } from "@/utils/riwayatBatal"
-import { Button, Dialog, Input, call, createResource } from "frappe-ui"
+import { Button, Dialog, Input, createResource } from "frappe-ui"
 import { computed, ref, watch } from "vue"
 import BatalNotaDialog from "./BatalNotaDialog.vue"
 
-const { showError, showSuccess, showWarning } = useToast();
+const { showError } = useToast();
 const { formatDate, formatTime } = useFormatters();
 
 const props = defineProps({
@@ -234,49 +234,20 @@ const page = ref(0)
 const pageSize = 20
 const hasMore = ref(true)
 
-// nextend Faktur Pajak: ask for a tax invoice afterwards on a PT nota (the consultant issues it)
-const fakturLoading = ref("");
-const pkpCompanies = ref([]);
-
-const loadPkpCompanies = async () => {
-	try {
-		const info = await call("nextend.tax_portal.info_faktur", {
-			companies: JSON.stringify([...new Set(invoices.value.map((i) => i.company).filter(Boolean))]),
-		});
-		pkpCompanies.value = info?.pkp_companies || [];
-	} catch {
-		// not staff, or offline: no button
-		pkpCompanies.value = [];
-	}
-};
-
-const canRequestFaktur = (invoice) =>
-	invoice.docstatus === 1 &&
-	!invoice.is_return &&
-	!invoice.nextend_minta_faktur &&
-	"nextend_minta_faktur" in invoice &&
-	pkpCompanies.value.includes(invoice.company);
-
-const requestFaktur = async (invoice) => {
-	fakturLoading.value = invoice.name;
-	try {
-		const result = await call("nextend.tax_portal.minta_faktur", { sales_invoice: invoice.name });
-		invoice.nextend_minta_faktur = 1;
-		if (result?.kurang?.length) {
-			showWarning(
-				__("Faktur pajak diminta, tetapi data customer belum lengkap: {0}. Lengkapi di data customer.", [
-					result.kurang.join(", "),
-				])
-			);
-		} else {
-			showSuccess(__("Faktur pajak diminta untuk {0}", [invoice.name]));
-		}
-	} catch (error) {
-		showError(error.message || __("Faktur pajak gagal diminta"));
-	} finally {
-		fakturLoading.value = "";
-	}
-};
+const {
+	fakturLoading,
+	loadPkpCompanies,
+	canRequestFaktur,
+	requestFaktur,
+	showBatalNota,
+	batalNotaInvoice,
+	canCancelNota,
+	openBatalNota,
+	loadPermohonanBatal,
+	statusBatal,
+	ketBatal,
+	loadKeteranganBatal,
+} = useRiwayatAksi(props)
 
 // Track if we're loading more (appending) vs fresh load (replacing)
 const isLoadingMore = ref(false)
@@ -310,7 +281,7 @@ const invoicesResource = createResource({
 				invoices.value = newInvoices
 			}
 
-			loadPkpCompanies()
+			loadPkpCompanies(invoices.value)
 			loadKeteranganBatal(newInvoices)
 
 			// Check if there are more results
@@ -398,52 +369,6 @@ function printInvoice(invoice) {
 	emit("print-invoice", invoice);
 }
 
-// nextend.batal_nota: kasir membatalkan nota shift yang masih terbuka; server memutuskan boleh/tidaknya.
-const showBatalNota = ref(false)
-const batalNotaInvoice = ref("")
-const permohonanBatal = ref([])
-
-function canCancelNota(invoice) {
-	return (
-		!props.hanyaLihat &&
-		invoice.docstatus === 1 &&
-		!invoice.is_return &&
-		invoice.status !== "Credit Note Issued" &&
-		!!props.posOpeningShift &&
-		invoice.posa_pos_opening_shift === props.posOpeningShift
-	)
-}
-
-function openBatalNota(invoice) {
-	batalNotaInvoice.value = invoice.name
-	showBatalNota.value = true
-}
-
-async function loadPermohonanBatal() {
-	try {
-		permohonanBatal.value = (await call("nextend.batal_nota.daftar_saya")) || []
-	} catch {
-		// offline atau tanpa fitur ini: tanpa penanda
-		permohonanBatal.value = []
-	}
-}
-
-// Keterangan nota yang sudah dibatalkan (alasan, penyetuju, nasib uang) dari nextend.batal_nota.
-const ketBatal = ref({})
-
-async function loadKeteranganBatal(rows) {
-	const batal = rows.filter((inv) => inv.docstatus === 2).map((inv) => inv.name)
-	if (!batal.length) return
-	// Salinan offline nota ini (kalau ada) masih berstatus lunas: buang.
-	removeCachedInvoices(batal)
-	try {
-		const data = (await call("nextend.batal_nota.keterangan_nota", { names: JSON.stringify(batal) })) || {}
-		ketBatal.value = { ...ketBatal.value, ...data }
-	} catch {
-		// offline atau tanpa fitur ini: cukup label Dibatalkan
-	}
-}
-
 watch(
 	() => props.refreshToken,
 	() => {
@@ -453,14 +378,6 @@ watch(
 		}
 	}
 )
-
-function statusBatal(invoice) {
-	const row = permohonanBatal.value.find((item) => item.nota.includes(invoice.name))
-	if (!row || !["Baru", "Ditolak"].includes(row.status)) return ""
-	return row.status === "Baru"
-		? __("Menunggu keputusan Kepala Toko untuk dibatalkan")
-		: __("Pembatalan ditolak: {0}", [row.alasan_keputusan])
-}
 
 function formatDateTime(date, time) {
 	const dateStr = formatDate(date);

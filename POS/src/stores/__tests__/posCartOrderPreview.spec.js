@@ -16,9 +16,15 @@ vi.mock("@/stores/posOffers", () => ({
 vi.mock("@/stores/posSettings", () => ({
 	usePOSSettingsStore: () => ({ shouldEnforceStockValidation: () => false }),
 }));
-vi.mock("@/stores/posShift", () => ({
-	usePOSShiftStore: () => ({ currentProfile: { selling_price_list: "Normal" } }),
-}));
+vi.mock("@/stores/posShift", async () => {
+	const { reactive } = await import("vue");
+	const shift = reactive({
+		currentProfile: { selling_price_list: "Normal" },
+		isSpgMode: false,
+		isKepalaToko: false,
+	});
+	return { __shift: shift, usePOSShiftStore: () => shift };
+});
 // Branch: PT session warehouse (no stock of B) and CV warehouse (5 of B); B belongs to the CV.
 vi.mock("@/stores/stock", () => ({
 	useStockStore: () => ({
@@ -40,6 +46,11 @@ vi.mock("@/composables/useToast", () => ({
 }));
 globalThis.__ = (s) => s;
 import { usePOSCartStore } from "@/stores/posCart";
+import { __shift as shift } from "@/stores/posShift";
+// Only the Kepala Toko's cart is a Sales Order
+const asKepalaToko = () => {
+	shift.isKepalaToko = true;
+};
 
 let cart;
 const row = (values = {}) => ({
@@ -62,6 +73,7 @@ beforeEach(() => {
 	cart = usePOSCartStore();
 	cart.posProfile = "POS";
 	call.mockReset().mockResolvedValue([]);
+	shift.isKepalaToko = false;
 });
 afterEach(() => {
 	cart.$dispose();
@@ -69,17 +81,17 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-describe("cart preview follows the target doctype", () => {
+describe("cart preview follows the mode", () => {
 	it("asks the sale allocation for an invoice", async () => {
 		cart.invoiceItems = [row()];
 		await vi.advanceTimersByTimeAsync(400);
 		expect(methods()).toEqual(["pos_next.api.split_invoice.preview_allocation"]);
 	});
 
-	it("asks the order allocation once the cashier picks Sales Order", async () => {
+	it("asks the order allocation in Kepala Toko mode", async () => {
 		cart.invoiceItems = [row()];
 		await vi.advanceTimersByTimeAsync(400);
-		cart.setTargetDoctype("Sales Order");
+		asKepalaToko();
 		await vi.advanceTimersByTimeAsync(400);
 		expect(methods()).toEqual([
 			"pos_next.api.split_invoice.preview_allocation",
@@ -89,10 +101,10 @@ describe("cart preview follows the target doctype", () => {
 
 	it("previews the order locally until the server answers", () => {
 		cart.invoiceItems = [row()];
-		cart.setTargetDoctype("Sales Order");
+		asKepalaToko();
 		// Shortfall of 3 goes to the CV (order company), not the PT session warehouse
 		expect(cart.saleSplit.groups.map((g) => [g.abbr, g.amount])).toEqual([["CV", 800]]);
-		cart.setTargetDoctype("Sales Invoice");
+		shift.isKepalaToko = false;
 		expect(cart.saleSplit.groups.map((g) => [g.abbr, g.amount])).toEqual([
 			["PT", 300],
 			["CV", 500],
@@ -102,7 +114,7 @@ describe("cart preview follows the target doctype", () => {
 	it("shows the server's order allocation when it answers", async () => {
 		call.mockResolvedValue([[{ warehouse: "WH CV", qty: 8, company: "CV", abbr: "CV" }]]);
 		cart.invoiceItems = [row()];
-		cart.setTargetDoctype("Sales Order");
+		asKepalaToko();
 		await vi.advanceTimersByTimeAsync(400);
 		expect(cart.getExpectedAllocation()).toEqual([["B", "WH CV", 8]]);
 	});

@@ -135,7 +135,7 @@
 				data-action="buat-pesanan"
 				@click="emit('buat-pesanan')"
 			>
-				{{ __("Buat pesanan") }}
+				{{ salesOrder ? __("Buat Sales Order") : __("Buat pesanan") }}
 			</button>
 			<p class="px-1 text-center text-xs text-[#5F6B78]">
 				{{ __("Pembayaran diselesaikan kasir.") }}
@@ -145,6 +145,7 @@
 </template>
 
 <script setup>
+import { isDeskLink } from "@/utils/deskLink"
 import MobileIcon from "@/components/mobile/MobileIcon.vue"
 import ShiftLamaNotice from "@/components/mobile/ShiftLamaNotice.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
@@ -153,8 +154,12 @@ import { call } from "@/utils/apiWrapper"
 import { computed, onMounted, ref, watch } from "vue"
 
 const props = defineProps({
+	/** Kepala Toko: the button makes a Sales Order */
+	salesOrder: Boolean,
 	// { total, jenis: [{ key, label, jumlah }] } from nextend.persetujuan.ringkasan
 	persetujuan: { type: Object, default: () => ({ total: 0, jenis: [] }) },
+	// Pertanyaan auditor dan tindak lanjut yang menunggu user ini
+	kasus: { type: Number, default: 0 },
 	offline: { type: Boolean, default: false },
 	// Own cashier shift that is still open: { name, pos_profile }
 	shiftLama: { type: Object, default: null },
@@ -163,6 +168,8 @@ const emit = defineEmits([
 	"open-kaskecil",
 	"open-setujui",
 	"open-pesanan-cek",
+	"open-tinting",
+	"open-kasus",
 	"buat-pesanan",
 	"tutup-shift-lama",
 ])
@@ -183,7 +190,10 @@ const danaMenunggu = computed(() =>
 	cabang.value.reduce((sum, cab) => sum + (cab.mutasi_menunggu?.length || 0), 0),
 )
 const lainRows = computed(() => {
-	const rows = lain.value.filter((row) => row.jumlah > 0)
+	const rows = lain.value.filter((row) => row.jumlah > 0 && !isDeskLink(row.tujuan || ""))
+	if (props.kasus > 0) {
+		rows.push({ key: "kasus", label: __("Pertanyaan auditor"), jumlah: props.kasus, tujuan: "pos:kasus" })
+	}
 	if (danaMenunggu.value > 0 && !props.offline) {
 		rows.push({
 			key: "dana_kas_kecil",
@@ -200,6 +210,8 @@ const isLuar = (row) => String(row.tujuan || "").startsWith("/")
 function bukaLain(row) {
 	if (isLuar(row)) window.open(row.tujuan, "_blank")
 	else if (row.tujuan === "pos:kaskecil") emit("open-kaskecil")
+	else if (row.tujuan === "pos:tinting") emit("open-tinting")
+	else if (row.tujuan === "pos:kasus") emit("open-kasus")
 	else if (row.tujuan === "pos:so_perlu_dicek") emit("open-pesanan-cek", row.kode || "")
 }
 

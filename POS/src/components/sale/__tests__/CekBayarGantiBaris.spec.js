@@ -8,7 +8,7 @@ vi.mock("@/utils/apiWrapper", () => ({ call: (...args) => call(...args) }));
 vi.mock("@/composables/useToast", () => ({ useToast: () => toast }));
 vi.mock("frappe-ui", () => ({
 	FeatherIcon: { template: "<i />" },
-	Dialog: { template: "<div><slot name='body' /></div>" },
+	Dialog: { props: ["options"], template: "<div><h2>{{ options.title }}</h2><slot name='body' /><slot name='body-content' /></div>" },
 	Button: {
 		props: ["disabled", "loading"],
 		template: "<button :disabled=\"disabled\" @click=\"$emit('click')\"><slot name='prefix' /><slot /></button>",
@@ -16,6 +16,12 @@ vi.mock("frappe-ui", () => ({
 	},
 }));
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
+
+const uploadTransferProof = vi.fn();
+vi.mock("@/utils/transfer", async (asli) => ({
+	...(await asli()),
+	uploadTransferProof: (...args) => uploadTransferProof(...args),
+}));
 
 import CekBayarDialog from "@/components/sale/CekBayarDialog.vue";
 
@@ -62,9 +68,9 @@ beforeEach(() => {
 	window.frappe = { realtime: { on: vi.fn(), off: vi.fn() } };
 });
 
-async function open(info) {
+async function open(info, extra = {}) {
 	const wrapper = mount(CekBayarDialog, {
-		props: { modelValue: false, info, posProfile: "Kasir", perluCek: ["Transfer BCA"] },
+		props: { modelValue: false, info, posProfile: "Kasir", perluCek: ["Transfer BCA"], ...extra },
 		global: { mocks: { __: globalThis.__ } },
 	});
 	await wrapper.setProps({ modelValue: true });
@@ -95,39 +101,116 @@ describe("CekBayarDialog per transfer row", () => {
 		expect(button(wrapper, "Ganti cara bayar")).toBeUndefined();
 	});
 
-	it("replaces the rejected row with cash for the shortfall and sends only the replacement", async () => {
+	const SETUP = {
+		modes: ["Transfer BCA"],
+		rute_modes: ["QRIS", "Transfer BCA"],
+		rute_company: { "Transfer BCA": ["PT", "CV"], QRIS: ["PT"] },
+		rekening_mode: { "Transfer BCA": { PT: REKENING, CV: { ...REKENING, nomor: "99887766", company: "CV" } }, QRIS: { PT: null } },
+		perlu_cek: ["Transfer BCA"],
+		today: "2026-12-29",
+	};
+	const INFO = {
+		transfer: "TRF-2", urutan: 2, nominal: 32500, company: "PT", mode: "Transfer BCA", alasan: "tidak ada di mutasi",
+		kurang: 32500, per_company: [{ company: "PT", kurang: 32500, is_pkp: 1 }, { company: "CV", kurang: 0, is_pkp: 0 }],
+	};
+	const siapkan = (info = INFO, ganti = { ...DUA, status: "terbit", keadaan: null, cek: [] }) =>
 		call.mockImplementation(async (method) => {
 			if (method.endsWith("get_payment_methods"))
-				return [{ mode_of_payment: "Cash", default: 1 }, { mode_of_payment: "Transfer BCA" }];
-			if (method.endsWith("info_ganti"))
-				return { transfer: "TRF-2", urutan: 2, nominal: 32500, company: "PT", mode: "Transfer BCA", kurang: 32500, per_company: [{ company: "PT", kurang: 32500 }] };
-			return { ...DUA, status: "terbit", name: "SINV-0001", keadaan: null, cek: [] };
+				return [{ mode_of_payment: "Cash", type: "Cash", default: 1 }, { mode_of_payment: "Transfer BCA" }, { mode_of_payment: "QRIS" }];
+			if (method.endsWith("get_kasir_setup")) return SETUP;
+			if (method.endsWith("info_ganti")) return info;
+			return ganti;
 		});
-		const wrapper = await open(DUA);
-		await wrapper.find("[data-test=ganti-baris-btn]").trigger("click");
-		await flushPromises();
-		expect(wrapper.find("[data-test=ganti-baris-kurang]").text()).toContain("32.500");
-		expect(wrapper.find("[data-test=ganti-baris-reason]").exists()).toBe(false);
-		await wrapper.find("[data-test=ganti-baris-kirim]").trigger("click");
-		await flushPromises();
-		const sent = call.mock.calls.find(([m]) => m.endsWith("ganti_baris"))[1];
-		expect(sent.transfer).toBe("TRF-2");
-		expect(JSON.parse(sent.payments)).toEqual([{ mode_of_payment: "Cash", amount: 32500 }]);
-		expect(JSON.parse(sent.transfers)).toEqual([]);
-		expect(toast.showSuccess).toHaveBeenCalled();
+	const t = (w, name) => w.find(`[data-test=${name}]`);
+	const terkirim = () => call.mock.calls.find(([m]) => m.endsWith("ganti_baris"))?.[1];
+
+	it("opens the same payment screen as a sale, straight from the history", async () => {
+		siapkan();
+		const w = await open(DUA, { startGanti: true });
+		expect(t(w, "pay-bayar").exists()).toBe(true);
+		expect(t(w, "ganti-info").text()).toContain("Transfer Rp32.500 ditolak treasury");
+		expect(t(w, "ganti-info").text()).toContain("tidak ada di mutasi");
+		// Only what is still owed: the CV nota is covered, so it has no card
+		expect(w.findAll("[data-test=pay-nota]")).toHaveLength(1);
+		expect(t(w, "pay-nota").text()).toContain("dengan PPN");
+		expect(t(w, "pay-total").text()).toBe("Rp32.500");
+		expect(t(w, "pay-complete").attributes("disabled")).toBeDefined();
 	});
 
-	it("blocks a replacement that is short and can add a transfer row", async () => {
-		call.mockImplementation(async (method) => {
-			if (method.endsWith("get_payment_methods")) return [{ mode_of_payment: "Cash", default: 1 }];
-			return { transfer: "TRF-2", urutan: 2, nominal: 32500, company: "PT", mode: "Transfer BCA", kurang: 32500, per_company: [{ company: "PT", kurang: 32500 }] };
-		});
-		const wrapper = await open(DUA);
-		await wrapper.find("[data-test=ganti-baris-btn]").trigger("click");
+	it("replaces with cash and sends only the replacement", async () => {
+		siapkan();
+		const w = await open(DUA, { startGanti: true });
+		await w.find("[data-add=tunai]").trigger("click");
+		expect(t(w, "pay-amount").element.value).toBe("32.500");
+		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
-		await wrapper.find("[data-test=ganti-baris-row] input").setValue("10000");
-		expect(wrapper.find("[data-test=ganti-baris-reason]").text()).toContain("Masih kurang");
-		await wrapper.find("[data-test=ganti-baris-transfer]").trigger("click");
-		expect(wrapper.findAll("[data-test=ganti-baris-row]")).toHaveLength(2);
+		expect(terkirim()).toMatchObject({ draft: "SINV-0001", transfer: "TRF-2" });
+		expect(JSON.parse(terkirim().payments)).toEqual([{ mode_of_payment: "Cash", amount: 32500 }]);
+		expect(JSON.parse(terkirim().transfers)).toEqual([]);
+		expect(toast.showSuccess).toHaveBeenCalled();
+		// Back on the status dialog
+		expect(t(w, "ganti-pembayaran").exists()).toBe(false);
+	});
+
+	it("a new transfer has the account, the time and the proof, and an excess is cash change", async () => {
+		siapkan();
+		uploadTransferProof.mockResolvedValue("/private/files/bukti.jpg");
+		const w = await open(DUA, { startGanti: true });
+		await w.find("[data-add=transfer]").trigger("click");
+		expect(t(w, "pay-row").text()).toContain("BCA 0011223344");
+		await t(w, "pay-jam").setValue("14:35");
+		const file = new File(["x"], "bukti.jpg", { type: "image/jpeg" });
+		const input = w.find("[data-test=pay-proof] input");
+		Object.defineProperty(input.element, "files", { value: [file] });
+		await input.trigger("change");
+		await flushPromises();
+		expect(t(w, "pay-proof").text()).toContain("Bukti ada");
+		await t(w, "pay-amount").setValue("50000");
+		expect(t(w, "pay-kembalian").text()).toBe("Rp17.500");
+		expect(t(w, "pay-complete").text()).toBe("Simpan dan tunggu treasury");
+		await t(w, "pay-complete").trigger("click");
+		await flushPromises();
+		expect(JSON.parse(terkirim().transfers)).toEqual([
+			expect.objectContaining({
+				company: "PT", mode: "Transfer BCA", amount: 50000, jam: "14:35",
+				bukti: "/private/files/bukti.jpg", pengirim: "Toko Sinar", tanggal: "2026-12-29",
+			}),
+		]);
+		expect(JSON.parse(terkirim().payments)).toEqual([]);
+	});
+
+	it("cash plus transfer over both companies, each to its own account", async () => {
+		siapkan({ ...INFO, kurang: 50000, per_company: [{ company: "PT", kurang: 30000, is_pkp: 1 }, { company: "CV", kurang: 20000, is_pkp: 0 }] });
+		const w = await open(DUA, { startGanti: true });
+		await w.find("[data-add=transfer]").trigger("click");
+		expect(w.findAll("[data-test=pay-row]").map((r) => r.text())).toEqual([
+			expect.stringContaining("0011223344"),
+			expect.stringContaining("99887766"),
+		]);
+		await w.findAll("[data-test=pay-amount]")[1].setValue("5000");
+		await w.find("[data-add=tunai]").trigger("click");
+		await t(w, "pay-complete").trigger("click");
+		await flushPromises();
+		expect(JSON.parse(terkirim().transfers).map((r) => [r.company, r.amount])).toEqual([["PT", 30000], ["CV", 5000]]);
+		expect(JSON.parse(terkirim().payments)).toEqual([{ mode_of_payment: "Cash", amount: 15000 }]);
+	});
+
+	it("blocks a replacement that is short, with the reason", async () => {
+		siapkan();
+		const w = await open(DUA, { startGanti: true });
+		await w.find("[data-add=tunai]").trigger("click");
+		await t(w, "pay-amount").setValue("10000");
+		expect(t(w, "pay-messages").text()).toContain("Masih kurang Rp22.500");
+		expect(t(w, "pay-complete").attributes("disabled")).toBeDefined();
+	});
+
+	it("keeps what the cashier typed when the server refuses", async () => {
+		siapkan(INFO, null);
+		const w = await open(DUA, { startGanti: true });
+		await w.find("[data-add=tunai]").trigger("click");
+		await t(w, "pay-complete").trigger("click");
+		await flushPromises();
+		expect(t(w, "pay-amount").element.value).toBe("32.500");
+		expect(toast.showSuccess).not.toHaveBeenCalled();
 	});
 });

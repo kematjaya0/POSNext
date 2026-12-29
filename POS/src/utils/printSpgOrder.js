@@ -158,7 +158,7 @@ export function buildSpgOrderSlipHTML(order, currency) {
 	<div class="center title">${__("PESANAN")}</div>
 	<div class="center order-no">${escapeHtml(order.kode || order.name)}</div>${
 		order.ada_kurang_stok
-			? `<div class="center note">${__("Ada barang kurang stok: diproses sebagai Sales Order di kasir")}</div>`
+			? `<div class="center note">${__("Ada barang stok kurang")}</div>`
 			: ""
 	}
 	<div class="center">${escapeHtml(order.pos_profile)}</div>

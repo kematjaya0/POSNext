@@ -94,7 +94,7 @@
 						</span>
 					</button>
 					<button
-						v-if="posSettingsStore.allowSelectSalesOrder && !shiftStore.isSpgMode"
+						v-if="soAktifEnabled && !shiftStore.isSpgMode"
 						@click="showAmbilPesananDialog = true"
 						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-indigo-50 flex items-center gap-3 transition-colors"
 					>
@@ -111,7 +111,13 @@
 								d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"
 							/>
 						</svg>
-						<span>{{ __("Sales Order Aktif") }}</span>
+						<span class="flex-1">{{ __("Sales Order") }}</span>
+						<span
+							v-if="soAktifCount"
+							class="min-w-[1.25rem] rounded-full bg-indigo-600 px-1.5 text-center text-xs leading-5 text-white"
+						>
+							{{ soAktifCount }}
+						</span>
 					</button>
 					<button
 						v-if="!shiftStore.isSpgMode"
@@ -192,10 +198,10 @@
 					</button>
 					<template v-if="shiftStore.isSpgMode">
 						<button
-							@click="showSpgOrdersDialog = true"
+							@click="openPesananSaya"
 							class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3 transition-colors"
 						>
-							<span>{{ __("Pesanan Saya") }}</span>
+							<span>{{ shiftStore.isKepalaToko ? __("Sales Order") : __("Pesanan Saya") }}</span>
 							<span
 								v-if="spgOrdersCount > 0"
 								class="ms-auto text-xs bg-teal-600 text-white px-1.5 py-0.5 rounded-full"
@@ -356,6 +362,18 @@
 						</span>
 					</button>
 					<button
+						v-if="kasusJumlah > 0"
+						data-test="menu-pertanyaan-auditor"
+						@click="bukaKasus()"
+						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-orange-50 flex items-center gap-3 transition-colors"
+					>
+						<FeatherIcon name="shield" class="w-5 h-5 text-[#B83A23]" />
+						<span class="flex-1">{{ __("Pertanyaan auditor") }}</span>
+						<span class="min-w-[20px] rounded-full bg-[#C53030] px-1.5 text-center text-xs font-bold leading-5 text-white">
+							{{ kasusJumlah }}
+						</span>
+					</button>
+					<button
 						v-if="shiftStore.isKepalaToko"
 						data-test="menu-retur-barang"
 						@click="bukaRetur"
@@ -363,26 +381,6 @@
 					>
 						<FeatherIcon name="corner-up-left" class="w-5 h-5 text-[#B83A23]" />
 						<span>{{ __("Retur barang") }}</span>
-					</button>
-					<button
-						v-if="canAccessShiftActions && canSwitchToDesk"
-						@click="switchToDesk"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-emerald-50 flex items-center gap-3 transition-colors"
-					>
-						<svg
-							class="w-5 h-5 text-emerald-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M3 7h18M3 12h18M3 17h18"
-							/>
-						</svg>
-						<span>{{ __("Switch To Desk") }}</span>
 					</button>
 					<hr class="my-1 border-gray-100" />
 					<button
@@ -512,6 +510,7 @@
 
 			<!-- Phone layout for SPG / Kepala Toko (components/mobile) -->
 			<MobileShell
+				:sales-order="shiftStore.isKepalaToko"
 				v-if="mobileRole"
 				:role="mobileRole"
 				:active="mobileActiveTab"
@@ -613,7 +612,7 @@
 								:customer="cartStore.customer"
 								:spg-mode="shiftStore.isSpgMode"
 								:so-aktif-count="soAktifCount"
-								:so-aktif-enabled="posSettingsStore.allowSelectSalesOrder"
+								:so-aktif-enabled="soAktifEnabled"
 								@show-so-aktif="showAmbilPesananDialog = true"
 								:spg-faktur="currentSpgFaktur"
 								:spg-faktur-available="spgFakturAvailable"
@@ -652,6 +651,8 @@
 								@view-shift="uiStore.showOpenShiftDialog = true"
 								@show-drafts="uiStore.showDraftDialog = true"
 								@show-spg-orders="goMobileTab('pesanan')"
+								:nota-ditolak="notaRiwayat.ditolak"
+								:nota-menunggu="notaRiwayat.menunggu"
 								@show-history="openHistoryDialog"
 								@close-shift="handleCloseShift()"
 								@show-shift-history="navigateToShiftHistory"
@@ -672,11 +673,20 @@
 							data-test="kt-buat-pesanan"
 							@click="buatPesanan"
 						>
-							{{ __("Buat pesanan") }}
+							{{ shiftStore.isKepalaToko ? __("Buat Sales Order") : __("Buat pesanan") }}
 						</button>
 					</div>
+					<div v-if="mobileTab === 'pesanan' && shiftStore.isKepalaToko" class="p-4">
+						<DraftSoDaftar
+							mobile
+							:pos-profile="shiftStore.profileName"
+							:currency="shiftStore.profileCurrency"
+							:offline="offlineStore.isOffline"
+							@count="spgOrdersCount = $event"
+						/>
+					</div>
 					<SpgOrdersPage
-						v-if="mobileTab === 'pesanan'"
+						v-else-if="mobileTab === 'pesanan'"
 						ref="spgOrdersPageRef"
 						:pos-profile="shiftStore.profileName"
 						:currency="shiftStore.profileCurrency"
@@ -694,7 +704,11 @@
 						@open-kaskecil="goMobileTab('kaskecil')"
 						@open-setujui="bukaSetujuiJenis"
 						@open-pesanan-cek="kirimSiap"
+						:kasus="kasusJumlah"
+						@open-tinting="goMobileTab('tinting')"
+						@open-kasus="bukaKasus()"
 						:shift-lama="shiftStore.shiftLama"
+						:sales-order="shiftStore.isKepalaToko"
 						@tutup-shift-lama="tutupShiftLama"
 						@buat-pesanan="buatPesanan"
 					/>
@@ -711,8 +725,20 @@
 						@changed="(data) => (persetujuan = data)"
 					/>
 				</template>
+				<JobTintingPage
+					v-if="mobileTab === 'tinting' && mobileRole === 'kt'"
+					:offline="offlineStore.isOffline"
+				/>
+				<KasusAuditPage
+					v-else-if="mobileTab === 'kasus'"
+					ref="kasusPageRef"
+					:offline="offlineStore.isOffline"
+					:cabang="shiftStore.isKepalaToko"
+					:awal="kasusAwal"
+					@changed="loadKasusJumlah"
+				/>
 				<TintaPage
-					v-if="mobileTab === 'tinta'"
+					v-else-if="mobileTab === 'tinta'"
 					ref="tintaPageRef"
 					:warehouses="tintaUsage.warehouses"
 					:default-warehouse="shiftStore.currentProfile?.warehouse || ''"
@@ -943,7 +969,7 @@
 								:spg-mode="shiftStore.isSpgMode"
 								:spg-orders-count="spgOrdersCount"
 								:so-aktif-count="soAktifCount"
-								:so-aktif-enabled="posSettingsStore.allowSelectSalesOrder"
+								:so-aktif-enabled="soAktifEnabled"
 								@show-so-aktif="showAmbilPesananDialog = true"
 								:spg-faktur="currentSpgFaktur"
 								:spg-faktur-available="spgFakturAvailable"
@@ -984,7 +1010,9 @@
 								@edit-addons="openAddonDialog"
 								@view-shift="uiStore.showOpenShiftDialog = true"
 								@show-drafts="uiStore.showDraftDialog = true"
-								@show-spg-orders="showSpgOrdersDialog = true"
+								@show-spg-orders="openPesananSaya"
+								:nota-ditolak="notaRiwayat.ditolak"
+								:nota-menunggu="notaRiwayat.menunggu"
 								@show-history="openHistoryDialog"
 								@close-shift="handleCloseShift()"
 								@show-shift-history="navigateToShiftHistory"
@@ -1087,6 +1115,7 @@
 
 			<!-- Payment Dialog -->
 			<PaymentDialog
+				ref="paymentDialogRef"
 				v-model="uiStore.showPaymentDialog"
 				:grand-total="cartStore.grandTotal"
 				:subtotal="cartStore.subtotal"
@@ -1106,11 +1135,6 @@
 				:tax-amount="cartStore.totalTax"
 				:discount-amount="cartStore.totalDiscount"
 				:target-doctype="cartStore.targetDoctype"
-				:locked-doctype="cartStore.lockedDoctype || ''"
-				:locked-reason="cartStore.orderOnlyReason"
-				:allow-doctype-switch="
-					posSettingsStore.allowSalesOrder && !posSettingsStore.createOnlySalesOrder
-				"
 				:is-submitting="cartStore.isSubmitting"
 				:applied-offer-count="cartStore.appliedOffers.length"
 				:locked-sales-person="cartStore.posOrderSalesPerson"
@@ -1118,7 +1142,6 @@
 				:order-delivery="cartStore.posOrderDelivery"
 				:order-faktur="currentSpgFaktur"
 				@payment-completed="handlePaymentCompleted"
-				@update:target-doctype="cartStore.setTargetDoctype"
 				@update-additional-discount="handleAdditionalDiscountUpdate"
 				@show-offers="uiStore.showOffersDialog = true"
 				@show-coupon="uiStore.showCouponDialog = true"
@@ -1155,7 +1178,9 @@
 				:customer-name="cartStore.customer?.customer_name || spgOrderCustomer"
 				:initial="cartStore.posOrderDelivery"
 				:items="cartStore.invoiceItems"
-				:short-items="cartStore.spgShortItems"
+				:short-items="cartStore.shortItems"
+				:kt="shiftStore.isKepalaToko"
+				:offline="offlineStore.isOffline"
 				:split="cartStore.saleSplit"
 				:subtotal="cartStore.subtotal"
 				:discount="Number(cartStore.additionalDiscount) || 0"
@@ -1176,6 +1201,20 @@
 				@release-discounts="releaseSpgDiscounts"
 				@save="handleSaveSpgOrder"
 			/>
+			<Dialog
+				v-model="showDraftSoDialog"
+				:options="{ title: __('Sales Order'), size: 'lg' }"
+			>
+				<template #body-content>
+					<DraftSoDaftar
+						v-if="showDraftSoDialog"
+						:pos-profile="shiftStore.profileName"
+						:currency="shiftStore.profileCurrency"
+						:offline="offlineStore.isOffline"
+						@count="spgOrdersCount = $event"
+					/>
+				</template>
+			</Dialog>
 			<SpgOrdersDialog
 				:pos-profile="shiftStore.profileName"
 				ref="spgOrdersDialogRef"
@@ -1189,6 +1228,22 @@
 				:initial="persetujuan"
 				@changed="(data) => (persetujuan = data)"
 			/>
+			<Dialog
+				v-model="showKasusDialog"
+				:options="{ title: __('Pertanyaan auditor'), size: 'lg' }"
+			>
+				<template #body-content>
+					<div class="flex max-h-[65vh] flex-col overflow-y-auto">
+						<KasusAuditPage
+							v-if="showKasusDialog"
+							:offline="offlineStore.isOffline"
+							:cabang="shiftStore.isKepalaToko"
+							:awal="kasusAwal"
+							@changed="loadKasusJumlah"
+						/>
+					</div>
+				</template>
+			</Dialog>
 			<PemakaianTintaDialog
 				v-model="showPemakaianTintaDialog"
 				:warehouses="tintaUsage.warehouses"
@@ -1218,6 +1273,8 @@
 				v-model="showAmbilPesananDialog"
 				:initial-kode="ambilKode"
 				:tanpa-bayar="shiftStore.isSpgMode"
+				:drafts="!shiftStore.isSpgMode || shiftStore.isKepalaToko"
+				:offline="offlineStore.isOffline"
 				:pos-profile="cartStore.posProfile"
 				:currency="shiftStore.profileCurrency"
 				@menunggu="handleMenungguBaru"
@@ -1478,6 +1535,13 @@
 				v-model="showInvoiceManagement"
 				:order-only="shiftStore.isSpgMode"
 				:pos-profile="shiftStore.profileName"
+				:pos-opening-shift="shiftStore.currentShift?.name"
+				:offline="offlineStore.isOffline"
+				:refresh-token="riwayatRefreshToken"
+				:menunggu-key="menungguKey"
+				@print-rows="(names) => printInvoices(names)"
+				@buka-cek="bukaCek"
+				@cek-changed="handleCekChanged"
 				:currency="shiftStore.profileCurrency"
 				:history-invoices="invoiceHistoryData"
 				:draft-invoices="draftsStore.drafts"
@@ -1856,6 +1920,8 @@ let mobileUiOwners = 0;
 import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import KtHomePage from "@/components/mobile/KtHomePage.vue";
+import KasusAuditPage from "@/components/mobile/audit/KasusAuditPage.vue";
+import JobTintingPage from "@/components/mobile/tinting/JobTintingPage.vue";
 import ShiftLamaNotice from "@/components/mobile/ShiftLamaNotice.vue";
 import BranchDeliveryStatus from "@/components/mobile/BranchDeliveryStatus.vue";
 import BranchTaxStatus from "@/components/mobile/BranchTaxStatus.vue";
@@ -1874,6 +1940,8 @@ import KasKecilDialog from "@/components/sale/KasKecilDialog.vue";
 import KasKecilPage from "@/components/mobile/kaskecil/KasKecilPage.vue";
 import PanduanDialog from "@/components/sale/PanduanDialog.vue";
 import AmbilPesananDialog from "@/components/sale/AmbilPesananDialog.vue";
+import DraftSoDaftar from "@/components/so/DraftSoDaftar.vue";
+import { DRAFT_SO, draftInvoice, draftSoChanged, serverMessage } from "@/utils/draftSo";
 import TerimaTransferDialog from "@/components/sale/TerimaTransferDialog.vue";
 import TransferShiftDialog from "@/components/sale/TransferShiftDialog.vue";
 import SpgInvoicesDialog from "@/components/sale/SpgInvoicesDialog.vue";
@@ -1899,7 +1967,7 @@ import TransaksiMenungguDialog from "@/components/sale/TransaksiMenungguDialog.v
 import SoSiapKirimDialog from "@/components/sale/SoSiapKirimDialog.vue";
 import { EVENT as SIAP_KIRIM_EVENT, kabarBaru as kabarSiapKirim } from "@/utils/soSiapKirim";
 import { useCekBayar } from "@/composables/useCekBayar";
-import { TRANSFER_DITERIMA_EVENT, invoiceNames } from "@/utils/cekBayar";
+import { TRANSFER_DITERIMA_EVENT, invoiceNames, jenisOf } from "@/utils/cekBayar";
 import { hasilPesananBaris } from "@/utils/hasilPesanan";
 import BatchSerialDialog from "@/components/sale/BatchSerialDialog.vue";
 import CouponDialog from "@/components/sale/CouponDialog.vue";
@@ -2028,6 +2096,16 @@ let menungguTimer = null;
 // Sales the cashier must act on (rejected, or accepted but not issued).
 const menungguPerluAksi = computed(
 	() => (menunggu.value.rows || []).filter((r) => ["ditolak", "gagal_terbit"].includes(r.keadaan)).length
+);
+// Badge of "Riwayat Sales Invoice": notas only (not orders or payments).
+const notaRiwayat = computed(() => {
+	const rows = (menunggu.value.rows || []).filter((r) => ["nota", "pengiriman"].includes(jenisOf(r)));
+	const ditolak = rows.filter((r) => ["ditolak", "gagal_terbit"].includes(r.keadaan)).length;
+	return { ditolak, menunggu: rows.length - ditolak };
+});
+// The open history popup reloads when treasury decides.
+const menungguKey = computed(() =>
+	(menunggu.value.rows || []).map((r) => `${r.name}:${r.keadaan}`).join()
 );
 // Modes treasury checks (nextend get_kasir_setup, cached by the payment dialog).
 const perluCekModes = ref([]);
@@ -2182,7 +2260,11 @@ onMounted(() => {
 	window.frappe?.realtime?.on(REFERENSI_DOBEL_EVENT, handleReferensiDobel);
 	loadMenunggu();
 	// Cadangan bila socket putus: angka Transaksi Menunggu tetap segar.
-	menungguTimer = setInterval(() => !offlineStore.isOffline && loadMenunggu(), MENUNGGU_POLL_MS);
+	menungguTimer = setInterval(() => {
+		if (offlineStore.isOffline) return;
+		loadMenunggu();
+		loadKasusJumlah();
+	}, MENUNGGU_POLL_MS);
 	loadPersetujuan();
 	// Cadangan bila socket putus: tetap segar tiap menit.
 	persetujuanTimer = setInterval(() => persetujuan.value.penyetuju && loadPersetujuan({ kabari: true }), PERSETUJUAN_POLL_MS);
@@ -2693,7 +2775,9 @@ const mobileRole = computed(() => {
 const mobileTab = ref("jual");
 watch(mobileTab, (tab, lama) => {
 	if (tab !== "setujui") setujuiJenis.value = "";
-	if (lama === "retur" && dibukaDariAlamat) buangAlamat();
+	if ((lama === "retur" || lama === "kasus") && dibukaDariAlamat) buangAlamat();
+	if (lama === "kasus") kasusAwal.value = "";
+	if (tab === "lainnya" || tab === "beranda") loadKasusJumlah();
 });
 // SPG: order saved on this phone, shown first (with its QR) in "Pesanan Saya"
 const lastSavedSpgOrder = ref(null);
@@ -2748,10 +2832,41 @@ function handleReturSupplier() {
 	showReturDialog.value = false;
 	handleMobileMenu("retur-supplier");
 }
+// --- Pertanyaan auditor (HP: halaman; kasir/desktop: dialog) ---
+const kasusJumlah = ref(0);
+const kasusAwal = ref("");
+const showKasusDialog = ref(false);
+const kasusPageRef = ref(null);
+async function loadKasusJumlah() {
+	if (offlineStore.isOffline) return;
+	try {
+		kasusJumlah.value = Number(await call("nextend.kasus_audit.jumlah_kasus_saya")) || 0;
+	} catch {
+		// Angka pelengkap: gagal dimuat tidak boleh mengganggu kasir.
+	}
+}
+function bukaKasus(name = "") {
+	kasusAwal.value = name;
+	if (mobileRole.value) goMobileTab("kasus");
+	else showKasusDialog.value = true;
+}
+watch(showKasusDialog, (buka) => {
+	if (buka) return;
+	kasusAwal.value = "";
+	if (dibukaDariAlamat) buangAlamat();
+});
+onMounted(loadKasusJumlah);
+
 // /pos/?buka=retur (alamat lama /retur): buka sekali, parameternya dibuang saat ditinggalkan.
 let dibukaDariAlamat = false;
 function bukaDariAlamat() {
-	if (new URLSearchParams(window.location.search).get("buka") !== "retur") return;
+	const params = new URLSearchParams(window.location.search);
+	if (params.get("buka") === "kasus") {
+		dibukaDariAlamat = true;
+		bukaKasus(params.get("kasus") || "");
+		return;
+	}
+	if (params.get("buka") !== "retur") return;
 	if (!shiftStore.isKepalaToko) {
 		showWarning(__("Retur barang hanya bisa diproses Kepala Toko atau Wakil cabang penjual."));
 		buangAlamat();
@@ -2764,6 +2879,7 @@ function buangAlamat() {
 	dibukaDariAlamat = false;
 	const url = new URL(window.location.href);
 	url.searchParams.delete("buka");
+	url.searchParams.delete("kasus");
 	window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
 }
 watch(showReturDialog, (buka) => {
@@ -2771,17 +2887,22 @@ watch(showReturDialog, (buka) => {
 });
 
 // Halaman di bawah "Lainnya": tombol kembali di kepala layar.
-const TAB_LAINNYA = ["tinta", "status-kiriman", "status-pajak", "stok-gudang", "retur"];
+const TAB_LAINNYA = ["tinta", "status-kiriman", "status-pajak", "stok-gudang", "retur", "tinting", "kasus"];
 const BACK_TEST = {
 	tinta: "tinta",
 	"status-kiriman": "kiriman",
 	"status-pajak": "pajak",
 	"stok-gudang": "stok",
 	retur: "retur",
+	tinting: "job-tinting",
+	kasus: "kasus",
 };
 function mobileBack() {
 	if (mobileTab.value === "tinta") tintaBack();
 	else if (mobileTab.value === "stok-gudang") stokBack();
+	else if (mobileTab.value === "kasus") {
+		if (!kasusPageRef.value?.back()) goMobileTab("lainnya");
+	}
 	else if (mobileTab.value !== "retur" || !returPageRef.value?.back()) goMobileTab("lainnya");
 }
 
@@ -2815,6 +2936,7 @@ const mobileActiveTab = computed(() =>
 const mobileBadges = computed(() => ({
 	pesanan: spgOrdersCount.value,
 	setujui: persetujuan.value.total,
+	lainnya: kasusJumlah.value,
 }));
 const MOBILE_TITLES = {
 	jual: "Jual",
@@ -2826,10 +2948,14 @@ const MOBILE_TITLES = {
 	beranda: "Beranda",
 	kaskecil: "Kas Kecil",
 	setujui: "Perlu Persetujuan",
+	tinting: "Job tinting",
+	kasus: "Kasus audit",
 };
 const mobileTitle = computed(() =>
 	mobileRole.value === "kt" && mobileTab.value === "jual"
-		? __("Buat pesanan")
+		? shiftStore.isKepalaToko
+			? __("Buat Sales Order")
+			: __("Buat pesanan")
 		: mobileTab.value === "tinta"
 			? tintaTitle.value
 			: mobileTab.value === "stok-gudang"
@@ -2874,6 +3000,12 @@ const mobileMenuGroups = computed(() => {
 	const canInstall = Boolean(installSheetRef.value?.canInstall);
 	if (mobileRole.value === "spg") {
 		return [
+			{
+				title: __("Audit"),
+				items: [
+					{ key: "kasus-audit", label: __("Pertanyaan auditor"), icon: "shield", badge: kasusJumlah.value, show: kasusJumlah.value > 0 },
+				],
+			},
 			{
 				title: __("Tinta"),
 				items: [
@@ -2926,7 +3058,8 @@ const mobileMenuGroups = computed(() => {
 				{ key: "stok-gudang", label: __("Stok gudang"), icon: "box" },
 				{ key: "status-kiriman", label: __("Antrian Kiriman"), icon: "truck" },
 				{ key: "status-pajak", label: __("Antrian Pajak"), icon: "file-text", show: taxStatusAllowed.value },
-				{ key: "kasus-audit", label: __("Ringkasan kasus audit"), icon: "shield" },
+				{ key: "tinting", label: __("Job tinting"), icon: "droplet" },
+				{ key: "kasus-audit", label: __("Ringkasan kasus audit"), icon: "shield", badge: kasusJumlah.value },
 				{ key: "dana-batal", label: __("Dana batal & transfer"), icon: "wallet" },
 			],
 		},
@@ -2934,7 +3067,6 @@ const mobileMenuGroups = computed(() => {
 			title: __("Lain-lain"),
 			items: [
 				{ key: "panduan", label: __("Panduan"), icon: "book" },
-				{ key: "beranda-kerja", label: __("Buka Beranda Kerja (desktop)"), icon: "external-link" },
 				{ key: "pasang", label: __("Pasang di layar HP"), icon: "download", show: canInstall },
 				{ key: "keluar", label: __("Keluar"), icon: "log-out" },
 			],
@@ -3014,13 +3146,13 @@ function handleMobileMenu(key) {
 			openHistoryDialog();
 			break;
 		case "kasus-audit":
-			window.open("/desk/query-report/Ringkasan Kasus Audit Cabang", "_blank");
+			bukaKasus();
+			break;
+		case "tinting":
+			goMobileTab("tinting");
 			break;
 		case "dana-batal":
 			mobileTab.value = "setujui";
-			break;
-		case "beranda-kerja":
-			window.open("/beranda-kerja", "_blank");
 			break;
 	}
 }
@@ -3063,15 +3195,21 @@ watch(showAmbilPesananDialog, (open) => {
 	loadSoAktif();
 });
 
-// Badge on the empty-cart "Sales Order Aktif" card: active orders (one per order group).
+// Badge on the empty-cart "Sales Order" card: unpaid and active orders (one per order group).
+const paymentDialogRef = ref(null);
 const soAktifCount = ref(0);
+// Something waiting (e.g. a Kepala Toko's unpaid order) is reachable even with the setting off
+const soAktifEnabled = computed(
+	() => posSettingsStore.allowSelectSalesOrder || soAktifCount.value > 0
+);
 async function loadSoAktif() {
 	if (!shiftStore.hasOpenShift || offlineStore.isOffline || !cartStore.posProfile || shiftStore.isSpgMode) return;
 	try {
 		const jumlah = await call("nextend.penjualan_grup.api.hitung_pesanan_aktif", {
 			pos_profile: cartStore.posProfile,
 		});
-		soAktifCount.value = Number(jumlah) || 0;
+		const drafts = await call(`${DRAFT_SO}.daftar_draft`, { pos_profile: cartStore.posProfile });
+		soAktifCount.value = (Number(jumlah) || 0) + (drafts?.length || 0);
 	} catch {
 		// Offline, atau cabang tanpa Warehouse Group: kartu tampil tanpa angka.
 	}
@@ -3139,14 +3277,30 @@ watch(spgOrderCustomer, async (customer) => {
 const spgOrdersCount = ref(0);
 let spgOrderGroups = new Set();
 let spgOrdersRefreshTimer = null;
+let draftSoTimer = null;
 
 function setSpgOrders(orders) {
 	spgOrdersCount.value = orders.length;
 	spgOrderGroups = new Set(orders.map((order) => order.warehouse_group));
 }
 
+const showDraftSoDialog = ref(false);
+function openPesananSaya() {
+	if (shiftStore.isKepalaToko) showDraftSoDialog.value = true;
+	else showSpgOrdersDialog.value = true;
+}
+
 async function refreshSpgOrders() {
 	if (!shiftStore.isSpgMode || offlineStore.isOffline) {
+		return;
+	}
+	if (shiftStore.isKepalaToko) {
+		try {
+			const drafts = await call(`${DRAFT_SO}.daftar_draft`, { pos_profile: cartStore.posProfile });
+			spgOrdersCount.value = drafts?.length || 0;
+		} catch (error) {
+			log.warn("Failed to load draft Sales Orders", error);
+		}
 		return;
 	}
 	if (showSpgOrdersDialog.value) {
@@ -3238,6 +3392,16 @@ async function refreshSpgQueue() {
 
 /** nextend publishes this whenever an order is created, cancelled, paid or expired. */
 function handleSpgQueueEvent(data) {
+	// The same event announces a created, paid or cancelled draft Sales Order
+	if (shiftStore.isKepalaToko || !shiftStore.isSpgMode) {
+		clearTimeout(draftSoTimer);
+		draftSoTimer = setTimeout(() => {
+			draftSoChanged();
+			if (shiftStore.isKepalaToko) refreshSpgOrders();
+			else loadSoAktif();
+		}, 500);
+		if (shiftStore.isKepalaToko) return;
+	}
 	if (shiftStore.isSpgMode) {
 		// Own new orders refresh locally after saving; other events (paid,
 		// cancelled by the cashier, expired) only matter for groups we have orders in
@@ -3281,10 +3445,9 @@ onUnmounted(() => {
 	window.frappe?.realtime?.off("nextend_pos_order_queue", handleSpgQueueEvent);
 	clearTimeout(spgQueueRefreshTimer);
 	clearTimeout(spgOrdersRefreshTimer);
+	clearTimeout(draftSoTimer);
 });
 
-/** Desk link only for users with the Nexus POS Manager role (from bootstrap API). */
-const canSwitchToDesk = computed(() => Boolean(bootstrapStore.data?.can_switch_to_desk));
 
 // Resize state
 let resizeState = null;
@@ -3979,8 +4142,8 @@ function handleItemSelected(item, autoAdd = false) {
 		return;
 	}
 
-	// No stock guard: an item with no stock still goes to the cart, which then
-	// locks to a Sales Order (cartStore.lockedDoctype)
+	// The list itself refuses an item an SPG cannot sell (ItemsSelector); the cart
+	// blocks payment or saving when the quantity goes beyond the stock
 
 	// Check for variants
 	if (item.has_variants) {
@@ -4061,12 +4224,17 @@ async function handleProceedToPayment() {
 	}
 
 	if (shiftStore.isSpgMode) {
-		if (offlineStore.isOffline) {
+		// The Kepala Toko's dialog opens offline too: its button says why it is off
+		if (offlineStore.isOffline && !shiftStore.isKepalaToko) {
 			showWarning(__("Pesanan hanya bisa disimpan saat online"));
 			return;
 		}
 		// Dikirim or taken along is asked before the order is saved
 		showSpgSaveDialog.value = true;
+		return;
+	}
+	if (cartStore.shortReason) {
+		showWarning(cartStore.shortReason);
 		return;
 	}
 	if (cartStore.posOrderApprovalState) {
@@ -4263,6 +4431,7 @@ async function fillOrderItemNamesFromCache(order) {
  */
 async function handleSaveSpgOrder(delivery = {}) {
 	if (savingSpgOrder.value) return;
+	if (shiftStore.isKepalaToko) return saveDraftSalesOrder(delivery);
 	if (offlineStore.isOffline) {
 		showWarning(__("Pesanan hanya bisa disimpan saat online"));
 		return;
@@ -4339,6 +4508,54 @@ async function handleSaveSpgOrder(delivery = {}) {
 	} catch (error) {
 		printWindow?.close();
 		showError(error?.messages?.[0] || error?.message || __("Gagal menyimpan pesanan"));
+	} finally {
+		savingSpgOrder.value = false;
+	}
+}
+
+/** Kepala Toko: the cart becomes a draft Sales Order per company, paid later at the cashier. */
+async function saveDraftSalesOrder(delivery) {
+	if (offlineStore.isOffline) {
+		showWarning(__("Sambungkan POS ke internet untuk membuat Sales Order."));
+		return;
+	}
+	if (cartStore.isEmpty) {
+		showSpgSaveDialog.value = false;
+		return;
+	}
+
+	savingSpgOrder.value = true;
+	try {
+		const result = await call(`${DRAFT_SO}.buat_draft`, {
+			pos_profile: cartStore.posProfile,
+			invoice: JSON.stringify(
+				draftInvoice({
+					cart: cartStore,
+					posProfile: cartStore.posProfile,
+					customer: delivery.customer,
+					delivery,
+				})
+			),
+		});
+
+		showSpgSaveDialog.value = false;
+		cartStore.clearCart();
+		previousCartHash = "";
+		await cartStore.setDefaultCustomer();
+		const message = serverMessage({ message: result.message });
+		if (result.approval_status) showWarning(message);
+		else showSuccess(message);
+		haptic(20);
+		draftSoChanged();
+		refreshSpgOrders();
+		if (mobileRole.value) {
+			uiStore.setMobileTab("items");
+			mobileTab.value = "pesanan";
+		} else {
+			showDraftSoDialog.value = true;
+		}
+	} catch (error) {
+		showError(serverMessage(error, __("Gagal menyimpan Sales Order")));
 	} finally {
 		savingSpgOrder.value = false;
 	}
@@ -4698,10 +4915,12 @@ async function handlePaymentCompleted(paymentData) {
 		// checkout doesn't supersede the wrong row on a fresh, unrelated sale.
 		editingOfflineContext = null;
 
-		const errorContext = parseError(error);
+		// What the cashier typed comes back when the payment is opened again
+		paymentDialogRef.value?.keepEntries?.();
+		const errorContext = parseError(error, { title: __("Pembayaran belum bisa disimpan") });
 		uiStore.showError(
-			errorContext.title || __("Error"),
-			errorContext.message || __("An unexpected error occurred"),
+			errorContext.title,
+			errorContext.message,
 			errorContext.technicalDetails || null,
 			errorContext.retryable ? "payment" : null
 		);
@@ -4831,9 +5050,21 @@ function openDraftDialog() {
 	uiStore.showDraftDialog = true;
 }
 
+// Cashier: the card next to Sales Order and the left rail open the same popup.
+function bukaRiwayat() {
+	// Load invoice history data before showing
+	loadInvoiceHistoryData();
+	loadMenunggu();
+	showInvoiceManagement.value = true;
+}
+
 function openHistoryDialog() {
+	if (!shiftStore.isSpgMode && !shiftStore.isKepalaToko) {
+		bukaRiwayat();
+		return;
+	}
 	// Kepala Toko sees the branch's invoices (view only), an SPG their own
-	if (shiftStore.isSpgMode && !shiftStore.isKepalaToko) {
+	if (!shiftStore.isKepalaToko) {
 		showSpgInvoicesDialog.value = true;
 		return;
 	}
@@ -4842,14 +5073,6 @@ function openHistoryDialog() {
 	}
 
 	uiStore.showHistoryDialog = true;
-}
-
-function switchToDesk() {
-	if (!canAccessShiftActions.value || !canSwitchToDesk.value || typeof window === "undefined") {
-		return;
-	}
-
-	window.location.assign("/app");
 }
 
 function formatCurrency(amount) {
@@ -5348,11 +5571,7 @@ function handleManagementMenuClick(menuItem) {
 	} else if (menuItem === "settings") {
 		showPOSSettings.value = true;
 	} else if (menuItem === "invoices") {
-		// Load invoice history data before showing
-		loadInvoiceHistoryData();
-		// Load drafts data
-		draftsStore.loadDrafts();
-		showInvoiceManagement.value = true;
+		bukaRiwayat();
 	} else if (menuItem === "tinta") {
 		showPemakaianTintaDialog.value = true;
 	} else if (menuItem === "persetujuan") {
@@ -5455,7 +5674,9 @@ async function printInvoices(names, { throwOnError = false, doctype = "Sales Inv
 	try {
 		if (names.length === 1)
 			return await handlePrintInvoice({ name: names[0], doctype }, { throwOnError });
-		return await printInvoiceBatch(names, { silent: posSettingsStore.silentPrint });
+		const result = await printInvoiceBatch(names, { silent: posSettingsStore.silentPrint });
+		if (result?.success !== false) tandaiDicetak(names, doctype);
+		return result;
 	} catch (error) {
 		log.error("Batch print failed:", error);
 		window.frappe?.msgprint({
@@ -5521,6 +5742,19 @@ function splitOfflineReceipt(doc, preparedItems) {
 	});
 }
 
+// "Siap dicetak" goes once the nota is printed (nextend.riwayat_nota). Not awaited: a failure
+// only leaves the mark. Orders and offline receipts have no mark.
+function tandaiDicetak(names, doctype = "Sales Invoice") {
+	if (doctype !== "Sales Invoice" || offlineStore.isOffline) return;
+	const nota = names.filter((name) => name && !name.startsWith("pos_offline"));
+	if (!nota.length) return;
+	call("nextend.riwayat_nota.tandai_dicetak", { names: JSON.stringify(nota) })
+		.then(() => {
+			riwayatRefreshToken.value += 1;
+		})
+		.catch((error) => log.warn("Gagal menandai nota sudah dicetak:", error));
+}
+
 // Centralized print handler - uses printInvoice.js utilities
 async function handlePrintInvoice(invoiceData, { throwOnError = false } = {}) {
 	try {
@@ -5541,6 +5775,7 @@ async function handlePrintInvoice(invoiceData, { throwOnError = false } = {}) {
 			if (result.method === "browser") {
 				log.info("Used browser print fallback");
 			}
+			tandaiDicetak([invoiceData.name], invoiceData.doctype);
 			return;
 		}
 
@@ -5552,6 +5787,7 @@ async function handlePrintInvoice(invoiceData, { throwOnError = false } = {}) {
 			// printInvoiceByName will automatically fetch the print format from the invoice's POS Profile
 			await printInvoiceByName(invoiceData.name);
 		}
+		tandaiDicetak([invoiceData.name], invoiceData.doctype);
 	} catch (error) {
 		log.error("Error printing invoice:", error);
 		if (throwOnError) throw error;

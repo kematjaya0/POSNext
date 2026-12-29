@@ -108,7 +108,7 @@
 							:disabled="offline || Boolean(terkunci(r))"
 							@click="emit('open', r, { ganti: true })"
 						>
-							{{ __("Ganti cara bayar") }}
+							{{ __("Ganti pembayaran") }}
 						</Button>
 						<Button
 							v-if="keadaanOf(r) === 'gagal_terbit'"
@@ -136,12 +136,14 @@
  * Menunggu, Ditolak (with the reason) and Gagal terbit, with the cashier's actions.
  * The detail and the replacement payment form live in CekBayarDialog ("open").
  */
+import { draftSoChanged } from "@/utils/draftSo";
 import { useCekBayar } from "@/composables/useCekBayar";
 import { useToast } from "@/composables/useToast";
 import {
 	JENIS,
 	KEADAAN,
 	batalDiterimaText,
+	batalText,
 	doctypeOf,
 	gantiTerkunci,
 	invoiceNames,
@@ -187,13 +189,6 @@ const alasan = (r) =>
 	r.gagal_terbit || (r.cek || []).find((c) => c.keadaan === keadaanOf(r) && c.alasan)?.alasan || "";
 
 const terkunci = (r) => gantiTerkunci(r, formatCurrency);
-const batalText = (r) => {
-	if (jenisOf(r) === "pesanan") return __("Batalkan pesanan ini? Pesanan draftnya dihapus.");
-	if (jenisOf(r) === "pelunasan") return __("Batalkan pembayaran ini? Tagihannya kembali belum dibayar.");
-	if (jenisOf(r) === "pengiriman")
-		return __("Batalkan pengiriman ini? Nota draft dan pembayarannya dihapus; barangnya tetap disisihkan untuk pesanan.");
-	return __("Batalkan transaksi ini? Nota draftnya dihapus dan barang tidak jadi dijual.");
-};
 
 watch(show, (open) => open && load());
 watch(
@@ -221,6 +216,8 @@ async function batal(r) {
 	const result = await batalkan(r.name, doctypeOf(r));
 	if (!result) return;
 	showWarning(result.message || __("Transaksi {0} dibatalkan.", [invoiceNames(r).join(" + ")]));
+	// A Kepala Toko's Sales Order is not deleted: it is back on the unpaid list
+	if (result.belum_dibayar) draftSoChanged();
 	await load();
 }
 

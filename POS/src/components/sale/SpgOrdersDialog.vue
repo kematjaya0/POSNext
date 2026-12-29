@@ -31,7 +31,7 @@
 									class="mt-1 inline-flex rounded-full bg-[#FBE4E0] px-2 py-0.5 text-xs font-semibold text-[#8F2C1A]"
 									data-test="order-short-badge"
 								>
-									{{ __("{0} barang kurang → Sales Order", [order.kurang_stok_count]) }}
+									{{ __("{0} barang stok kurang", [order.kurang_stok_count]) }}
 								</span>
 							</div>
 							<SpgOrderApprovalBadge :status="order.approval_status" />

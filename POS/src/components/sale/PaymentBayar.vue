@@ -87,12 +87,18 @@
 					<div class="pay-line__dest">
 						<template v-if="row.kind === 'transfer' && row.plain">
 							<b class="pay-line__who">{{ row.toName }}</b>
+							<div v-if="row.notaText" class="pay-line__sub">{{ row.notaText }}</div>
 							<div class="pay-line__sub" data-test="pay-plain-text">
 								{{ __("Masuk ke rekening {0}", [row.toName]) }}
+							</div>
+							<div v-if="row.account?.nomor" class="pay-line__sub">
+								{{ row.account.bank }} {{ row.account.nomor }} ·
+								{{ __("a.n. {0}", [row.account.atas_nama]) }}
 							</div>
 						</template>
 						<template v-else-if="row.kind === 'transfer'">
 							<b class="pay-line__who">{{ row.toName }}</b>
+							<div v-if="row.notaText" class="pay-line__sub">{{ row.notaText }}</div>
 							<div v-if="row.account" class="pay-line__no">
 								{{ row.account.bank }} {{ row.account.nomor }}
 							</div>
@@ -200,7 +206,7 @@
 			<div class="pay-aside__scroll">
 			<div class="pay-tot">
 				<div class="pay-tot__row">
-					<span>{{ __("Total {0} nota", [notas.length]) }}</span>
+					<span>{{ panel.totalLabel || __("Total {0} nota", [notas.length]) }}</span>
 					<b data-test="pay-total">{{ money(panel.total) }}</b>
 				</div>
 				<div class="pay-tot__row">
@@ -247,7 +253,7 @@
 				</div>
 			</div>
 
-			<p class="pay-hint">{{ __("Kelebihan transfer atau cara bayar non-tunai di satu company otomatis jadi kembalian yang dibayarkan tunai ke nota company lain. Sisa yang masih lebih setelah semua nota lunas dikembalikan ke pelanggan sebagai kembalian tunai dari laci.") }}</p>
+			<p class="pay-hint">{{ __("Kelebihan transfer atau QRIS menjadi kembalian tunai dari laci. Bila ada nota PT dan CV, uang lebih di satu rekening dipakai membayar tunai nota yang lain, sisanya dikembalikan ke pelanggan.") }}</p>
 			</div>
 			<div class="pay-aside__foot">
 			<ToggleSwitch

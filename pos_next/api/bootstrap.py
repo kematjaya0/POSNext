@@ -9,7 +9,6 @@ to initialize the POS application. Instead of making 5+ sequential API calls,
 the frontend fetches everything in one request.
 
 Data Returned:
-    - can_switch_to_desk: True if user has role "Nexus POS Manager" (desk link in POS)
     - locale: User's language preference (e.g., "en", "ar")
     - precision: Number formatting settings from System Settings
         - currency: Decimal places for totals (default: 2)
@@ -48,7 +47,6 @@ def get_initial_data():
 			site_name: str,
 			locale: str,
 			precision: dict,
-			can_switch_to_desk: bool,
 			shift: dict | None,
 			pos_profile: dict | None,
 			pos_settings: dict | None,
@@ -67,7 +65,6 @@ def get_initial_data():
 		"locale": _get_user_language(),
 		"precision": _get_precision_settings(),
 		"system_timezone": get_system_timezone(),
-		"can_switch_to_desk": "Nexus POS Manager" in frappe.get_roles(),
 		"shift": None,
 		"pos_profile": None,
 		"pos_settings": None,

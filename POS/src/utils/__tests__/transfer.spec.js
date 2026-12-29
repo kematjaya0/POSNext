@@ -28,3 +28,10 @@ describe("delivery transfer rows", () => {
 		expect(modeCompanies(null, "QRIS")).toEqual([]);
 	});
 });
+
+describe("deliveryTransferRows never picks a company outside the bills", () => {
+	it("keeps the bill's company when only another company has an account", () => {
+		const rows = deliveryTransferRows([{ company: "PT" }], { QRIS: 100 }, { rute_company: { QRIS: ["CV"] } });
+		expect(rows).toEqual([{ company: "PT", mode: "QRIS", amount: 100 }]);
+	});
+});

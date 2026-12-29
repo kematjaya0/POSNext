@@ -126,8 +126,9 @@ describe("Delivery of a PT/CV order: one non-cash row goes to one company accoun
 		const w = await open({ setup: { ...SETUP_RUTE, rute_company: { ...SETUP_RUTE.rute_company, QRIS: ["PT Contoh", "CV Contoh"] } } });
 		await oneRow(w, "qris", "1000000");
 		const text = t(w, "pay-rows").text();
-		expect(text).toMatch(/Kembalian PT Rp600\.000 → tunai nota CV Contoh/);
-		expect(text).toContain("Kembalian ke pelanggan Rp100.000");
+		expect(text).toContain(
+			"QRIS masuk ke rekening PT Rp1.000.000. Nota PT Rp400.000, nota CV Rp500.000 dibayar tunai dari laci, kembalian pelanggan Rp100.000."
+		);
 		expect(t(w, "pay-kembalian").text()).toBe("Rp100.000");
 		expect(t(w, "pay-kembali").exists()).toBe(false);
 		expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
@@ -146,8 +147,9 @@ describe("Delivery of a PT/CV order: one non-cash row goes to one company accoun
 		expect(amounts(w)).toEqual(["900.000"]);
 		await typeAmount(w, 0, "1000000");
 		const text = t(w, "pay-rows").text();
-		expect(text).toMatch(/Kembalian CV Rp500\.000 → tunai nota PT Contoh/);
-		expect(text).toContain("Kembalian ke pelanggan Rp100.000");
+		expect(text).toContain(
+			"QRIS masuk ke rekening CV Rp1.000.000. Nota CV Rp500.000, nota PT Rp400.000 dibayar tunai dari laci, kembalian pelanggan Rp100.000."
+		);
 		await t(w, "pay-complete").trigger("click");
 		await flushPromises();
 		expect(entriesOf(w)).toMatchObject([{ company: "CV Contoh", mode: "QRIS", amount: 1000000 }]);

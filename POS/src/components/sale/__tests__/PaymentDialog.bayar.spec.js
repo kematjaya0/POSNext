@@ -187,6 +187,47 @@ describe("Bayar step: rows", () => {
 		expect(t(w, "pay-paid").text()).toBe("Rp1.000.000");
 	});
 
+	it("uses the transfer mode the profile has, not another global transfer mode", async () => {
+		const original = METHODS.splice(0, METHODS.length);
+		METHODS.push(
+			{ mode_of_payment: "Tunai", type: "Cash", default: 1 },
+			{ mode_of_payment: "Transfer Bank BCA (JB)", type: "Bank" },
+			{ mode_of_payment: "QRIS", type: "Bank" }
+		);
+		try {
+			const jb = { name: "PT-JB", bank: "BCA", nomor: "999", atas_nama: "PT Contoh (Jember)" };
+			const setup = {
+				modes: ["Transfer Bank BCA", "Transfer Bank BCA (JB)"],
+				perlu_cek: ["Transfer Bank BCA", "Transfer Bank BCA (JB)"],
+				today: "2026-12-18",
+				rekening_mode: {
+					"Transfer Bank BCA": {
+						"PT Contoh": { name: "PT-BCA", bank: "BCA", nomor: "111", atas_nama: "PT Contoh" },
+					},
+					"Transfer Bank BCA (JB)": { "PT Contoh": jb },
+				},
+			};
+			const w = await open({ split: false, setup });
+			await add(w, "transfer");
+			expect(w.vm.transferRows.map((r) => [r.company, r.mode, r.amount])).toEqual([
+				["PT Contoh", "Transfer Bank BCA (JB)", 2000000],
+			]);
+			expect(w.vm.paymentEntries.map((e) => [e.mode_of_payment, e.amount])).toEqual([
+				["Transfer Bank BCA (JB)", 2000000],
+			]);
+			expect(t(w, "pay-complete").text()).toBe("Simpan dan tunggu treasury");
+			expect(t(w, "pay-complete").attributes("disabled")).toBeUndefined();
+			await t(w, "pay-complete").trigger("click");
+			await flushPromises();
+			const sent = w.emitted("payment-completed")[0][0];
+			expect(JSON.parse(sent.transfer.nextend_transfer_per_tujuan)).toMatchObject([
+				{ company: "PT Contoh", mode: "Transfer Bank BCA (JB)", amount: 2000000 },
+			]);
+		} finally {
+			METHODS.splice(0, METHODS.length, ...original);
+		}
+	});
+
 	it("excess of the PT transfer: change out of the PT drawer is paid as cash into the CV nota", async () => {
 		const w = await open();
 		await add(w, "transfer");

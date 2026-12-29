@@ -1,6 +1,6 @@
 import { ref, watch, nextTick, onUnmounted } from "vue";
 import { QueuedMutex } from "@/utils/mutex";
-import { parsePosOrderCode } from "@/utils/posOrderCode";
+import { completeOrderCode, parsePosOrderCode } from "@/utils/posOrderCode";
 
 /**
  * Composable for search input, barcode scanning, and auto-add logic.
@@ -34,13 +34,10 @@ export function useSearchInput({
 	onPosOrderScanned,
 }) {
 	const ORDER_PAUSE_MS = 250;
-	// A complete order code: the series always has at least 4 digits, so a code typed by
-	// hand is not loaded halfway
-	const ORDER_CODE = /^(SPG|SPO)-\d{6}-\d{4,}$/i;
-
 	function isOrderText(value) {
 		const text = value.trim();
-		return text.startsWith("{") || ORDER_CODE.test(text);
+		// Only a complete code, so one typed by hand is not loaded halfway
+		return text.startsWith("{") || Boolean(completeOrderCode(text));
 	}
 
 	// --- Reactive state (exposed) ---
@@ -293,8 +290,52 @@ export function useSearchInput({
 		}
 	});
 
+	// ---- Order scan outside any field ----
+	// After a tap on a button the search box has lost focus and a scanner types into nothing.
+	// Only a complete order code typed at scanner speed is taken; everything else is left alone.
+	const SCAN_KEY_GAP_MS = 100;
+	let looseText = "";
+	let looseAt = 0;
+	let looseTimer = null;
+
+	function isEditable(element) {
+		return Boolean(element?.isContentEditable || element?.matches?.("input, textarea, select"));
+	}
+
+	function handleLooseKey(event) {
+		if (event.key === "Shift") return;
+		const now = Date.now();
+		if (now - looseAt > SCAN_KEY_GAP_MS) looseText = "";
+		looseAt = now;
+		clearTimeout(looseTimer);
+		if (isAnyDialogOpen.value || isEditable(event.target)) {
+			looseText = "";
+			return;
+		}
+		const load = () => {
+			const name = completeOrderCode(looseText);
+			looseText = "";
+			if (name) onPosOrderScanned({ name, payload: null });
+		};
+		if (event.key === "Enter") {
+			if (!completeOrderCode(looseText)) return;
+			// The scanner's Enter must not press the button that still has focus
+			event.preventDefault();
+			event.stopPropagation();
+			load();
+		} else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+			looseText += event.key;
+			if (completeOrderCode(looseText)) looseTimer = setTimeout(load, ORDER_PAUSE_MS);
+		}
+	}
+
+	const listensLoose = Boolean(onPosOrderScanned && typeof window !== "undefined");
+	if (listensLoose) window.addEventListener("keydown", handleLooseKey, true);
+
 	// ---- Cleanup ----
 	function cleanup() {
+		clearTimeout(looseTimer);
+		if (listensLoose) window.removeEventListener("keydown", handleLooseKey, true);
 		clearAutoSearchTimer();
 		stopDialogWatcher();
 	}

@@ -269,3 +269,62 @@ describe("useSearchInput - Enter, tap and scans", () => {
 		expect(t.itemStore.searchByBarcode).not.toHaveBeenCalled();
 	});
 });
+
+describe("useSearchInput - order scan while no field has the focus", () => {
+	let listeners;
+	beforeEach(() => {
+		vi.useFakeTimers();
+		listeners = {};
+		vi.stubGlobal("window", {
+			addEventListener: (type, fn) => (listeners[type] = fn),
+			removeEventListener: (type) => delete listeners[type],
+		});
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.useRealTimers();
+	});
+
+	const press = (text, { target = {}, gap = 5 } = {}) => {
+		const events = [...text].map((key) => ({
+			key: key === "\n" ? "Enter" : key,
+			target,
+			preventDefault: vi.fn(),
+			stopPropagation: vi.fn(),
+		}));
+		for (const event of events) {
+			vi.advanceTimersByTime(gap);
+			listeners.keydown(event);
+		}
+		return events.at(-1);
+	};
+
+	it("loads the order, with or without the scanner's Enter", () => {
+		const { onPosOrderScanned } = setup();
+		press("SPG-261229-0001");
+		vi.advanceTimersByTime(300);
+		const enter = press("SPG-261229-0002\n");
+		expect(onPosOrderScanned.mock.calls.map(([code]) => code.name)).toEqual([
+			"SPG-261229-0001",
+			"SPG-261229-0002",
+		]);
+		// The button that still has the focus must not be pressed
+		expect(enter.preventDefault).toHaveBeenCalled();
+	});
+
+	it("leaves fields, slow typing and other keys alone", () => {
+		const { onPosOrderScanned } = setup();
+		press("SPG-261229-0001", { target: { matches: () => true } });
+		press("SPG-261229-0001", { gap: 200 });
+		const enter = press("8991234567890\n");
+		vi.advanceTimersByTime(1000);
+		expect(onPosOrderScanned).not.toHaveBeenCalled();
+		expect(enter.preventDefault).not.toHaveBeenCalled();
+	});
+
+	it("stops listening after cleanup", () => {
+		const { search } = setup();
+		search.cleanup();
+		expect(listeners.keydown).toBeUndefined();
+	});
+});

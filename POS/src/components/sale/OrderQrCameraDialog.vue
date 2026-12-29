@@ -2,7 +2,11 @@
 	<Dialog v-model="show" :options="{ title: __('Scan QR Pesanan SPG'), size: 'md' }">
 		<template #body-content>
 			<div class="flex flex-col gap-3">
-				<div class="relative w-full overflow-hidden rounded-lg bg-black aspect-square">
+				<!-- Dialogs are 71vw wide on desktop: bound the square by height so all of it is on screen -->
+				<div
+					class="relative mx-auto w-full max-w-[60vh] overflow-hidden rounded-lg bg-black aspect-square"
+					data-test="camera-box"
+				>
 					<video
 						ref="videoRef"
 						class="w-full h-full object-cover"

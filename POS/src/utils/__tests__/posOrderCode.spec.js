@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { orderFromQrPayload, parsePosOrderCode } from "@/utils/posOrderCode";
+import { completeOrderCode, orderFromQrPayload, parsePosOrderCode } from "@/utils/posOrderCode";
 
 // Payload as built by nextend.pos_order.build_qr_payload (trailing empty columns dropped).
 const QR =
@@ -141,5 +141,26 @@ describe("orderFromQrPayload", () => {
 			catatan_kirim: "sore",
 			jalur_kirim: "Cabang",
 		});
+	});
+});
+
+describe("completeOrderCode", () => {
+	it("accepts what scanners make of the hyphen, and a symbology prefix", () => {
+		for (const text of [
+			"SPG-261229-0001",
+			"spg/261229/0001",
+			"SPG'261229'0001",
+			"SPG2612290001",
+			"]Q1SPG-261229-0001",
+		]) {
+			expect(completeOrderCode(text)).toBe("SPG-261229-0001");
+			expect(parsePosOrderCode(text)).toEqual({ name: "SPG-261229-0001", payload: null });
+		}
+	});
+
+	it("refuses incomplete codes and other text", () => {
+		for (const text of ["SPG-261229-00", "SPG-2612", "8991234567890", "SPG Rina", "", null]) {
+			expect(completeOrderCode(text)).toBe("");
+		}
 	});
 });

@@ -266,3 +266,49 @@ describe("SpgOrdersPage", () => {
 		expect(w.emitted("edit-order")).toEqual([["SPO-000002-1"]])
 	})
 })
+
+describe("Daftar barang pesanan", () => {
+	const item = (name, extra = {}) => ({
+		name, item_code: name, item_name: `Barang ${name}`, qty: 2, uom: "Pcs", rate: 1000, amount: 2000, company: "MAJU JAYA PT", ...extra,
+	})
+	const items = [
+		item("A"),
+		item("T", { addon_parent_key: "k1", addon_group: "Tinta Propan", item_name: "Jasa" }),
+		item("B", { company: "BUANA, CV", kurang_stok: 1, keterangan: "warna biru" }),
+		item("C", { is_free_item: 1, amount: 0 }),
+		item("D"),
+	]
+
+	it("is shown read-only on every waiting order, also before approval", async () => {
+		orders = [order("SPG-1", { items, approval_status: "Pending" })]
+		const w = await mountPage()
+		const box = w.find("[data-test='order-items']")
+		expect(box.text()).toContain("Daftar barang (4)")
+		expect(box.text()).toContain("+ Tinta Propan")
+		expect(box.text()).toContain("Stok kurang")
+		expect(box.text()).toContain("warna biru")
+		expect(box.text()).toContain("Gratis")
+		expect(box.text()).toContain("CV")
+		expect(box.find("input").exists()).toBe(false)
+		expect(w.findAll("[data-test='order-item']")).toHaveLength(4)
+		await w.find("[data-action='semua-barang']").trigger("click")
+		expect(w.findAll("[data-test='order-item']")).toHaveLength(5)
+	})
+
+	it("is left out when the server sends no items", async () => {
+		const w = await mountPage()
+		expect(w.find("[data-test='order-items']").exists()).toBe(false)
+	})
+
+	it("is shown in the desktop dialog too", async () => {
+		orders = [order("SPG-1", { items: [item("A")] })]
+		const w = mount(SpgOrdersDialog, {
+			props: { modelValue: false },
+			global: { mocks: { __: globalThis.__ } },
+		})
+		await w.setProps({ modelValue: true })
+		await flushPromises()
+		expect(w.find("[data-test='order-items']").text()).toContain("Barang A")
+		expect(w.find("[data-action='semua-barang']").exists()).toBe(false)
+	})
+})

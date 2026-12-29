@@ -114,3 +114,35 @@ describe("SpgQueueDialog (Ambil Pesanan SPG)", () => {
 		expect(w.emitted("load-order")[0]).toEqual(["SPO-000001-1"]);
 	});
 });
+
+describe("SpgQueueDialog: QR scanned into the search box", () => {
+	beforeEach(() => call.mockReset());
+
+	it("loads the order after the scan, also one that is not in this cashier's list", async () => {
+		const w = await mountDialog();
+		const search = w.find("[data-test='queue-search']");
+		await search.setValue("SPG-261229-0001");
+		await new Promise((done) => setTimeout(done, 300));
+		expect(w.emitted("load-order")).toEqual([["SPG-261229-0001"]]);
+		expect(search.element.value).toBe("");
+	});
+
+	it("loads once when the scanner sends Enter", async () => {
+		const w = await mountDialog();
+		const search = w.find("[data-test='queue-search']");
+		await search.setValue("SPG-261229-0001");
+		await search.trigger("keydown", { key: "Enter" });
+		await new Promise((done) => setTimeout(done, 300));
+		expect(w.emitted("load-order")).toHaveLength(1);
+	});
+
+	it("only filters on names and incomplete codes", async () => {
+		const w = await mountDialog();
+		const search = w.find("[data-test='queue-search']");
+		await search.setValue("sari");
+		await search.trigger("keydown", { key: "Enter" });
+		await search.setValue("SPG-261229-00");
+		await new Promise((done) => setTimeout(done, 300));
+		expect(w.emitted("load-order")).toBeUndefined();
+	});
+});

@@ -80,6 +80,7 @@
 						>
 							{{ order.rejection_reason }}
 						</p>
+						<SpgOrderItems :items="order.items" :currency="currency" />
 						<SpgTransferInfo :order-name="order.name" :currency="currency" :pos-profile="posProfile" />
 					</article>
 				</div>
@@ -91,6 +92,7 @@
 <script setup>
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue";
 import SpgTransferInfo from "@/components/sale/SpgTransferInfo.vue";
+import SpgOrderItems from "@/components/sale/SpgOrderItems.vue";
 import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue";
 import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";

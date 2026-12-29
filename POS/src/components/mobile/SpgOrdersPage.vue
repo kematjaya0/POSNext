@@ -72,7 +72,7 @@
 
 			<div
 				v-if="qrOf(order)"
-				class="mx-auto mt-3 w-48 max-w-full rounded-lg border border-gray-200 bg-white p-2"
+				class="mx-auto mt-3 w-full max-w-[300px] rounded-lg border border-gray-200 bg-white p-2"
 				data-test="order-qr"
 				v-html="qrOf(order)"
 			/>
@@ -88,6 +88,7 @@
 					{{ __("Ketik kode ini di pencarian pesanan kasir bila kamera bermasalah") }}
 				</p>
 			</div>
+			<SpgOrderItems :items="order.items" :currency="currency" />
 			<!-- One nota per company, paid separately -->
 			<SpgCompanyTotals
 				v-if="qrOf(order) && detailOf(order)?.parts?.length"
@@ -151,6 +152,7 @@ import ConfirmSheet from "@/components/mobile/ConfirmSheet.vue"
 import MobileSpinner from "@/components/mobile/MobileSpinner.vue"
 import SkeletonBlock from "@/components/mobile/SkeletonBlock.vue"
 import SpgCompanyTotals from "@/components/sale/SpgCompanyTotals.vue"
+import SpgOrderItems from "@/components/sale/SpgOrderItems.vue"
 import SpgOrderApprovalBadge from "@/components/sale/SpgOrderApprovalBadge.vue"
 import SpgFakturStatus from "@/components/sale/SpgFakturStatus.vue"
 import SpgTransferInfo from "@/components/sale/SpgTransferInfo.vue"

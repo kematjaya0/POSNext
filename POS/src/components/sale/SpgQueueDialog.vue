@@ -31,6 +31,7 @@
 							class="h-11 w-full rounded-lg border border-gray-300 bg-white ps-9 pe-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
 							:placeholder="__('Cari nama pelanggan, nama SPG, atau nomor pesanan')"
 							:aria-label="__('Cari pesanan')"
+							@keydown.enter.prevent="loadScanned"
 						/>
 					</div>
 					<div class="flex shrink-0 items-center gap-2">
@@ -263,8 +264,9 @@ import { confirmAction } from "@/composables/useConfirm";
 import { useToast } from "@/composables/useToast";
 import { call } from "@/utils/apiWrapper";
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency";
+import { completeOrderCode } from "@/utils/posOrderCode";
 import { Button, Dialog, FeatherIcon } from "frappe-ui";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 
 /**
  * Cashier: Pending SPG orders (nextend POS Order) addressed to this cashier's shift.
@@ -308,7 +310,9 @@ const visibleOrders = computed(() => {
 	const text = query.value.trim().toLowerCase();
 	if (!text) return orders.value;
 	// An order code typed with spaces ("spg 261215 0001") still finds the order
-	const code = text.replace(/^(spg|spo)[\s_-]+(\d{6})[\s_-]+(\d+)$/, "$1-$2-$3");
+	const code =
+		completeOrderCode(text).toLowerCase() ||
+		text.replace(/^(spg|spo)[\s_-]+(\d{6})[\s_-]+(\d+)$/, "$1-$2-$3");
 	return orders.value.filter((order) =>
 		[order.customer_name, order.customer, order.spg_name, order.name].some((field) => {
 			const value = String(field || "").toLowerCase();
@@ -316,6 +320,29 @@ const visibleOrders = computed(() => {
 		})
 	);
 });
+
+// This box has the focus while the dialog is open, so a scanned QR lands here: a complete
+// order code is loaded like "Proses". An order for another cashier's shift is not in the
+// list; the server decides whether this cashier may open it.
+const SCAN_PAUSE_MS = 250;
+let scanTimer = null;
+
+function loadScanned() {
+	clearTimeout(scanTimer);
+	const code = completeOrderCode(query.value);
+	if (!code || !show.value || props.offline) return;
+	query.value = "";
+	const listed = orders.value.find(
+		(order) => order.name === code || order.orders?.includes(code)
+	);
+	emit("load-order", listed?.name || code);
+}
+
+watch(query, (text) => {
+	clearTimeout(scanTimer);
+	if (completeOrderCode(text)) scanTimer = setTimeout(loadScanned, SCAN_PAUSE_MS);
+});
+onUnmounted(() => clearTimeout(scanTimer));
 
 // Only for the badge colour: PT blue, CV violet.
 const jenisCompany = (company) => (/(^|[\s,])CV\b/i.test(company || "") ? "CV" : "PT");

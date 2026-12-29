@@ -293,7 +293,30 @@ describe("Bayar step: jam transfer", () => {
 		}
 	});
 
-	it("plain QRIS / debit rows do not show Jam transfer", async () => {
+	it("shows pemilik rekening, tanggal transfer, jam, and proof, and sends the edits", async () => {
+		const w = await open();
+		await add(w, "transfer");
+		const senders = w.findAll("[data-test='pay-sender']");
+		const dates = w.findAll("[data-test='pay-date']");
+		expect(senders).toHaveLength(2);
+		expect(senders[0].attributes("placeholder")).toBe("Budi");
+		expect(dates.map((input) => input.element.value)).toEqual(["2026-12-18", "2026-12-18"]);
+		expect(w.findAll("[data-test='pay-jam']")).toHaveLength(2);
+		const proofs = w.findAll("[data-test='pay-proof']");
+		expect(proofs).toHaveLength(2);
+		expect(proofs[0].text()).toBe("Foto bukti");
+
+		await senders[0].setValue("Siti");
+		await dates[0].setValue("2026-12-17");
+		await w.findAll("[data-test='pay-jam']")[0].setValue("10:30");
+		await t(w, "pay-complete").trigger("click");
+		await flushPromises();
+		const entries = JSON.parse(w.emitted("payment-completed")[0][0].transfer.nextend_transfer_per_tujuan);
+		expect(entries[0]).toMatchObject({ pengirim: "Siti", tanggal: "2026-12-17", jam: "10:30" });
+		expect(entries[1]).toMatchObject({ pengirim: "Budi", tanggal: "2026-12-18" });
+	});
+
+	it("plain QRIS / debit rows do not show transfer details", async () => {
 		const w = await open({ setup: SETUP_RUTE });
 		await add(w, "qris");
 		expect(w.find("[data-test='pay-jam']").exists()).toBe(false);
@@ -305,6 +328,8 @@ describe("Bayar step: jam transfer", () => {
 			if (row.attributes("data-kind") !== "transfer") continue;
 			const isPlain = row.find("[data-test='pay-plain-text']").exists();
 			expect(row.find("[data-test='pay-jam']").exists()).toBe(!isPlain);
+			expect(row.find("[data-test='pay-sender']").exists()).toBe(!isPlain);
+			expect(row.find("[data-test='pay-date']").exists()).toBe(!isPlain);
 		}
 	});
 });

@@ -677,3 +677,52 @@ describe("stock no warehouse has (short)", () => {
 		expect(chunksOf(rows, { orderMode: true, orderCompanyOf: () => "BISC CV" })).toEqual([[[CV, 7, 2]]]);
 	});
 });
+
+describe("previewSaleSplit: gudang di luar cabang", () => {
+	const branch = {
+		...scope,
+		companyByWarehouse: {
+			"UTAMA - MJP": { company: "MJP PT", abbr: "MJP", is_pkp: 1 },
+			"UTAMA - BISC": { company: "BISC CV", abbr: "BISC", is_pkp: 0 },
+		},
+	};
+	const locked = (chunks) =>
+		row({
+			uom: "Sak",
+			warehouse: chunks[0].warehouse,
+			pos_order_row: "r1",
+			pos_order_chunks: chunks,
+		});
+	const groupsOf = (chunk, allocation = null) =>
+		previewSaleSplit(
+			[allocation ? row({ warehouse: "JAUH", warehouse_manual: true }) : locked([chunk])],
+			branch,
+			stockOf,
+			{ allocation }
+		).groups;
+
+	it("melengkapi abbr dan is_pkp dari company chunk", () => {
+		expect(groupsOf({ warehouse: "JAUH", qty: 1, company: "BISC CV" })).toEqual([
+			{ company: "BISC CV", abbr: "BISC", is_pkp: 0, amount: 100 },
+		]);
+	});
+
+	it("memberi is_pkp pada alokasi server untuk gudang luar cabang", () => {
+		const chunk = { warehouse: "JAUH", qty: 1, company: "BISC CV", abbr: "BISC" };
+		expect(groupsOf(chunk, [[chunk]])).toEqual([
+			{ company: "BISC CV", abbr: "BISC", is_pkp: 0, amount: 100 },
+		]);
+	});
+
+	it("tetap memakai company chunk yang tidak ada di cabang", () => {
+		expect(groupsOf({ warehouse: "JAUH", qty: 1, company: "LAIN CV" })).toEqual([
+			{ company: "LAIN CV", abbr: "", amount: 100 },
+		]);
+	});
+
+	it("pesanan lama tanpa company tetap masuk company sesi", () => {
+		expect(groupsOf({ warehouse: "JAUH", qty: 1 })).toEqual([
+			{ company: "MJP PT", abbr: "MJP", amount: 100 },
+		]);
+	});
+});

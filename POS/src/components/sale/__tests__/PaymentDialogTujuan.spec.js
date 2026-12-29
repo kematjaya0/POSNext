@@ -72,6 +72,8 @@ vi.mock("@/stores/posSettings", async (original) => {
 });
 
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
+import { groupPosOrderRows } from "@/utils/posOrderLines";
+import { previewSaleSplit } from "@/utils/saleSplit";
 
 const t = (w, name) => w.find(`[data-test="${name}"]`);
 const rows = (w) => w.findAll("[data-test='pay-row']");
@@ -205,6 +207,98 @@ describe("where a non-cash payment may go", () => {
 		await flushPromises();
 		expect(disabled(w)).toBe(true);
 		expect(w.text()).toContain("Transfer BCA belum punya rekening PT Contoh");
+	});
+});
+
+describe("the accounts follow the notas of the sale", () => {
+	const PT = "PT Contoh";
+	const CV = "CV Contoh";
+	const NOMOR = { [PT]: "111", [CV]: "222" };
+	const group = (company, amount) => ({ company, abbr: company.slice(0, 2), amount, is_pkp: company === PT ? 1 : 0 });
+	const jual = (company, saleGroups, extra = {}) =>
+		open({
+			split: false,
+			setup: SETUP_RUTE,
+			props: { company, saleGroups, grandTotal: 50000, subtotal: 50000 },
+			...extra,
+		});
+	const only = (w, company) => {
+		const other = company === PT ? CV : PT;
+		expect(rows(w)).toHaveLength(1);
+		expect(rows(w)[0].text()).toContain(company);
+		expect(rows(w)[0].text()).not.toContain(other);
+	};
+	const pay = async (w) => {
+		await complete(w).trigger("click");
+		await flushPromises();
+		return tujuan(w).map((e) => [e.company, e.amount]);
+	};
+
+	describe.each([
+		[PT, PT],
+		[PT, CV],
+		[CV, PT],
+		[CV, CV],
+	])("cashier of %s, one nota of %s", (session, nota) => {
+		it("transfer: only that company's account", async () => {
+			const w = await jual(session, [group(nota, 50000)]);
+			await add(w, "transfer");
+			only(w, nota);
+			expect(rows(w)[0].text()).toContain(`BCA ${NOMOR[nota]}`);
+			expect(await pay(w)).toEqual([[nota, 50000]]);
+		});
+
+		it("debit: only that company's account", async () => {
+			const w = await jual(session, [group(nota, 50000)]);
+			await add(w, "debit");
+			only(w, nota);
+			expect(await pay(w)).toEqual([[nota, 50000]]);
+		});
+
+		it("phone: an amount typed on the keypad goes to that account only", async () => {
+			const w = await jual(session, [group(nota, 50000)], { phone: true });
+			w.vm.paymentEntries.push({ mode_of_payment: "Transfer BCA", amount: 50000, type: "Bank" });
+			await flushPromises();
+			const accounts = w.findAll("[data-test='transfer-row']").map((r) => r.text());
+			expect(accounts).toHaveLength(1);
+			expect(accounts[0]).toContain(NOMOR[nota]);
+			expect(accounts[0]).not.toContain(NOMOR[nota === PT ? CV : PT]);
+		});
+	});
+
+	it("both accounts only when the sale becomes a PT and a CV nota", async () => {
+		const w = await jual(PT, [group(PT, 30000), group(CV, 20000)]);
+		await add(w, "transfer");
+		expect(rows(w).map((r) => r.text().match(/BCA (\d+)/)[1])).toEqual(["111", "222"]);
+		expect(await pay(w)).toEqual([
+			[PT, 30000],
+			[CV, 20000],
+		]);
+	});
+
+	it("SPG order of CV goods from outside the branch, cashier of the PT: the CV account only", async () => {
+		const scope = {
+			native: "Toko - PT",
+			company: PT,
+			companyByWarehouse: {
+				"Toko - PT": { company: PT, abbr: "PT", is_pkp: 1 },
+				"Toko - CV": { company: CV, abbr: "CV", is_pkp: 0 },
+			},
+		};
+		const lines = groupPosOrderRows([
+			{ line_id: "a", item_code: "COR", uom: "Sak", qty: 1, warehouse: "Jauh - CV", company: CV },
+			{ line_id: "b", item_code: "KAIN", uom: "Sak", qty: 1, warehouse: "Toko - CV", company: CV },
+		]).map((line, i) => ({
+			...line,
+			quantity: line.qty,
+			amount: [38000, 12000][i],
+			pos_order_row: true,
+			pos_order_chunks: line.chunks,
+		}));
+		const w = await jual(PT, previewSaleSplit(lines, scope, () => ({})).groups);
+		await add(w, "transfer");
+		only(w, CV);
+		expect(await pay(w)).toEqual([[CV, 50000]]);
 	});
 });
 

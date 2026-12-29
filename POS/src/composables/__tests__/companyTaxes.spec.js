@@ -24,6 +24,7 @@ vi.mock("@/utils/itemAddons", () => ({ getAddonCarrierItem: () => "ADDON-TINTING
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
 import { useInvoice } from "@/composables/useInvoice";
+import { previewSaleSplit, saleRowKey } from "@/utils/saleSplit";
 
 function row(item_code, price, quantity = 1) {
 	return {
@@ -117,6 +118,33 @@ describe("tax per company", () => {
 
 		expect(invoice.addedTax.value).toBe(12100);
 		expect(invoice.grandTotal.value).toBe(122100);
+	});
+
+	it("pesanan SPG dari gudang CV di luar cabang tidak kena PPN PT", async () => {
+		const scope = {
+			native: "Toko - PTU",
+			company: PT,
+			companyByWarehouse: {
+				"Toko - PTU": { company: PT, abbr: "PTU", is_pkp: 1 },
+				"Toko - CVU": { company: CV, abbr: "CVU", is_pkp: 0 },
+			},
+		};
+		companyTaxes = { company: PT, taxes: { [PT]: [ppn(1)], [CV]: [] } };
+		invoice.loadPosOrder({
+			name: "SPO-UJI",
+			items: [
+				{ item_code: "COR", qty: 1, uom: "Sak", warehouse: "Jauh - CVU", company: CV,
+					price_list_rate: 38000, rate: 38000 },
+			],
+		});
+		const split = previewSaleSplit(invoice.invoiceItems.value, scope, () => ({}));
+		invoice.setTaxChunks((item) => split.rows.get(saleRowKey(item)));
+		await invoice.loadTaxRules("Kasir");
+
+		expect(invoice.totalTax.value).toBe(0);
+		expect(invoice.grandTotal.value).toBe(38000);
+		expect(invoice.invoiceItems.value[0].amount).toBe(38000);
+		expect(invoice.invoiceItems.value[0].tax_amount).toBe(0);
 	});
 
 	it("shows the share of each company in a split sale", async () => {

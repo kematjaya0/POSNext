@@ -8,6 +8,7 @@ vi.mock("@/utils/offline/db", () => ({ db: {} }));
 globalThis.__ = (s, args = []) => String(s).replace(/\{(\d+)\}/g, (_, i) => args[i]);
 
 import { useInvoice } from "@/composables/useInvoice";
+import { previewSaleSplit } from "@/utils/saleSplit";
 
 // SPG order: base row with promo discount, tinted open price row split over two
 // warehouses, promo free item.
@@ -250,5 +251,78 @@ describe("loadPosOrder: gudang pilihan per baris", () => {
 	it("an order without the field loads as before", () => {
 		const items = [line("L1", "A", { kurang_stok: 1 })];
 		expect(summary(load({ name: "SPO-1", items }))).toEqual([["A", 1, false]]);
+	});
+});
+
+describe("loadPosOrder: gudang di luar cabang milik company lain", () => {
+	const BRANCH = {
+		native: "Toko - PTU",
+		company: "PT Uji",
+		companyByWarehouse: {
+			"Toko - PTU": { company: "PT Uji", abbr: "PTU", is_pkp: 1 },
+			"Toko - CVU": { company: "CV Uji", abbr: "CVU", is_pkp: 0 },
+		},
+	};
+	const orderRow = (item_code, warehouse, company, price, extra = {}) => ({
+		line_id: item_code,
+		item_code,
+		qty: 1,
+		uom: "Sak",
+		warehouse,
+		...(company ? { company } : {}),
+		price_list_rate: price,
+		rate: price,
+		...extra,
+	});
+	const OUT = orderRow("COR", "Jauh - CVU", "CV Uji", 38000);
+	const IN = orderRow("PAKU", "Toko - CVU", "CV Uji", 12000);
+
+	let invoice;
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		invoice = useInvoice();
+	});
+
+	const split = (items) => {
+		invoice.loadPosOrder({ name: "SPO-UJI", items });
+		return previewSaleSplit(invoice.invoiceItems.value, BRANCH, () => ({}));
+	};
+
+	it.each([
+		["luar cabang dulu", [OUT, IN]],
+		["cabang dulu", [IN, OUT]],
+	])("satu grup CV (%s)", (_, items) => {
+		expect(split(items).groups).toEqual([
+			{ company: "CV Uji", abbr: "CVU", is_pkp: 0, amount: 50000 },
+		]);
+	});
+
+	it("campuran PT + CV tetap dua grup", () => {
+		const pt = orderRow("PAKU", "Toko - PTU", "PT Uji", 12000);
+		expect(split([OUT, pt]).groups).toEqual([
+			{ company: "PT Uji", abbr: "PTU", is_pkp: 1, amount: 12000 },
+			{ company: "CV Uji", abbr: "CVU", is_pkp: 0, amount: 38000 },
+		]);
+	});
+
+	it("satu baris terpecah ke gudang luar CV dan gudang cabang PT", () => {
+		const result = split([
+			orderRow("COR", "Toko - PTU", "PT Uji", 10000, { qty: 2 }),
+			orderRow("COR", "Jauh - CVU", "CV Uji", 10000, { qty: 3 }),
+		]);
+		expect(result.groups).toEqual([
+			{ company: "PT Uji", abbr: "PTU", is_pkp: 1, amount: 20000 },
+			{ company: "CV Uji", abbr: "CVU", is_pkp: 0, amount: 30000 },
+		]);
+	});
+
+	it("data ke server tidak memuat company dari chunk", () => {
+		split([
+			orderRow("COR", "Toko - PTU", "PT Uji", 10000),
+			orderRow("COR", "Jauh - CVU", "CV Uji", 10000),
+		]);
+		const sent = invoice.formatItemsForSubmission(invoice.invoiceItems.value);
+		expect(sent).toHaveLength(2);
+		expect(sent.some((r) => "company" in r)).toBe(false);
 	});
 });

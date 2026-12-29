@@ -301,8 +301,13 @@ export function previewSaleSplit(
 		// Add ons bill with the row's first chunk, as on the server.
 		const addons = (row.addons || []).reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
 		const withCompany = chunks.map((chunk, index) => {
+			// Outside the branch: the chunk's own company, with that company's branch info
 			const info = companyByWarehouse[chunk.warehouse] ||
-				(chunk.company && { company: chunk.company, abbr: chunk.abbr || "" }) || {
+				(chunk.company &&
+					(Object.values(companyByWarehouse).find((b) => b.company === chunk.company) || {
+						company: chunk.company,
+						abbr: chunk.abbr || "",
+					})) || {
 					company: scope.company,
 					abbr: companyByWarehouse[scope.native]?.abbr || "",
 				};

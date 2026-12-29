@@ -11,6 +11,7 @@ const lineKey = (row) => `${row.line_id}|${itemKey(row)}`;
 
 const chunkOf = (row, qty, discount) => ({
 	warehouse: row.warehouse,
+	...(row.company ? { company: row.company } : {}),
 	qty,
 	...(discount ? { discount_amount: discount } : {}),
 });
@@ -23,7 +24,7 @@ const chunkOf = (row, qty, discount) => ({
  * marked `tanpa_tinta` (a plain can of an item also sold tinted).
  *
  * @returns {Array<Object>} the first row of each line with summed `qty` and
- *   `discount_amount`, plus `chunks` ([{ warehouse, qty }])
+ *   `discount_amount`, plus `chunks` ([{ warehouse, company?, qty, discount_amount? }])
  */
 export function groupPosOrderRows(rows, { editable = false } = {}) {
 	const lines = new Map();

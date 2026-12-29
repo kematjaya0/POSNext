@@ -180,3 +180,16 @@ describe("check before loading", () => {
 		expect(groups.map((g) => g.qty)).toEqual([2, 1]);
 	});
 });
+
+describe("chunk membawa company baris pesanan", () => {
+	it("menyertakan company hanya bila baris memilikinya", () => {
+		const [line] = groupPosOrderRows([
+			row("a", 1, "Jauh - CVU", 150000, { company: "CV Uji", uom: "Sak" }),
+			row("a", 2, "Toko - PTU", 150000, { uom: "Sak" }),
+		]);
+		expect(line.chunks).toStrictEqual([
+			{ warehouse: "Jauh - CVU", company: "CV Uji", qty: 1 },
+			{ warehouse: "Toko - PTU", qty: 2 },
+		]);
+	});
+});

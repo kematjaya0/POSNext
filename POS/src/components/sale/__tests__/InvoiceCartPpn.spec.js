@@ -26,6 +26,7 @@ import InvoiceCart from "@/components/sale/InvoiceCart.vue";
 import { usePOSCartStore } from "@/stores/posCart";
 import { useStockStore } from "@/stores/stock";
 import { shiftState } from "@/composables/useShift";
+import { groupPosOrderRows } from "@/utils/posOrderLines";
 
 const PT = "MAJU PT";
 const CV = "BUANA CV";
@@ -167,6 +168,37 @@ describe("InvoiceCart - gudang luar cabang tanpa jawaban server", () => {
 			rows: [row({ warehouse: "Jauh - BISC", pos_order_row: true, pos_order_chunks: chunks })],
 		});
 		expect(w.find("[data-test='ppn-badge']").text()).toBe("NON PPN");
+	});
+});
+
+describe("InvoiceCart - pesanan yang barisnya hanya membawa company", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		api.call = vi.fn(async () => ({}));
+		cart = usePOSCartStore();
+		stockStore = useStockStore();
+		stockStore.getStockByWarehouse = (code) => stock.value[code] || {};
+	});
+
+	it("NON PPN dengan singkatan CV", () => {
+		const [line] = groupPosOrderRows([
+			{ item_code: "A", qty: 1, uom: "Sak", warehouse: "Jauh - BISC", company: CV },
+		]);
+		const w = setup({
+			rows: [
+				row({
+					uom: "Sak",
+					stock_uom: "Sak",
+					warehouse: "Jauh - BISC",
+					pos_order_row: true,
+					pos_order_chunks: line.chunks,
+				}),
+			],
+		});
+		expect(inPanel(w)).toEqual(["NON PPN"]);
+		const part = w.find("[data-test='ppn-part']").text().replace(/\s+/g, " ");
+		expect(part).toMatch(/Jauh.*BISC/);
+		expect(part).not.toContain("Jauh - BISC");
 	});
 });
 

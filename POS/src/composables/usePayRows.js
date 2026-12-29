@@ -98,7 +98,15 @@ export function usePayRows(c) {
 	// -- the kind of a mode of payment ---------------------------------------------------
 	// Real transfers (checked by treasury when flagged) and every other non-cash mode with a
 	// company account: both are rows tied to a company and share the same split of paid amount and change.
-	const realTransferModes = computed(() => new Set(c.transferSetup.value?.modes || []));
+	// The setup lists every transfer mode in the system; a POS profile only offers its own
+	// (e.g. Jember only has "Transfer Bank BCA (JB)", not the generic one).
+	const profileModes = computed(
+		() => new Set((c.paymentMethods.value || []).map((method) => method.mode_of_payment))
+	);
+	const availableTransferModes = computed(() =>
+		(c.transferSetup.value?.modes || []).filter((mode) => profileModes.value.has(mode))
+	);
+	const realTransferModes = computed(() => new Set(availableTransferModes.value));
 	const transferModes = computed(
 		() => new Set([...(c.transferSetup.value?.modes || []), ...(c.transferSetup.value?.rute_modes || [])])
 	);
@@ -129,7 +137,7 @@ export function usePayRows(c) {
 	}
 
 	function modeFor(company) {
-		const modes = c.transferSetup.value?.modes || [];
+		const modes = availableTransferModes.value;
 		if (c.oneModeOnly.value) {
 			const used = c.transferRows.value[0]?.mode || c.paymentEntries.value[0]?.mode_of_payment;
 			if (used && modes.includes(used)) return used;
@@ -137,7 +145,8 @@ export function usePayRows(c) {
 		return (
 			modes.find((mode) => routeCompanies(mode).includes(company)) ||
 			modes.find((mode) => homeFor(mode, company)) ||
-			modes[0]
+			modes[0] ||
+			null
 		);
 	}
 	const accountOf = (mode, company) => c.transferSetup.value?.rekening_mode?.[mode]?.[company] || null;
@@ -261,11 +270,12 @@ export function usePayRows(c) {
 			note.value = "Semua nota sudah tertutup. Kecilkan nominal baris lain dulu.";
 			return;
 		}
-		const modes = c.transferSetup.value?.modes || [];
+		const modes = availableTransferModes.value;
 		if (!modes.length || refusedByOneMode(modeFor(owed[0].id))) return;
 		const add = new Map();
 		for (const nota of owed) {
 			const mode = modeFor(nota.id);
+			if (!mode) return;
 			const home = homeFor(mode, nota.id);
 			if (!home) return refuseNoAccount(mode);
 			const key = JSON.stringify([home, mode]);

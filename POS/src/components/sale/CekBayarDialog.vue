@@ -241,7 +241,14 @@
 					>
 						{{ __("Terbitkan ulang") }}
 					</Button>
-					<Button v-if="keadaan === 'terbit' && cetak.names.length" variant="solid" @click="print">
+					<TombolTandaTerima
+						v-if="keadaan === 'terbit' && cetak.names.length && cetak.doctype === 'Sales Order'"
+						:terpisah="cetak.names.length > 1"
+						:printing="printing"
+						:offline="offline"
+						@print="(mode) => emit('print', cetak.names, cetak.doctype, mode)"
+					/>
+					<Button v-else-if="keadaan === 'terbit' && cetak.names.length" variant="solid" @click="print">
 						<template #prefix><FeatherIcon name="printer" class="h-4 w-4" /></template>
 						{{ __(jenisInfo.cetak) }}
 					</Button>
@@ -265,6 +272,7 @@
  */
 import { draftSoChanged } from "@/utils/draftSo";
 import GantiPembayaranDialog from "@/components/sale/GantiPembayaranDialog.vue";
+import TombolTandaTerima from "@/components/sale/TombolTandaTerima.vue";
 import TransferDestination from "@/components/sale/TransferDestination.vue";
 import { useCekBayar } from "@/composables/useCekBayar";
 import { useToast } from "@/composables/useToast";
@@ -301,6 +309,7 @@ const props = defineProps({
 	posProfile: { type: String, default: "" },
 	currency: { type: String, default: "IDR" },
 	offline: { type: Boolean, default: false },
+	printing: Boolean,
 	/** Open straight on the replacement payment form (from the waiting list). */
 	startGanti: { type: Boolean, default: false },
 	/** Modes treasury must check (get_kasir_setup.perlu_cek), for the hint only. */

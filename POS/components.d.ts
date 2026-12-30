@@ -144,6 +144,7 @@ declare module 'vue' {
     TintingDialog: typeof import('./src/components/sale/TintingDialog.vue')['default']
     Toast: typeof import('./src/components/common/Toast.vue')['default']
     ToggleSwitch: typeof import('./src/components/sale/ToggleSwitch.vue')['default']
+    TombolTandaTerima: typeof import('./src/components/sale/TombolTandaTerima.vue')['default']
     TopProgress: typeof import('./src/components/mobile/TopProgress.vue')['default']
     TransaksiMenungguDialog: typeof import('./src/components/sale/TransaksiMenungguDialog.vue')['default']
     TransferDestination: typeof import('./src/components/sale/TransferDestination.vue')['default']

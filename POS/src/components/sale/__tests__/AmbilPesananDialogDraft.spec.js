@@ -244,3 +244,75 @@ describe("Sales Order dialog: belum dibayar", () => {
 		expect(t(w, "draft-lunas").exists()).toBe(false);
 	});
 });
+
+describe("Sales Order dialog: tanda terima", () => {
+	const soLunas = (companies) =>
+		companies.map((company, i) => ({ name: `SO-${i}`, company, docstatus: 1 }));
+	const button = (w, label) => w.findAll("button").find((b) => b.text() === label);
+
+	it("PT+CV: two choices, the panel stays open, and the sale is reported for auto print", async () => {
+		jawaban = { ...jawaban, orders: soLunas(["PT Contoh", "CV Contoh"]) };
+		const w = await open();
+		await pay(w);
+		expect(w.emitted("order-paid")[0]).toEqual([["SO-0", "SO-1"]]);
+		expect(button(w, "Cetak tanda terima")).toBeUndefined();
+		await button(w, "Cetak gabungan").trigger("click");
+		await button(w, "Cetak terpisah").trigger("click");
+		expect(w.emitted("print-order")).toEqual([
+			[["SO-0", "SO-1"], "gabungan"],
+			[["SO-0", "SO-1"], "terpisah"],
+		]);
+		expect(t(w, "draft-lunas").exists()).toBe(true);
+	});
+
+	it("one company: a single button", async () => {
+		jawaban = { ...jawaban, orders: soLunas(["PT Contoh"]) };
+		const w = await open();
+		await pay(w);
+		expect(button(w, "Cetak gabungan")).toBeUndefined();
+		await button(w, "Cetak tanda terima").trigger("click");
+		expect(w.emitted("print-order")[0]).toEqual([["SO-0"], "gabungan"]);
+	});
+
+	it("offline or printing: disabled, with the reason beside the buttons", async () => {
+		jawaban = { ...jawaban, orders: soLunas(["PT Contoh"]) };
+		const w = await open();
+		await pay(w);
+		await w.setProps({ offline: true });
+		expect(button(w, "Cetak tanda terima").attributes("disabled")).toBeDefined();
+		expect(t(w, "tanda-terima-alasan").text()).toContain("offline");
+		await w.setProps({ offline: false, printing: true });
+		expect(button(w, "Cetak tanda terima").attributes("disabled")).toBeDefined();
+		expect(t(w, "tanda-terima-alasan").text()).toContain("Sedang menyiapkan");
+	});
+
+	it("an unissued result is not reported for auto print", async () => {
+		jawaban = { ...jawaban, orders: [{ name: "SO-0", company: "PT Contoh", docstatus: 0 }] };
+		const w = await open();
+		await pay(w);
+		expect(w.emitted("order-paid")).toBeUndefined();
+	});
+
+	it("reprint from the order detail, only once money was taken", async () => {
+		const grup = (uang_muka) => ({
+			kode_grup: "SOG5",
+			orders: [
+				{ name: "SO-PT", company: "PT Contoh", total: 100, uang_muka, sisa: 100 - uang_muka, items: [] },
+				{ name: "SO-CV", company: "CV Contoh", total: 100, uang_muka, sisa: 100 - uang_muka, items: [] },
+			],
+		});
+		let data = grup(50);
+		call.mockImplementation(async (method) => (method.endsWith("get_pesanan_grup") ? data : []));
+		const w = await open({ initialKode: "SOG5" });
+		await button(w, "Cetak terpisah").trigger("click");
+		expect(w.emitted("print-order")[0]).toEqual([["SO-PT", "SO-CV"], "terpisah"]);
+
+		data = grup(0);
+		const belum = await open({ initialKode: "SOG5" });
+		expect(button(belum, "Cetak gabungan")).toBeUndefined();
+
+		data = grup(50);
+		const spg = await open({ initialKode: "SOG5", drafts: false, tanpaBayar: true });
+		expect(button(spg, "Cetak gabungan")).toBeUndefined();
+	});
+});

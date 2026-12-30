@@ -265,7 +265,7 @@ describe("CekBayarDialog", () => {
 		expect(wrapper.find("[data-test=cek-dibayar]").text()).toContain("Rp 1.400.000");
 		expect(text).not.toContain("DP");
 		expect(text).toContain("tanda terima pesanan belum bisa dicetak");
-		expect(button(wrapper, "Cetak pesanan")).toBeUndefined();
+		expect(button(wrapper, "Cetak gabungan")).toBeUndefined();
 	});
 
 	it("prints the orders once issued and acts on them as Sales Order", async () => {
@@ -276,8 +276,14 @@ describe("CekBayarDialog", () => {
 		await flushPromises();
 		expect(call).toHaveBeenCalledWith("nextend.cek_bayar.status_cek", { invoice: "SO-PT-1", doctype: "Sales Order" });
 		expect(wrapper.text()).toContain("Transfer diterima, pesanan terbit");
-		await button(wrapper, "Cetak pesanan").trigger("click");
-		expect(wrapper.emitted("print")[0]).toEqual([["SO-PT-1", "SO-CV-1"], "Sales Order"]);
+		await button(wrapper, "Cetak gabungan").trigger("click");
+		await button(wrapper, "Cetak terpisah").trigger("click");
+		expect(wrapper.emitted("print")).toEqual([
+			[["SO-PT-1", "SO-CV-1"], "Sales Order", "gabungan"],
+			[["SO-PT-1", "SO-CV-1"], "Sales Order", "terpisah"],
+		]);
+		await wrapper.setProps({ offline: true });
+		expect(button(wrapper, "Cetak gabungan").attributes("disabled")).toBeDefined();
 	});
 
 	it("replaces a rejected order payment with one mode, paid in full", async () => {

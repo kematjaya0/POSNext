@@ -1280,6 +1280,9 @@
 				@menunggu="handleMenungguBaru"
 				@approval="handlePengirimanDitahan"
 				@print-invoice="(name) => handlePrintInvoice({ name })"
+				:printing="printingInvoices"
+				@print-order="(names, mode) => printInvoices(names, { doctype: 'Sales Order', mode })"
+				@order-paid="cetakPesananOtomatis"
 			/>
 			<TerimaTransferDialog
 				v-model="showTerimaTransferDialog"
@@ -1371,7 +1374,8 @@
 				:perlu-cek="perluCekModes"
 				@changed="handleCekChanged"
 				@cancelled="loadMenunggu"
-				@print="(names, doctype) => printInvoices(names, { doctype })"
+				:printing="printingInvoices"
+				@print="(names, doctype, mode) => printInvoices(names, { doctype, mode })"
 				@open-list="showCekDialog = false; bukaMenunggu()"
 			/>
 			<TransaksiMenungguDialog
@@ -1821,7 +1825,18 @@
 						<Button variant="subtle" @click="uiStore.showSuccessDialog = false">
 							{{ __("Close") }}
 						</Button>
+						<TombolTandaTerima
+							v-if="successIsOrder"
+							:terpisah="uiStore.lastInvoiceNames.length > 1"
+							:printing="printingInvoices"
+							:offline="offlineStore.isOffline"
+							@print="
+								(mode) =>
+									printInvoices(uiStore.lastInvoiceNames, { doctype: 'Sales Order', mode })
+							"
+						/>
 						<Button
+							v-else
 							variant="solid"
 							theme="blue"
 							:loading="printingInvoices"
@@ -1835,7 +1850,7 @@
 								}
 							"
 						>
-							{{ successIsOrder ? __("Cetak Sales Order") : __("Print Invoice") }}
+							{{ __("Print Invoice") }}
 						</Button>
 					</div>
 				</template>
@@ -1940,6 +1955,7 @@ import KasKecilDialog from "@/components/sale/KasKecilDialog.vue";
 import KasKecilPage from "@/components/mobile/kaskecil/KasKecilPage.vue";
 import PanduanDialog from "@/components/sale/PanduanDialog.vue";
 import AmbilPesananDialog from "@/components/sale/AmbilPesananDialog.vue";
+import TombolTandaTerima from "@/components/sale/TombolTandaTerima.vue";
 import DraftSoDaftar from "@/components/so/DraftSoDaftar.vue";
 import { DRAFT_SO, draftInvoice, draftSoChanged, serverMessage } from "@/utils/draftSo";
 import TerimaTransferDialog from "@/components/sale/TerimaTransferDialog.vue";
@@ -2013,6 +2029,8 @@ import {
 	printInvoice,
 	printInvoiceByName,
 	printInvoiceBatch,
+	printOrderReceipts,
+	autoPrintOrderReceipts,
 	printWithSilentFallback,
 } from "@/utils/printInvoice";
 import { qzConnected, connect as qzConnect, disconnect as qzDisconnect } from "@/utils/qzTray";
@@ -2337,6 +2355,7 @@ async function handleApprovalStatus(status) {
 			pindahTunai: transaction?.pindah_tunai,
 		});
 		showSuccess(__("Approval selesai. Sales Order {0} terbit.", [names.join(" + ")]));
+		await cetakPesananOtomatis(names);
 		return;
 	}
 
@@ -5660,7 +5679,10 @@ const successOrderRows = computed(() =>
 	)
 );
 
-async function printInvoices(names, { throwOnError = false, doctype = "Sales Invoice" } = {}) {
+async function printInvoices(
+	names,
+	{ throwOnError = false, doctype = "Sales Invoice", mode = "gabungan" } = {}
+) {
 	if (printingInvoices.value) {
 		if (throwOnError)
 			throw new Error(__("Pencetakan sebelumnya masih berlangsung. Silakan coba lagi."));
@@ -5668,6 +5690,9 @@ async function printInvoices(names, { throwOnError = false, doctype = "Sales Inv
 	}
 	printingInvoices.value = true;
 	try {
+		// Sales Order punya tanda terima sendiri dari server.
+		if (doctype === "Sales Order")
+			return await printOrderReceipts({ names, mode, silent: posSettingsStore.silentPrint });
 		if (names.length === 1)
 			return await handlePrintInvoice({ name: names[0], doctype }, { throwOnError });
 		const result = await printInvoiceBatch(names, { silent: posSettingsStore.silentPrint });
@@ -5675,6 +5700,11 @@ async function printInvoices(names, { throwOnError = false, doctype = "Sales Inv
 		return result;
 	} catch (error) {
 		log.error("Batch print failed:", error);
+		if (doctype === "Sales Order") {
+			if (throwOnError) throw error;
+			showError(serverMessage(error, __("Tanda terima belum tercetak. Silakan cetak lagi.")));
+			return false;
+		}
 		window.frappe?.msgprint({
 			title: __("Cetak nota gagal"),
 			message: __(
@@ -5749,6 +5779,17 @@ function tandaiDicetak(names, doctype = "Sales Invoice") {
 			riwayatRefreshToken.value += 1;
 		})
 		.catch((error) => log.warn("Gagal menandai nota sudah dicetak:", error));
+}
+
+function cetakPesananOtomatis(names) {
+	return autoPrintOrderReceipts(names, {
+		enabled: shiftStore.autoPrintEnabled || posSettingsStore.silentPrint,
+		print: (list) => printInvoices(list, { doctype: "Sales Order", throwOnError: true }),
+		onError: (error) => {
+			log.error("Order receipt auto-print error:", error);
+			showWarning(__("Dokumen sudah terbit. Gunakan tombol Cetak untuk mencoba lagi."));
+		},
+	});
 }
 
 // Centralized print handler - uses printInvoice.js utilities

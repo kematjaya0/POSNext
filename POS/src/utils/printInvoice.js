@@ -549,15 +549,15 @@ export function printInvoiceCustom(invoiceData) {
 // Split-sale printing: prepare every receipt, then dispatch the complete batch.
 // ============================================================================
 
-function batchWindow() {
+function batchWindow(menyiapkan = "semua nota") {
 	const popup = window.open("", "_blank", "width=800,height=600");
 	if (!popup) throw new Error(__("Popup blocked — check your browser settings."));
-	popup.document.write("<!doctype html><html><head><meta charset='utf-8'><title>Menyiapkan nota</title></head><body>Menyiapkan semua nota untuk dicetak…</body></html>");
+	popup.document.write("<!doctype html><html><head><meta charset='utf-8'><title>Menyiapkan cetakan</title></head><body>Menyiapkan " + menyiapkan + " untuk dicetak…</body></html>");
 	popup.document.close();
 	return popup;
 }
 
-function batchDocument(pages, { controls = false } = {}) {
+function batchDocument(pages, { controls = false, label = "nota" } = {}) {
 	const origin = `${window.location.origin}/`;
 	const styles = [...new Set(pages.flatMap((page) => page.styles))].join("\n");
 	const names = pages.map((page) => escapeReceiptText(page.name)).join(" + ");
@@ -573,7 +573,7 @@ function batchDocument(pages, { controls = false } = {}) {
 			}
 		</style>
 	</head><body>
-		${controls ? `<div class="invoice-batch-controls"><div>${pages.length} nota: ${names}</div><button data-batch-print disabled onclick="window.print()">Cetak semua nota</button><button onclick="window.close()">Tutup</button></div>` : ""}
+		${controls ? `<div class="invoice-batch-controls"><div>${pages.length} ${label}: ${names}</div><button data-batch-print disabled onclick="window.print()">Cetak semua ${label}</button><button onclick="window.close()">Tutup</button></div>` : ""}
 		${pages.map((page) => `<section class="invoice-print-page">${page.html}</section>`).join("\n")}
 		${controls ? `<script>${receiptPrintLifecycle}</script>` : ""}
 	</body></html>`;
@@ -644,7 +644,7 @@ async function renderBatchBarcodes(popup, pages) {
 	for (const barcode of barcodes) renderer(barcode);
 }
 
-function printBatchWindow(popup, pages) {
+function printBatchWindow(popup, pages, label) {
 	let closedPoll;
 	return new Promise((resolve, reject) => {
 		if (popup.closed) return reject(new Error(__("Jendela cetak sudah ditutup. Silakan cetak ulang semua nota.")));
@@ -652,7 +652,7 @@ function printBatchWindow(popup, pages) {
 			if (popup.closed) reject(new Error(__("Jendela cetak sudah ditutup. Silakan cetak ulang semua nota.")));
 		}, 250);
 		popup.document.open();
-		popup.document.write(batchDocument(pages, { controls: true }));
+		popup.document.write(batchDocument(pages, { controls: true, label }));
 		popup.onload = async () => {
 			try {
 				await renderBatchBarcodes(popup, pages);
@@ -715,5 +715,72 @@ export async function printInvoiceBatch(invoiceNames, { silent = false } = {}) {
 			popup.document.close();
 		}
 		throw error;
+	}
+}
+
+const ORDER_RECEIPT_METHOD = "nextend.penjualan_grup.tanda_terima.cetak";
+const orderPrints = new Map();
+
+/**
+ * Tanda terima Sales Order (nextend.penjualan_grup.tanda_terima): halamannya jadi di
+ * server. `mode` gabungan = satu halaman PT + CV, terpisah = satu per pesanan. Klik kedua
+ * selagi yang pertama berjalan memakai cetakan yang sama.
+ */
+export function printOrderReceipts({ names = [], kodeGrup = "", mode = "gabungan", silent = false } = {}) {
+	const list = [...new Set(names)].filter(Boolean);
+	if (!kodeGrup && !list.length) {
+		return Promise.reject(new Error(__("Tidak ada Sales Order untuk dicetak.")));
+	}
+	const key = JSON.stringify([kodeGrup || list, mode]);
+	if (!orderPrints.has(key)) {
+		const args = kodeGrup ? { kode_grup: kodeGrup, mode } : { names: JSON.stringify(list), mode };
+		orderPrints.set(key, runOrderPrint(args, silent).finally(() => orderPrints.delete(key)));
+	}
+	return orderPrints.get(key);
+}
+
+async function runOrderPrint(args, silent) {
+	// Jendela dipesan sebelum menunggu server, selagi klik kasir masih berlaku.
+	let popup = silent ? null : batchWindow("tanda terima");
+	try {
+		const result = await call(ORDER_RECEIPT_METHOD, args);
+		const pages = (result?.pages || []).map((page) => ({
+			name: page.name,
+			html: page.html,
+			styles: [`<style>${page.style || ""}</style>`],
+			scripts: [],
+		}));
+		if (!pages.length) throw new Error(__("Tanda terima tidak bisa disiapkan. Silakan coba lagi."));
+		if (silent) {
+			try {
+				await qzPrintHTML(pages.map((page) => batchDocument([page])), undefined, THERMAL_RECEIPT_OPTIONS);
+				return { method: "silent", success: true };
+			} catch (error) {
+				log.warn("Silent order receipt failed, opening a browser print window:", error);
+				popup = batchWindow("tanda terima");
+			}
+		}
+		await printBatchWindow(popup, pages, "tanda terima");
+		return { method: "browser", success: true };
+	} catch (error) {
+		if (popup && !popup.closed) {
+			const pesan = String(error?.messages?.[0] || error?.message || "").replace(/<[^>]*>/g, "");
+			popup.document.open();
+			popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Tanda terima belum tercetak</title></head><body><p>${escapeReceiptText(pesan)}</p></body></html>`);
+			popup.document.close();
+		}
+		throw error;
+	}
+}
+
+/** Cetak otomatis setelah pesanan lunas dan terbit: kegagalan dilaporkan, tidak dilempar. */
+export async function autoPrintOrderReceipts(names, { enabled, print, onError }) {
+	if (!enabled || !names?.length) return false;
+	try {
+		await print(names);
+		return true;
+	} catch (error) {
+		onError(error);
+		return false;
 	}
 }

@@ -16,7 +16,7 @@ import { call } from "@/utils/apiWrapper";
 import { getOfflineReceiptPayload } from "@/utils/offline/offlineReceiptCache";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { printHTML } from "@/utils/qzTray";
-import { buildReceiptHTML, printInvoiceBatch } from "@/utils/printInvoice";
+import { autoPrintOrderReceipts, buildReceiptHTML, printInvoiceBatch, printOrderReceipts } from "@/utils/printInvoice";
 
 const parser = new JSDOM("").window.DOMParser;
 const docs = new Map();
@@ -299,4 +299,97 @@ print(json.dumps({'pages':[unicodedata.normalize('NFKC',p.extract_text()) for p 
 			await context.close();
 		}, 30000);
 	}
+});
+
+describe("tanda terima Sales Order", () => {
+	const METHOD = "nextend.penjualan_grup.tanda_terima.cetak";
+	const page = (name) => ({ name, html: `<div class="receipt">Tanda Terima Sales Order ${name}</div>`, style: ".receipt{}" });
+	let pages;
+	beforeEach(() => {
+		pages = { gabungan: [page("SOG-1")], terpisah: [page("SO-PT"), page("SO-CV")] };
+		call.mockImplementation(async (method, args) => {
+			if (method === METHOD) return { pages: pages[args.mode] };
+			throw new Error(`Unexpected API ${method}`);
+		});
+	});
+	const names = ["SO-PT", "SO-CV"];
+	const printed = () => new parser().parseFromString(finalHTML(), "text/html").querySelectorAll(".invoice-print-page");
+
+	it("gabungan: one page from the server, popup reserved before the request", async () => {
+		const printing = printOrderReceipts({ names, mode: "gabungan" });
+		expect(window.open).toHaveBeenCalledOnce();
+		await expect(printing).resolves.toEqual({ method: "browser", success: true });
+		expect(call).toHaveBeenCalledWith(METHOD, { names: JSON.stringify(names), mode: "gabungan" });
+		expect(printed()).toHaveLength(1);
+		expect(finalHTML()).toContain("<style>.receipt{}</style>");
+		expect(popup.print).toHaveBeenCalledOnce();
+	});
+
+	it("terpisah: one page per order, by group code", async () => {
+		await printOrderReceipts({ kodeGrup: "SOG-1", mode: "terpisah" });
+		expect(call).toHaveBeenCalledWith(METHOD, { kode_grup: "SOG-1", mode: "terpisah" });
+		expect(printed()).toHaveLength(2);
+		expect(popup.print).toHaveBeenCalledOnce();
+	});
+
+	it("single company prints its one page", async () => {
+		pages.gabungan = [page("SO-PT")];
+		await printOrderReceipts({ names: ["SO-PT"] });
+		expect(printed()).toHaveLength(1);
+	});
+
+	it("silent: each page is a thermal QZ record, no popup", async () => {
+		await expect(printOrderReceipts({ names, mode: "terpisah", silent: true })).resolves.toEqual({ method: "silent", success: true });
+		expect(window.open).not.toHaveBeenCalled();
+		const [documents, , options] = printHTML.mock.calls[0];
+		expect(documents).toHaveLength(2);
+		expect(options.scaleContent).toBe(false);
+	});
+
+	it("falls back to the browser window when QZ fails", async () => {
+		printHTML.mockRejectedValueOnce(new Error("QZ unavailable"));
+		await expect(printOrderReceipts({ names, silent: true })).resolves.toEqual({ method: "browser", success: true });
+		expect(popup.print).toHaveBeenCalledOnce();
+	});
+
+	it("popup blocked: asks nothing from the server", async () => {
+		window.open.mockReturnValue(null);
+		await expect(printOrderReceipts({ names })).rejects.toThrow("Popup blocked");
+		expect(call).not.toHaveBeenCalled();
+	});
+
+	it("shows the server's refusal and prints nothing", async () => {
+		const refusal = Object.assign(new Error("ValidationError"), { messages: ["Sales Order <b>SOG-1</b> belum dibayar."] });
+		call.mockRejectedValue(refusal);
+		await expect(printOrderReceipts({ names })).rejects.toBe(refusal);
+		expect(finalHTML()).toContain("Sales Order SOG-1 belum dibayar.");
+		expect(popup.print).not.toHaveBeenCalled();
+		expect(printHTML).not.toHaveBeenCalled();
+	});
+
+	it("a double click prints once", async () => {
+		const first = printOrderReceipts({ names });
+		const second = printOrderReceipts({ names });
+		expect(second).toBe(first);
+		await first;
+		expect(window.open).toHaveBeenCalledOnce();
+		expect(popup.print).toHaveBeenCalledOnce();
+		// Setelah selesai, klik berikutnya mencetak lagi (jendela baru).
+		popup = makePopup();
+		window.open.mockReturnValue(popup);
+		await printOrderReceipts({ names });
+		expect(popup.print).toHaveBeenCalledOnce();
+	});
+
+	it("auto print runs only when it is on, and reports a failure without throwing", async () => {
+		const print = vi.fn().mockResolvedValue();
+		const onError = vi.fn();
+		await expect(autoPrintOrderReceipts(names, { enabled: false, print, onError })).resolves.toBe(false);
+		expect(print).not.toHaveBeenCalled();
+		await expect(autoPrintOrderReceipts(names, { enabled: true, print, onError })).resolves.toBe(true);
+		expect(print).toHaveBeenCalledWith(names);
+		print.mockRejectedValueOnce(new Error("printer mati"));
+		await expect(autoPrintOrderReceipts(names, { enabled: true, print, onError })).resolves.toBe(false);
+		expect(onError).toHaveBeenCalledOnce();
+	});
 });

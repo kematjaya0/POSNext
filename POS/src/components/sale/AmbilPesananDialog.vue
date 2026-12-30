@@ -29,6 +29,12 @@
 							<dd class="font-semibold">{{ baris.nilai }}</dd>
 						</div>
 					</dl>
+					<TombolTandaTerima
+						:terpisah="duaCompany(draftLunas.orders)"
+						:printing="printing"
+						:offline="offline"
+						@print="(mode) => cetakTandaTerima(draftLunas.orders, mode)"
+					/>
 					<div class="flex flex-wrap gap-2">
 						<Button
 							variant="solid"
@@ -348,6 +354,15 @@
 								<SpgFakturStatus :faktur="grup.faktur" />
 							</div>
 						</div>
+
+						<!-- Cetak ulang tanda terima pesanan yang sudah menerima uang -->
+						<TombolTandaTerima
+							v-if="drafts && totalUangMuka > 0"
+							:terpisah="duaCompany(orders)"
+							:printing="printing"
+							:offline="offline"
+							@print="(mode) => cetakTandaTerima(orders, mode)"
+						/>
 
 						<!-- SO from the offline queue that no longer matched on sync (nextend Perlu Dicek) -->
 						<div
@@ -972,6 +987,7 @@
 import DeliveryRouteSelect from "./DeliveryRouteSelect.vue";
 import { isMobileUiActive } from "@/composables/useMotion";
 import { call } from "@/utils/apiWrapper";
+import TombolTandaTerima from "@/components/sale/TombolTandaTerima.vue";
 import { DRAFT_SO, draftSoChanged, serverMessage } from "@/utils/draftSo";
 import { hasilPesananBaris } from "@/utils/hasilPesanan";
 import { formatCurrency as formatCurrencyUtil } from "@/utils/currency";
@@ -996,8 +1012,16 @@ const props = defineProps({
 	// Who may see the unpaid Sales Orders: cashiers, Kepala Toko and Wakil (not SPG).
 	drafts: { type: Boolean, default: true },
 	offline: Boolean,
+	printing: Boolean,
 });
-const emit = defineEmits(["update:modelValue", "print-invoice", "menunggu", "approval"]);
+const emit = defineEmits([
+	"update:modelValue",
+	"print-invoice",
+	"print-order",
+	"order-paid",
+	"menunggu",
+	"approval",
+]);
 const show = computed({
 	get: () => props.modelValue,
 	set: (v) => emit("update:modelValue", v),
@@ -1246,6 +1270,8 @@ async function bayarDraft(paymentData) {
 			emit("menunggu", result);
 		} else {
 			draftLunas.value = result;
+			const terbit = result.orders?.length && result.orders.every((o) => o.docstatus === 1);
+			if (terbit) emit("order-paid", result.orders.map((o) => o.name));
 		}
 	} catch (err) {
 		draftDialog.value?.keepEntries?.();
@@ -1256,6 +1282,12 @@ async function bayarDraft(paymentData) {
 		paying.value = false;
 		draftSoChanged();
 	}
+}
+
+const duaCompany = (rows) => new Set((rows || []).map((row) => row.company)).size > 1;
+
+function cetakTandaTerima(rows, mode) {
+	emit("print-order", rows.map((row) => row.name), mode);
 }
 
 function buatNotaSekarang() {

@@ -38,6 +38,11 @@ describe("mobileStockLine", () => {
 		expect(mobileStockLine(-2).level).toBe("out")
 		expect(mobileStockLine(undefined).level).toBe("out")
 	})
+	it("an empty branch names the stock of other warehouses", () => {
+		expect(mobileStockLine(0, 8)).toEqual({ level: "low", text: "Stok di gudang lain: 8" })
+		expect(mobileStockLine(0, 0.4).text).toBe("Stok habis")
+		expect(mobileStockLine(3, 8).text).toBe("Stok 3 · hampir habis")
+	})
 	it("rounds fractions down like the stock badge", () => {
 		expect(mobileStockLine(24.9).text).toBe("Stok 24")
 	})

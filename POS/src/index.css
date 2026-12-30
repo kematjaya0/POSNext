@@ -418,6 +418,31 @@ body.pos-mobile-ui .items-mobile .items-sort-btn {
 	background: #fff;
 	color: #5f6b78;
 }
+body.pos-mobile-ui .items-mobile .items-m-segment {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 4px;
+	margin: 6px 12px 2px;
+	padding: 4px;
+	border-radius: 14px;
+	background: #eceef1;
+}
+body.pos-mobile-ui .items-mobile .items-m-segment button {
+	min-height: 44px;
+	border-radius: 11px;
+	font-size: 14px;
+	font-weight: 600;
+	color: #36414c;
+	touch-action: manipulation;
+}
+body.pos-mobile-ui .items-mobile .items-m-segment button[aria-pressed="true"] {
+	background: #b83a23;
+	color: #fff;
+}
+body.pos-mobile-ui .items-mobile .items-m-segment button:focus-visible {
+	outline: 2px solid #36414c;
+	outline-offset: 1px;
+}
 body.pos-mobile-ui .items-mobile .items-m-scroll {
 	padding: 4px 12px 12px;
 }

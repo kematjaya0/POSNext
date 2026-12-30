@@ -425,8 +425,14 @@ class OfflineWorkerClient {
 		return this.sendMessage("SAVE_INVOICE", { invoiceData });
 	}
 
-	async searchCachedItems(searchTerm = "", limit = 50, offset = 0, { lookup = true } = {}) {
-		return this.sendMessage("SEARCH_ITEMS", { searchTerm, limit, offset, lookup });
+	// `ready`: only items with stock (the "Ready" option of the item list)
+	async searchCachedItems(
+		searchTerm = "",
+		limit = 50,
+		offset = 0,
+		{ lookup = true, ready = false } = {}
+	) {
+		return this.sendMessage("SEARCH_ITEMS", { searchTerm, limit, offset, lookup, ready });
 	}
 
 	async findCachedItemByBarcode(barcode) {
@@ -438,16 +444,16 @@ class OfflineWorkerClient {
 		return this.sendMessage("DROP_ITEM_INDEX");
 	}
 
-	async searchCachedItemsByGroup(itemGroups = [], limit = 50, offset = 0) {
-		return this.sendMessage("SEARCH_ITEMS_BY_GROUP", { itemGroups, limit, offset });
+	async searchCachedItemsByGroup(itemGroups = [], limit = 50, offset = 0, { ready = false } = {}) {
+		return this.sendMessage("SEARCH_ITEMS_BY_GROUP", { itemGroups, limit, offset, ready });
 	}
 
-	async searchCachedItemsByBrand(brand, limit = 50, offset = 0) {
-		return this.sendMessage("SEARCH_ITEMS_BY_BRAND", { brand, limit, offset });
+	async searchCachedItemsByBrand(brand, limit = 50, offset = 0, { ready = false } = {}) {
+		return this.sendMessage("SEARCH_ITEMS_BY_BRAND", { brand, limit, offset, ready });
 	}
 
-	async countCachedItemsByGroup(itemGroups = []) {
-		return this.sendMessage("COUNT_ITEMS_BY_GROUP", { itemGroups });
+	async countCachedItemsByGroup(itemGroups = [], { ready = false } = {}) {
+		return this.sendMessage("COUNT_ITEMS_BY_GROUP", { itemGroups, ready });
 	}
 
 	async searchCachedCustomers(searchTerm = "", limit = 20) {

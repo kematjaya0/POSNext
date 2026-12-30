@@ -63,7 +63,10 @@
 
 		<!-- Search Bar with Barcode Scanner and View Controls -->
 		<div class="items-search-bar px-1.5 sm:px-3 py-1.5 sm:py-2 bg-white border-b border-gray-200">
-			<div class="flex items-center gap-1 sm:gap-2">
+			<div
+				class="flex items-center gap-1 sm:gap-2"
+				:class="{ 'flex-wrap sm:flex-nowrap': !mobile }"
+			>
 				<!-- Phone (SPG / Kepala Toko): large search field + square scan button -->
 				<template v-if="mobile">
 					<div class="items-m-search relative min-w-0 flex-1">
@@ -328,6 +331,31 @@
 						{{ queueCount }}
 					</span>
 				</button>
+				<!-- Ready / Semua. A narrow screen gives it a row of its own, in orange -->
+				<div
+					v-if="!mobile"
+					role="group"
+					data-test="stock-filter"
+					:aria-label="__('Filter stok barang')"
+					class="order-last flex w-full flex-shrink-0 items-center gap-0.5 rounded-lg bg-gray-100 p-0.5 sm:order-none sm:w-auto"
+				>
+					<button
+						v-for="option in STOCK_FILTERS"
+						:key="option.value"
+						type="button"
+						:data-test="'stock-filter-' + option.value"
+						:aria-pressed="stockFilter === option.value"
+						:class="[
+							'min-h-[44px] flex-1 rounded px-3 text-xs font-semibold touch-manipulation transition-[background-color] duration-75 sm:min-h-0 sm:flex-none sm:py-2',
+							stockFilter === option.value
+								? 'bg-[#B83A23] text-white sm:bg-white sm:text-blue-700 sm:shadow-sm'
+								: 'text-gray-600 hover:bg-gray-200 active:bg-gray-300',
+						]"
+						@click="itemStore.setStockFilter(option.value)"
+					>
+						{{ option.label }}
+					</button>
+				</div>
 				<div
 					v-if="!mobile"
 					class="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5 flex-shrink-0"
@@ -516,9 +544,29 @@
 			</div>
 		</div>
 
+		<!-- Phone: Ready / Semua under the search field -->
+		<div
+			v-if="mobile"
+			class="items-m-segment"
+			role="group"
+			data-test="stock-filter"
+			:aria-label="__('Filter stok barang')"
+		>
+			<button
+				v-for="option in STOCK_FILTERS"
+				:key="option.value"
+				type="button"
+				:data-test="'stock-filter-' + option.value"
+				:aria-pressed="stockFilter === option.value"
+				@click="itemStore.setStockFilter(option.value)"
+			>
+				{{ option.label }}
+			</button>
+		</div>
+
 		<!-- Initial Loading State - Show spinner while fetching items -->
 		<div
-			v-if="!mobile && loading && (!filteredItems || filteredItems.length === 0)"
+			v-if="!mobile && (loading || switching) && (!filteredItems || filteredItems.length === 0)"
 			class="flex-1 flex items-center justify-center p-3"
 		>
 			<div class="text-center py-8">
@@ -531,7 +579,7 @@
 
 		<!-- Empty State - Only show when NOT loading and truly no items -->
 		<div
-			v-else-if="!loading && (!filteredItems || filteredItems.length === 0)"
+			v-else-if="!loading && !switching && (!filteredItems || filteredItems.length === 0)"
 			class="flex-1 flex items-center justify-center p-3"
 		>
 			<div class="text-center py-8">
@@ -548,8 +596,30 @@
 						d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
 					/>
 				</svg>
+				<template v-if="stockFilter === 'ready'">
+					<p class="mt-2 text-xs font-medium text-gray-700 [overflow-wrap:anywhere]" role="status">
+						{{
+							searchTerm
+								? __('Tidak ada barang ready untuk "{0}".', [searchTerm])
+								: __("Tidak ada barang ready.")
+						}}
+					</p>
+					<button
+						type="button"
+						data-test="show-all-items"
+						class="mt-3 min-h-[44px] rounded-lg border px-4 text-sm font-semibold touch-manipulation"
+						:class="
+							mobile
+								? 'border-[#B83A23] text-[#B83A23] active:bg-[#FBEDEA]'
+								: 'border-[#B83A23] text-[#B83A23] sm:border-blue-500 sm:text-blue-700 sm:hover:bg-blue-50'
+						"
+						@click="itemStore.setStockFilter('semua')"
+					>
+						{{ __("Lihat semua barang") }}
+					</button>
+				</template>
 				<p
-					v-if="searchTerm || selectedFilterLabel"
+					v-else-if="searchTerm || selectedFilterLabel"
 					class="mt-2 text-xs font-medium text-gray-700"
 				>
 					<span v-if="searchTerm && selectedFilterLabel">{{
@@ -571,7 +641,13 @@
 				class="items-m-scroll flex-1 overflow-y-auto"
 				style="min-height: 0"
 			>
-				<div v-if="loading && !displayedItems.length" class="items-m-grid" data-test="items-skeleton">
+				<div
+					v-if="(loading || switching) && !displayedItems.length"
+					class="items-m-grid"
+					data-test="items-skeleton"
+					role="status"
+					:aria-label="__('Loading items...')"
+				>
 					<div v-for="n in 6" :key="n" class="items-m-card" style="min-height: 208px" aria-hidden="true">
 						<div class="items-m-img" style="background: none"><SkeletonBlock height="78px" radius="10px" /></div>
 						<div class="flex flex-col gap-1.5" style="min-height: 34px">
@@ -1472,7 +1548,7 @@ const { getStockStatus } = useStock();
 
 // Stock line on a phone card: green when plenty, orange-brown when low, muted when out
 function mobileStock(item) {
-	return mobileStockLine(item.actual_qty ?? item.stock_qty ?? 0);
+	return mobileStockLine(item.actual_qty ?? item.stock_qty ?? 0, item.outside_qty);
 }
 
 // "MJP 3 · BISC 5" when the branch (Warehouse Group) spans several companies
@@ -1509,7 +1585,15 @@ const {
 	sortBy,
 	sortOrder,
 	totalServerItems,
+	stockFilter,
+	switching,
+	listVersion,
 } = storeToRefs(itemStore);
+
+const STOCK_FILTERS = Object.freeze([
+	{ value: "ready", label: __("Ready") },
+	{ value: "semua", label: __("Semua") },
+]);
 
 // Search input composable — owns search/scanner state, timers, concurrency
 const {
@@ -1555,6 +1639,14 @@ const scrollCleanupFns = ref([]);
 const currentPage = ref(1);
 const itemsPerPage = ref(performanceConfig.get("itemsPerPage") || 100);
 const lastFilterSignature = ref("");
+// What the list was when last seen, to tell a fetch from a live stock change
+let lastListVersion = "";
+let lastListLength = 0;
+
+watch(stockFilter, () => {
+	currentPage.value = 1;
+	lastFilterSignature.value = "";
+});
 
 // Computed paginated items — server fetches one page at a time,
 // so filteredItems already contains only the current page's items.
@@ -1726,6 +1818,13 @@ watch(
 	filteredItems,
 	(newItems) => {
 		if (!newItems) return;
+
+		// An item that sold out left "Ready": the page on screen is still the same one
+		const onlyRemoved =
+			listVersion.value === lastListVersion && newItems.length < lastListLength;
+		lastListVersion = listVersion.value;
+		lastListLength = newItems.length;
+		if (onlyRemoved) return;
 
 		// Skip page reset for pagination-driven changes
 		if (skipPageReset.value) {

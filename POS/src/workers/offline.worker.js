@@ -20,6 +20,7 @@
 import { logger } from "../utils/logger";
 import { generateOfflineId } from "../utils/offline/uuid";
 import { createItemSearchIndex } from "../utils/itemSearchIndex";
+import { isNotReady } from "../utils/stockReady";
 
 const log = logger.create("OfflineWorker");
 
@@ -321,6 +322,11 @@ function invalidateCache(prefix) {
 	}
 }
 
+/** Drop every cached item query (by search, group and brand) */
+function invalidateItemQueries() {
+	for (const prefix of ["search:", "group:", "brand:"]) invalidateCache(prefix);
+}
+
 /**
  * Get performance metrics (for debugging/monitoring)
  * @returns {Object} Current metrics
@@ -499,6 +505,35 @@ function shouldShowItem(item) {
 }
 
 /**
+ * Filter of the "Ready" option over cached items, applied before offset / limit.
+ * A template is ready when one of its cached variants is; with none cached it
+ * cannot be judged offline, so it stays.
+ *
+ * @returns {Promise<(item: Object) => boolean>}
+ */
+async function readyFilter(db, ready) {
+	if (!ready) return () => true;
+
+	const withVariants = new Set();
+	const readyTemplates = new Set();
+	if (!showVariantsAsItems) {
+		await db
+			.table("items")
+			.where("variant_of")
+			.above("")
+			.each((variant) => {
+				if (variant.disabled) return;
+				withVariants.add(variant.variant_of);
+				if (!isNotReady(variant)) readyTemplates.add(variant.variant_of);
+			});
+	}
+	return (item) => {
+		if (!item.has_variants) return !isNotReady(item);
+		return !withVariants.has(item.item_code) || readyTemplates.has(item.item_code);
+	};
+}
+
+/**
  * Search cached items: every item is searched through an in-memory index, with
  * the same matching and ranking rules as the server (utils/itemSearchRules.js).
  *
@@ -507,9 +542,16 @@ function shouldShowItem(item) {
  * @param {number} offset - Offset for pagination
  * @param {boolean} lookup - Also return the item whose code is exactly `searchTerm`
  *        when the variant mode hides it (the search box passes false)
+ * @param {boolean} ready - Only items with stock (the "Ready" option)
  * @returns {Promise<Array>} Matching items
  */
-async function searchCachedItems(searchTerm = "", limit = 50, offset = 0, lookup = true) {
+async function searchCachedItems(
+	searchTerm = "",
+	limit = 50,
+	offset = 0,
+	lookup = true,
+	ready = false
+) {
 	const startTime = performance.now();
 
 	try {
@@ -518,14 +560,15 @@ async function searchCachedItems(searchTerm = "", limit = 50, offset = 0, lookup
 		// Empty search - return top N items sorted alphabetically
 		// Exclude disabled and template items (templates are not shown in grid, variants are)
 		if (!searchTerm || searchTerm.trim().length === 0) {
-			const cacheKey = `search::${limit}:${offset}`;
+			const cacheKey = `search::${limit}:${offset}:${ready}`;
 			const cached = getCachedQuery(cacheKey);
 			if (cached) return cached;
 
+			const keep = await readyFilter(db, ready);
 			const results = await db
 				.table("items")
 				.orderBy("item_name")
-				.filter((item) => shouldShowItem(item))
+				.filter((item) => shouldShowItem(item) && keep(item))
 				.offset(offset)
 				.limit(limit)
 				.toArray();
@@ -533,14 +576,27 @@ async function searchCachedItems(searchTerm = "", limit = 50, offset = 0, lookup
 			return results;
 		}
 
+		// "Ready" drops matches, so it pages after filtering, not in the index
 		const codes = await itemSearchIndex.search(searchTerm, {
 			variantsMode: showVariantsAsItems,
-			limit,
-			offset,
+			limit: ready ? Number.MAX_SAFE_INTEGER : limit,
+			offset: ready ? 0 : offset,
 			lookup,
 		});
 		// Records are read now, so stock is current
-		const results = (await db.table("items").bulkGet(codes)).filter(Boolean);
+		let results;
+		if (ready) {
+			const keep = await readyFilter(db, ready);
+			results = [];
+			for (const chunk of chunkArray(codes, CONFIG.BATCH_SIZE)) {
+				const records = await db.table("items").bulkGet(chunk);
+				results.push(...records.filter((item) => item && keep(item)));
+				if (results.length >= offset + limit) break;
+			}
+			results = results.slice(offset, offset + limit);
+		} else {
+			results = (await db.table("items").bulkGet(codes)).filter(Boolean);
+		}
 
 		recordMetric("searchCachedItems", performance.now() - startTime, false);
 		return results;
@@ -569,14 +625,14 @@ async function findCachedItemByBarcode(barcode) {
  * @param {number} offset - Offset for pagination
  * @returns {Promise<Array>} Matching items sorted by item_name
  */
-async function searchCachedItemsByGroup(itemGroups = [], limit = 50, offset = 0) {
+async function searchCachedItemsByGroup(itemGroups = [], limit = 50, offset = 0, ready = false) {
 	const startTime = performance.now();
 
 	if (!itemGroups || itemGroups.length === 0) {
-		return searchCachedItems("", limit, offset);
+		return searchCachedItems("", limit, offset, true, ready);
 	}
 
-	const cacheKey = `group:${itemGroups.sort().join(",")}:${limit}:${offset}`;
+	const cacheKey = `group:${itemGroups.sort().join(",")}:${limit}:${offset}:${ready}`;
 	const cached = getCachedQuery(cacheKey);
 	if (cached) {
 		log.debug("Cache hit for group search", { itemGroups });
@@ -588,13 +644,14 @@ async function searchCachedItemsByGroup(itemGroups = [], limit = 50, offset = 0)
 
 		// Use item_group index for efficient lookup
 		// Exclude template items (has_variants is set) — only show variants + regular items
+		const keep = await readyFilter(db, ready);
 		let allResults = [];
 		for (const group of itemGroups) {
 			const items = await db
 				.table("items")
 				.where("item_group")
 				.equals(group)
-				.filter((item) => shouldShowItem(item))
+				.filter((item) => shouldShowItem(item) && keep(item))
 				.toArray();
 			allResults.push(...items);
 		}
@@ -629,15 +686,15 @@ async function searchCachedItemsByGroup(itemGroups = [], limit = 50, offset = 0)
  * @param {number} offset - Offset for pagination
  * @returns {Promise<Array>} Matching items
  */
-async function searchCachedItemsByBrand(brand, limit = 50, offset = 0) {
+async function searchCachedItemsByBrand(brand, limit = 50, offset = 0, ready = false) {
 	const startTime = performance.now();
 
 	if (!brand) {
 		// No brand filter → fall back to generic search
-		return searchCachedItems("", limit, offset);
+		return searchCachedItems("", limit, offset, true, ready);
 	}
 
-	const cacheKey = `brand:${brand}:${limit}:${offset}`;
+	const cacheKey = `brand:${brand}:${limit}:${offset}:${ready}`;
 	const cached = getCachedQuery(cacheKey);
 	if (cached) {
 		log.debug("Cache hit for brand search", { brand });
@@ -648,11 +705,12 @@ async function searchCachedItemsByBrand(brand, limit = 50, offset = 0) {
 		const db = await initDB();
 
 		// Use brand index for lookup, then sort and paginate in memory
+		const keep = await readyFilter(db, ready);
 		let results = await db
 			.table("items")
 			.where("brand")
 			.equals(brand)
-			.filter((item) => shouldShowItem(item))
+			.filter((item) => shouldShowItem(item) && keep(item))
 			.toArray();
 
 		// Stable ordering by item_name for consistent UI
@@ -680,14 +738,15 @@ async function searchCachedItemsByBrand(brand, limit = 50, offset = 0) {
  * @param {string[]} itemGroups - Array of item group names to count
  * @returns {Promise<number>} Total count of items in the specified groups
  */
-async function countCachedItemsByGroup(itemGroups = []) {
+async function countCachedItemsByGroup(itemGroups = [], ready = false) {
 	try {
 		const db = await initDB();
+		const keep = await readyFilter(db, ready);
 
 		if (!itemGroups || itemGroups.length === 0) {
 			return await db
 				.table("items")
-				.filter((item) => shouldShowItem(item))
+				.filter((item) => shouldShowItem(item) && keep(item))
 				.count();
 		}
 
@@ -697,7 +756,7 @@ async function countCachedItemsByGroup(itemGroups = []) {
 				.table("items")
 				.where("item_group")
 				.equals(group)
-				.filter((item) => shouldShowItem(item))
+				.filter((item) => shouldShowItem(item) && keep(item))
 				.count();
 		}
 		return total;
@@ -867,8 +926,7 @@ async function cacheItemsFromServer(items, batchSize) {
 		itemSearchIndex.upsert(written);
 
 		// Invalidate query cache
-		invalidateCache("search:");
-		invalidateCache("items:");
+		invalidateItemQueries();
 
 		log.success(`Cached ${totalProcessed} items in ${duration}ms`, {
 			batches: batches.length,
@@ -949,8 +1007,7 @@ async function clearItemsCache() {
 			await db.table("settings").put({ key: "items_last_sync", value: null });
 		});
 
-		invalidateCache("items");
-		invalidateCache("search");
+		invalidateItemQueries();
 		itemSearchIndex.drop();
 
 		log.info("Items cache cleared");
@@ -1047,8 +1104,7 @@ async function removeItemsByGroups(itemGroups) {
 		itemSearchIndex.drop();
 
 		// Invalidate cache
-		invalidateCache("items");
-		invalidateCache("search");
+		invalidateItemQueries();
 
 		log.success(
 			`Removed ${totalRemoved} items, ${totalPricesRemoved} prices in ${duration}ms`,
@@ -1407,6 +1463,8 @@ async function updateStockQuantities(stockUpdates) {
 
 		// Update the last sync timestamp so cache tooltip shows latest update
 		if (updatedCount > 0) {
+			// Cached pages hold the old quantities, and "Ready" depends on them
+			invalidateItemQueries();
 			try {
 				await db.table("settings").put({
 					key: "items_last_sync",
@@ -1679,7 +1737,8 @@ self.onmessage = async (event) => {
 					payload.searchTerm,
 					payload.limit,
 					payload.offset || 0,
-					payload.lookup !== false
+					payload.lookup !== false,
+					payload.ready
 				);
 				break;
 
@@ -1696,12 +1755,13 @@ self.onmessage = async (event) => {
 				result = await searchCachedItemsByGroup(
 					payload.itemGroups,
 					payload.limit,
-					payload.offset || 0
+					payload.offset || 0,
+					payload.ready
 				);
 				break;
 
 			case "COUNT_ITEMS_BY_GROUP":
-				result = await countCachedItemsByGroup(payload.itemGroups);
+				result = await countCachedItemsByGroup(payload.itemGroups, payload.ready);
 				break;
 
 			case "SEARCH_CUSTOMERS":
@@ -1719,7 +1779,8 @@ self.onmessage = async (event) => {
 				result = await searchCachedItemsByBrand(
 					payload.brand,
 					payload.limit,
-					payload.offset || 0
+					payload.offset || 0,
+					payload.ready
 				);
 				break;
 

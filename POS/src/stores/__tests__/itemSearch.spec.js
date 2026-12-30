@@ -149,7 +149,10 @@ describe("item search replies", () => {
 	it("the search box asks the cache without the exact-code lookup", async () => {
 		store.setSearchTerm("cat");
 		await wait();
-		expect(worker.searchCachedItems).toHaveBeenCalledWith("cat", 500, 0, { lookup: false });
+		expect(worker.searchCachedItems).toHaveBeenCalledWith("cat", 500, 0, {
+			lookup: false,
+			ready: true,
+		});
 		await store.getItem("A");
 		expect(worker.searchCachedItems).toHaveBeenLastCalledWith("A", 1);
 	});

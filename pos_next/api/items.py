@@ -204,7 +204,7 @@ def get_session_warehouses(pos_profile):
 	return scope
 
 
-def get_session_stock(item_codes, pos_profile_doc):
+def get_session_stock(item_codes, pos_profile_doc, with_order_company=True):
 	"""Stock (stock UOM, locks deducted) of `item_codes` across a POS session.
 
 	Returns ``{item_code: {actual_qty, stock_by_warehouse, stock_by_company,
@@ -268,7 +268,8 @@ def get_session_stock(item_codes, pos_profile_doc):
 		elif qty > 0:
 			entry["outside_qty"] += qty
 			entry["outside_by_warehouse"][row.warehouse] = qty
-	_set_order_company(stock, item_codes, scope["branch"], company_order)
+	if with_order_company:
+		_set_order_company(stock, item_codes, scope["branch"], company_order)
 	return stock
 
 
@@ -1044,6 +1045,77 @@ def _get_pos_profile_allowed_item_groups(pos_profile_doc):
 	return result
 
 
+READY_CHUNK = 2000
+
+
+def get_ready_item_codes(pos_profile_doc):
+	"""Items the POS item list shows as "Ready", other than services.
+
+	A stock item is ready exactly when the POS does not grey it (``isStockEmpty``):
+	``get_session_stock``'s ``actual_qty + outside_qty`` is above zero. A Product
+	Bundle is ready when its components are available, a template when one of
+	its sellable variants is ready.
+	"""
+	scope = get_session_scope(pos_profile_doc)
+	warehouses = scope["branch"] + scope["outside"]
+	bundles = set(frappe.get_all("Product Bundle", pluck="new_item_code"))
+	ready = set()
+
+	if warehouses:
+		# Locks only take stock away: an item without a positive Bin cannot be ready
+		Bin = DocType("Bin")
+		Item = DocType("Item")
+		candidates = (
+			frappe.qb.from_(Bin)
+			.inner_join(Item)
+			.on(Item.name == Bin.item_code)
+			.select(Bin.item_code)
+			.distinct()
+			.where(Bin.warehouse.isin(warehouses))
+			.where(Bin.actual_qty > 0)
+			.where(Item.disabled == 0)
+			.where(Item.is_sales_item == 1)
+			.where(Item.is_stock_item == 1)
+			.where(Item.has_variants == 0)
+		).run(pluck=True)
+		for start in range(0, len(candidates), READY_CHUNK):
+			chunk = candidates[start : start + READY_CHUNK]
+			stock = get_session_stock(chunk, pos_profile_doc, with_order_company=False)
+			ready.update(
+				code for code, entry in stock.items() if entry["actual_qty"] + entry["outside_qty"] > 0
+			)
+
+	if bundles and pos_profile_doc.warehouse:
+		availability = _calculate_bundle_availability_bulk(list(bundles), pos_profile_doc.warehouse)
+		ready.update(code for code, qty in availability.items() if qty > 0)
+
+	variants = frappe.get_all(
+		"Item",
+		filters={"variant_of": ["is", "set"], "disabled": 0, "is_sales_item": 1},
+		fields=["name", "variant_of", "is_stock_item"],
+	)
+	ready.update(
+		[
+			row.variant_of
+			for row in variants
+			if row.name in ready or (not row.is_stock_item and row.name not in bundles)
+		]
+	)
+	return ready
+
+
+def _ready_condition(pos_profile_doc):
+	"""SQL condition (over ``tabItem i``) and its params for ``only_ready``."""
+	codes = sorted(get_ready_item_codes(pos_profile_doc))
+	condition = (
+		"(i.is_stock_item = 0 AND i.has_variants = 0 AND NOT EXISTS "
+		"(SELECT 1 FROM `tabProduct Bundle` pb WHERE pb.new_item_code = i.name))"
+	)
+	if codes:
+		condition = f"(({condition}) OR i.name IN ({', '.join(['%s'] * len(codes))}))"
+	return condition, codes
+
+
 def _build_item_base_conditions(
 	pos_profile_doc,
 	item_group=None,
@@ -1052,6 +1124,7 @@ def _build_item_base_conditions(
 	exclude_templates=False,
 	hide_unavailable=False,
 	warehouse=None,
+	only_ready=False,
 ):
 	"""Build base SQL conditions for POS item search with hierarchical item group support.
 
@@ -1118,6 +1191,12 @@ def _build_item_base_conditions(
 		)
 		join_params.extend(warehouses)
 		conditions.append("(i.is_stock_item = 0 OR i.has_variants = 1 OR bin.actual_qty > 0)")
+
+	if only_ready:
+		# In the query, before LIMIT: pages have no holes and the count agrees
+		condition, ready_params = _ready_condition(pos_profile_doc)
+		conditions.append(condition)
+		where_params.extend(ready_params)
 
 	# Merge: join params come before WHERE params to match SQL placeholder order
 	return conditions, join_params + where_params, extra_joins
@@ -1473,6 +1552,7 @@ def get_items(
 	include_variants=0,
 	show_variants_as_items=0,
 	brand=None,
+	only_ready=0,
 ):
 	"""Get items for POS with stock, price, and tax details.
 
@@ -1523,6 +1603,7 @@ def get_items(
 			exclude_templates=exclude_templates,
 			hide_unavailable=hide_unavailable,
 			warehouse=pos_profile_doc.warehouse,
+			only_ready=cint(only_ready),
 		)
 
 		# Build column list with table alias
@@ -1963,7 +2044,14 @@ def get_items_bulk(
 
 
 @frappe.whitelist()
-def get_items_count(pos_profile, item_group=None, brand=None, include_variants=0, show_variants_as_items=0):
+def get_items_count(
+	pos_profile,
+	item_group=None,
+	brand=None,
+	include_variants=0,
+	show_variants_as_items=0,
+	only_ready=0,
+):
 	"""
 	Get total count of POS-eligible items for progress tracking and smart pagination.
 
@@ -1975,6 +2063,7 @@ def get_items_count(pos_profile, item_group=None, brand=None, include_variants=0
 		item_group: Optional item group filter (expands to descendants)
 		include_variants: If 1, include variant items in the count
 		show_variants_as_items: If 1, count variants directly and exclude templates
+		only_ready: If 1, count only items that are ready (see get_ready_item_codes)
 
 	Returns:
 		int: Total count of distinct matching items
@@ -1997,6 +2086,7 @@ def get_items_count(pos_profile, item_group=None, brand=None, include_variants=0
 			exclude_templates=exclude_templates,
 			hide_unavailable=hide_unavailable,
 			warehouse=pos_profile_doc.warehouse,
+			only_ready=cint(only_ready),
 		)
 
 		where_clause = " AND ".join(conditions)

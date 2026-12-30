@@ -3,6 +3,7 @@ import { isOffline } from "@/utils/offline";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { updateItemBatchSerialData } from "@/utils/offline/items";
 import { performanceConfig } from "@/utils/performanceConfig";
+import { isNotReady } from "@/utils/stockReady";
 import { logger } from "@/utils/logger";
 import { createResource } from "frappe-ui";
 import { defineStore } from "pinia";
@@ -108,6 +109,13 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	const hasMore = ref(true);
 	const totalItemsLoaded = ref(0);
 	const totalServerItems = ref(0); // Total items on server (for pagination)
+	// Whole catalogue, never narrowed by the Ready option: the background sync counts against it
+	const catalogTotal = ref(0);
+
+	// "ready" (only items with stock, the default) or "semua"; Ready again after a reload
+	const stockFilter = ref("ready");
+	const switching = ref(false); // the list is being fetched for another stockFilter
+	const onlyReady = () => stockFilter.value === "ready";
 
 	// Cache state
 	const cacheReady = ref(false);
@@ -123,6 +131,11 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	const itemRegistry = new Map();
 	const registeredAllItems = new Set();
 	const registeredSearchItems = new Set();
+
+	// Every list reload (tab, brand, option) is numbered: replies of an older one are dropped
+	let viewSeq = 0;
+	let switchSeq = 0;
+	let viewSearch = null; // search re-run by the last tab / brand reload
 
 	// Search debounce timer
 	let searchDebounceTimer = null;
@@ -205,7 +218,8 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 			const groupObjects = groups.map((g) => ({ item_group: g }));
 
 			// Reuse the standard fetch function
-			const items = await fetchItemsFromGroups(profile, groupObjects);
+			// For the device cache: every item, not only the ready ones
+			const items = await fetchItemsFromGroups(profile, groupObjects, null, false);
 
 			if (items.length > 0) {
 				await offlineWorker.cacheItems(items);
@@ -509,7 +523,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		// This ensures cache invalidates when data or filters change
 		const filterKey = `${selectedItemGroup.value || "all"}_${selectedBrand.value || "all"}_${
 			allItemsVersion.value
-		}_${searchTerm.value || ""}`;
+		}_${searchTerm.value || ""}_${stockFilter.value}`;
 
 		// Step 3: Check cache for filtered results
 		let list;
@@ -559,6 +573,12 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				const firstKey = filteredItemsCache.keys().next().value;
 				filteredItemsCache.delete(firstKey);
 			}
+		}
+
+		// An item that sold out while the page is open leaves "Ready". Server stock,
+		// so the cart's own lines do not make an item disappear while being tapped.
+		if (onlyReady()) {
+			list = list.filter((item) => !isNotReady(item, stockStore.server.get(item.item_code)));
 		}
 
 		// Step 4: Inject live stock quantities (optimized)
@@ -715,6 +735,9 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 		posProfile.value = profile;
 		loading.value = true;
+		const seq = ++viewSeq;
+		const isCurrent = () => seq === viewSeq;
+		const ready = onlyReady();
 		loadedVariantsFlag = getShowVariantsFlag();
 
 		// Reset pagination state
@@ -762,17 +785,19 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 			// Start item count fetch early (only used in Strategy C, but cheap to fire now)
 			// Skip when offline — count can't be fetched without network
-			const countPromise = !offline
-				? call("pos_next.api.items.get_items_count", {
-						pos_profile: profile,
-						show_variants_as_items: getShowVariantsFlag(),
-				  })
-						.then((r) => r?.message ?? r ?? 0)
-						.catch((countErr) => {
-							log.warn("Could not fetch item count:", countErr.message);
-							return 0;
-						})
-				: Promise.resolve(0);
+			const fetchCount = (only_ready) =>
+				call("pos_next.api.items.get_items_count", {
+					pos_profile: profile,
+					show_variants_as_items: getShowVariantsFlag(),
+					only_ready,
+				})
+					.then((r) => r?.message ?? r ?? 0)
+					.catch((countErr) => {
+						log.warn("Could not fetch item count:", countErr.message);
+						return 0;
+					});
+			const catalogPromise = offline ? Promise.resolve(0) : fetchCount(0);
+			const countPromise = !offline && ready ? fetchCount(1) : catalogPromise;
 
 			const stats = await cacheStatsPromise;
 			// Preserve totalServerItems from previous sync (getCacheStats doesn't include it)
@@ -808,15 +833,22 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					try {
 						// Load first page from cache for display
 						const limit = itemsPerPage.value;
-						const cached = await offlineWorker.searchCachedItems("", limit);
+						const cached = await offlineWorker.searchCachedItems("", limit, 0, {
+							ready,
+						});
+						const readyCount = ready
+							? await offlineWorker.countCachedItemsByGroup([], { ready })
+							: 0;
+						if (!isCurrent()) return;
 
 						if (cached && cached.length > 0) {
 							replaceAllItems(cached);
 							totalItemsLoaded.value = cached.length;
 							currentOffset.value = cached.length;
 							// Use server count if available (excludes variants), fallback to IndexedDB count
-							totalServerItems.value =
-								cacheStats.value?.totalServerItems || stats.items;
+							totalServerItems.value = ready
+								? readyCount
+								: cacheStats.value?.totalServerItems || stats.items;
 							hasMore.value = cached.length >= limit;
 							log.success(
 								`Loaded ${cached.length} items from cache (offline, total: ${stats.items})`
@@ -833,7 +865,6 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					log.warn("Cache not ready in offline mode");
 					replaceAllItems([]);
 				}
-				loading.value = false;
 				return; // Exit early - offline mode complete
 			}
 
@@ -843,12 +874,14 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 			// Use cache if we already have fresh data from server this session
 			// This prevents redundant server fetches on page refreshes/navigations
 			// Condition: serverDataFresh=true AND cache is ready
-			if (!shouldFetchFromServer && stats.cacheReady && stats.items > 0) {
+			// Not for "Ready": online, the server knows which items have stock now
+			if (!shouldFetchFromServer && !ready && stats.cacheReady && stats.items > 0) {
 				log.info("Using cached items (already fetched from server this session)");
 				try {
 					// Load first page from cache for display
 					const limit = itemsPerPage.value;
 					const cached = await offlineWorker.searchCachedItems("", limit);
+					if (!isCurrent()) return;
 
 					if (cached && cached.length > 0) {
 						replaceAllItems(cached);
@@ -857,7 +890,6 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 						// Use server count if available (excludes variants), fallback to IndexedDB count
 						totalServerItems.value = cacheStats.value?.totalServerItems || stats.items;
 						hasMore.value = cached.length >= limit;
-						loading.value = false;
 						log.success(
 							`Loaded ${cached.length} items from cache (total: ${stats.items})`
 						);
@@ -884,8 +916,10 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 			// Small catalogs (<=1000): Load everything, skip background sync
 			// Large catalogs (>1000): Load first 100, background sync the rest
 			// countPromise was already fired in parallel with cache stats above
-			const totalItemCount = await countPromise;
-			totalServerItems.value = totalItemCount;
+			const totalItemCount = await catalogPromise;
+			const viewCount = await countPromise;
+			catalogTotal.value = totalItemCount;
+			if (isCurrent()) totalServerItems.value = viewCount;
 			if (totalItemCount > 0) {
 				log.info(`Total catalog size: ${totalItemCount} items`);
 			}
@@ -914,19 +948,22 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					INITIAL_LIMIT
 				);
 
-				replaceAllItems(fetchedItems);
-				totalItemsLoaded.value = fetchedItems.length;
-				currentOffset.value = fetchedItems.length;
+				if (isCurrent()) {
+					replaceAllItems(fetchedItems);
+					totalItemsLoaded.value = fetchedItems.length;
+					currentOffset.value = fetchedItems.length;
 
-				// Small catalog: no infinite scroll needed. Large: may have more.
-				hasMore.value = !isSmallCatalog && fetchedItems.length >= INITIAL_LIMIT;
+					// Small catalog: no infinite scroll needed. Large: may have more.
+					hasMore.value = !isSmallCatalog && fetchedItems.length >= INITIAL_LIMIT;
+				}
 
 				if (fetchedItems.length > 0) {
 					// Cache this batch for offline access (non-blocking)
 					offlineWorker.cacheItems(fetchedItems).catch((err) => {
 						log.warn("Background item caching failed:", err.message);
 					});
-					cacheReady.value = true;
+					// A "Ready" batch is only part of the catalogue: the sync marks the cache ready
+					if (!ready) cacheReady.value = true;
 					serverDataFresh.value = true;
 
 					log.success(`Loaded ${fetchedItems.length} items (server-side filtering)`);
@@ -939,14 +976,14 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 							}
 						);
 					}
-
-					// START BACKGROUND SYNC for offline support (large catalogs only)
-					// Small catalogs already loaded everything — no sync needed
-					if (!isSmallCatalog) {
-						startBackgroundCacheSync(profile, itemGroupFilters);
-					}
 				} else {
 					log.info("No items found for the selected filter groups");
+				}
+
+				// START BACKGROUND SYNC for offline support. Small catalogs already loaded
+				// everything, unless only the ready items were fetched.
+				if (ready ? totalItemCount > 0 : !isSmallCatalog && fetchedItems.length > 0) {
+					startBackgroundCacheSync(profile, itemGroupFilters);
 				}
 
 				// ----------------------------------------------------------------
@@ -971,18 +1008,22 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					start: 0,
 					limit: unfilteredLimit,
 					show_variants_as_items: getShowVariantsFlag(),
+					only_ready: ready ? 1 : 0,
 				});
 				const list = response?.message || response || [];
 
-				if (list.length > 0) {
+				// "Ready" with nothing in stock is an answer too: drop what was listed
+				if (isCurrent() && (list.length > 0 || ready)) {
 					// Store first batch in allItems
 					replaceAllItems(list);
 					totalItemsLoaded.value = list.length;
 					currentOffset.value = list.length;
 
 					// Small catalog: no more items. Large: enable infinite scroll.
-					hasMore.value = totalItemCount > unfilteredLimit;
+					hasMore.value = viewCount > unfilteredLimit;
+				}
 
+				if (list.length > 0) {
 					// Cache this batch (non-blocking — background sync fills the rest)
 					offlineWorker.cacheItems(list).catch((err) => {
 						log.warn("Background item caching failed:", err.message);
@@ -1005,8 +1046,9 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 				// Start background sync for large catalogs to cache ALL items to IndexedDB
 				// Small catalogs already loaded everything
-				if (!isSmallCatalog) {
-					startBackgroundCacheSync(profile, [], list.length);
+				if (ready ? totalItemCount > 0 : !isSmallCatalog) {
+					// Ready items are not the first rows of the catalogue: sync from the start
+					startBackgroundCacheSync(profile, [], ready ? 0 : list.length);
 				}
 			}
 		} catch (error) {
@@ -1014,7 +1056,10 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 			// Fallback to cache
 			try {
-				const cached = await offlineWorker.searchCachedItems("", itemsPerPage.value);
+				const cached = await offlineWorker.searchCachedItems("", itemsPerPage.value, 0, {
+					ready,
+				});
+				if (!isCurrent()) return;
 				replaceAllItems(cached || []);
 				totalItemsLoaded.value = cached?.length || 0;
 				currentOffset.value = cached?.length || 0;
@@ -1025,7 +1070,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				replaceAllItems([]);
 			}
 		} finally {
-			loading.value = false;
+			if (isCurrent()) loading.value = false;
 		}
 	}
 
@@ -1038,7 +1083,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	 * - Load only what's needed for current view (max 100 items)
 	 * - Server handles item_group filtering efficiently via DB index
 	 */
-	async function fetchItemsFromGroups(profile, itemGroups, limit = null) {
+	async function fetchItemsFromGroups(profile, itemGroups, limit = null, ready = onlyReady()) {
 		if (!itemGroups?.length) return [];
 
 		const effectiveLimit = limit || itemsPerPage.value;
@@ -1056,6 +1101,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				start: 0,
 				limit: effectiveLimit,
 				show_variants_as_items: getShowVariantsFlag(),
+				only_ready: ready ? 1 : 0,
 			});
 			const items = response?.message || response || [];
 			log.info(`Fetched ${items.length} items from ${firstGroup}`);
@@ -1070,7 +1116,13 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	 * Fetch items for a specific item group (on-demand when user clicks tab)
 	 * Optimized for large catalogs - server-side filtering
 	 */
-	async function fetchItemsForGroup(profile, itemGroup, start = 0, limit = null) {
+	async function fetchItemsForGroup(
+		profile,
+		itemGroup,
+		start = 0,
+		limit = null,
+		{ throwOnError = false } = {}
+	) {
 		if (!itemGroup) return [];
 
 		const effectiveLimit = limit || itemsPerPage.value;
@@ -1086,8 +1138,9 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		);
 
 		try {
-			// Use bulk endpoint for multiple groups, or single endpoint for one
-			if (groupsToFetch.length > 1) {
+			// Use bulk endpoint for multiple groups, or single endpoint for one.
+			// Bulk has no "Ready" filter; get_items covers the child groups itself.
+			if (groupsToFetch.length > 1 && !onlyReady()) {
 				const response = await call("pos_next.api.items.get_items_bulk", {
 					pos_profile: profile,
 					item_groups: JSON.stringify(groupsToFetch),
@@ -1104,11 +1157,13 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					start: start,
 					limit: effectiveLimit,
 					show_variants_as_items: getShowVariantsFlag(),
+					only_ready: onlyReady() ? 1 : 0,
 				});
 				return response?.message || response || [];
 			}
 		} catch (error) {
 			log.error(`Failed to fetch items for group ${itemGroup}`, error);
+			if (throwOnError) throw error;
 			return [];
 		}
 	}
@@ -1116,7 +1171,13 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	/**
 	 * Fetch items for a specific brand (on-demand when user clicks brand tab)
 	 */
-	async function fetchItemsForBrand(profile, brand, start = 0, limit = null) {
+	async function fetchItemsForBrand(
+		profile,
+		brand,
+		start = 0,
+		limit = null,
+		{ throwOnError = false } = {}
+	) {
 		if (!brand) return [];
 
 		const effectiveLimit = limit || itemsPerPage.value;
@@ -1130,10 +1191,12 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				start: start,
 				limit: effectiveLimit,
 				show_variants_as_items: getShowVariantsFlag(),
+				only_ready: onlyReady() ? 1 : 0,
 			});
 			return response?.message || response || [];
 		} catch (error) {
 			log.error(`Failed to fetch items for brand ${brand}`, error);
+			if (throwOnError) throw error;
 			return [];
 		}
 	}
@@ -1147,8 +1210,27 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	 * @param {number} page - 1-based page number
 	 * @returns {Promise<void>}
 	 */
+	/** One page of the current tab / brand / option from the device cache */
+	async function cachedPage(pageSize, start) {
+		const options = { ready: onlyReady() };
+		if (selectedItemGroup.value) {
+			const groups = Array.from(getGroupsToFilter(selectedItemGroup.value));
+			return offlineWorker.searchCachedItemsByGroup(groups, pageSize, start, options);
+		}
+		if (selectedBrand.value) {
+			return offlineWorker.searchCachedItemsByBrand(
+				selectedBrand.value,
+				pageSize,
+				start,
+				options
+			);
+		}
+		return offlineWorker.searchCachedItems("", pageSize, start, options);
+	}
+
 	async function fetchPage(page) {
 		if (!posProfile.value || loadingMore.value) return;
+		const seq = viewSeq;
 
 		const pageSize = itemsPerPage.value;
 		const start = (page - 1) * pageSize;
@@ -1159,26 +1241,16 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 			// Cache-first: Use IndexedDB when cache is ready or offline
 			// Background sync fills IndexedDB with ALL items, so pagination
-			// from cache is instant and doesn't require network round-trips
-			if (isOffline() || cacheReady.value) {
+			// from cache is instant and doesn't require network round-trips.
+			// Online, "Ready" asks the server: cached stock may be old.
+			if (isOffline() || (cacheReady.value && !onlyReady())) {
 				try {
-					// Use group-aware cache query when a specific group is selected
-					if (selectedItemGroup.value) {
-						const groupsToFilter = Array.from(
-							getGroupsToFilter(selectedItemGroup.value)
-						);
-						items = await offlineWorker.searchCachedItemsByGroup(
-							groupsToFilter,
-							pageSize,
-							start
-						);
-					} else {
-						items = await offlineWorker.searchCachedItems("", pageSize, start);
-					}
+					items = await cachedPage(pageSize, start);
 				} catch (cacheErr) {
 					log.warn(`Cache fetch failed for page ${page}:`, cacheErr.message);
 					items = [];
 				}
+				if (seq !== viewSeq) return;
 				if (items.length > 0) {
 					replaceAllItems(items);
 					currentOffset.value = start + items.length;
@@ -1217,9 +1289,11 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					start: start,
 					limit: pageSize,
 					show_variants_as_items: getShowVariantsFlag(),
+					only_ready: onlyReady() ? 1 : 0,
 				});
 				items = response?.message || response || [];
 			}
+			if (seq !== viewSeq) return;
 
 			if (items.length > 0) {
 				replaceAllItems(items);
@@ -1235,17 +1309,8 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 			log.error(`Error fetching page ${page}`, error);
 			// Network error — try cache as last resort (group-aware)
 			try {
-				let cached = [];
-				if (selectedItemGroup.value) {
-					const groupsToFilter = Array.from(getGroupsToFilter(selectedItemGroup.value));
-					cached = await offlineWorker.searchCachedItemsByGroup(
-						groupsToFilter,
-						pageSize,
-						start
-					);
-				} else {
-					cached = await offlineWorker.searchCachedItems("", pageSize, start);
-				}
+				const cached = await cachedPage(pageSize, start);
+				if (seq !== viewSeq) return;
 				if (cached && cached.length > 0) {
 					replaceAllItems(cached);
 					currentOffset.value = start + cached.length;
@@ -1290,6 +1355,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		// ====================================================================
 
 		loadingMore.value = true;
+		const seq = viewSeq;
 
 		try {
 			let list = [];
@@ -1319,9 +1385,11 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					start: currentOffset.value,
 					limit: itemsPerPage.value,
 					show_variants_as_items: getShowVariantsFlag(),
+					only_ready: onlyReady() ? 1 : 0,
 				});
 				list = response?.message || response || [];
 			}
+			if (seq !== viewSeq) return;
 
 			if (list.length > 0) {
 				// Append new items to existing allItems array (maintains reactivity)
@@ -1424,7 +1492,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 		// Use already-fetched total from loadAllItems (stored in reactive ref)
 		// Avoids a duplicate get_items_count API call
-		let syncTotalItems = totalServerItems.value || 0;
+		const syncTotalItems = catalogTotal.value || 0;
 		log.info(`Total server items (from loadAllItems): ${syncTotalItems}`);
 
 		// Dynamic IndexedDB batch size — larger catalogs benefit from fewer transactions
@@ -1702,6 +1770,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 						cached =
 							(await offlineWorker.searchCachedItems(term, searchLimit, 0, {
 								lookup: false,
+								ready: onlyReady(),
 							})) || [];
 					} catch (cacheError) {
 						log.error("Cache search failed", cacheError);
@@ -1726,6 +1795,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 						start: 0,
 						limit: searchLimit, // Dynamically adjusted based on device performance
 						show_variants_as_items: getShowVariantsFlag(),
+						only_ready: onlyReady() ? 1 : 0,
 					});
 					if (!isLatest()) return;
 					const serverResults = response?.message || response || [];
@@ -1866,6 +1936,8 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		selectedItemGroup.value = group;
 		selectedBrand.value = null;
 		clearBaseCache();
+		const seq = ++viewSeq;
+		const ready = onlyReady();
 
 		// LARGE CATALOG OPTIMIZATION: Fetch items from server when group changes
 		// Client-side filtering doesn't work for 65K+ items
@@ -1889,21 +1961,28 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 								offlineWorker.searchCachedItemsByGroup(
 									groupsToFilter,
 									pageSize,
-									0
+									0,
+									{ ready }
 								),
-								offlineWorker.countCachedItemsByGroup(groupsToFilter),
+								offlineWorker.countCachedItemsByGroup(groupsToFilter, { ready }),
 							]);
 							items = cached || [];
 							totalCount = count || items.length;
 						} else {
 							// "All Items" tab — load first page alphabetically
-							const [cached, stats] = await Promise.all([
-								offlineWorker.searchCachedItems("", pageSize, 0),
-								offlineWorker.getCacheStats(),
+							const [cached, total] = await Promise.all([
+								offlineWorker.searchCachedItems("", pageSize, 0, { ready }),
+								ready
+									? offlineWorker.countCachedItemsByGroup([], { ready })
+									: offlineWorker.getCacheStats(),
 							]);
 							items = cached || [];
-							totalCount = stats?.totalServerItems || stats?.items || items.length;
+							// "Ready": a count; else the cache stats
+							totalCount = ready
+								? total || items.length
+								: total?.totalServerItems || total?.items || items.length;
 						}
+						if (seq !== viewSeq) return;
 
 						if (items.length > 0) {
 							replaceAllItems(items);
@@ -1918,18 +1997,21 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 							);
 						} else {
 							replaceAllItems([]);
+							totalServerItems.value = 0;
+							hasMore.value = false;
 							log.warn(
 								`No cached items for group: ${group || "All Items"} (offline)`
 							);
 						}
 					} catch (cacheErr) {
 						log.error("Cache load failed for group tab (offline):", cacheErr.message);
+						if (seq !== viewSeq) return;
 						replaceAllItems([]);
 					}
 					loading.value = false;
 					// Re-run search with new group context if active
 					if (searchTerm.value?.trim()) {
-						searchItems(searchTerm.value);
+						viewSearch = searchItems(searchTerm.value);
 					}
 					return;
 				}
@@ -1942,6 +2024,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					pos_profile: posProfile.value,
 					item_group: group || undefined,
 					show_variants_as_items: getShowVariantsFlag(),
+					only_ready: ready ? 1 : 0,
 				}).catch((err) => {
 					log.warn("Could not fetch item count:", err.message);
 					return 0;
@@ -1950,7 +2033,10 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				let items = [];
 				if (group) {
 					// Specific group: fetch first page for that group + children
-					items = await fetchItemsForGroup(posProfile.value, group, 0, pageSize);
+					// "Ready": a failed request must not read as "nothing ready"
+					items = await fetchItemsForGroup(posProfile.value, group, 0, pageSize, {
+						throwOnError: ready,
+					});
 					log.info(`Loaded ${items.length} items for group: ${group}`);
 				} else {
 					// "All Items" tab: fetch first page (no group filter)
@@ -1961,6 +2047,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 						start: 0,
 						limit: pageSize,
 						show_variants_as_items: getShowVariantsFlag(),
+						only_ready: ready ? 1 : 0,
 					});
 					items = response?.message || response || [];
 					log.info(`Loaded ${items.length} items for "All Items" tab`);
@@ -1968,6 +2055,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 				// Get total count for pagination
 				const countResult = await countPromise;
+				if (seq !== viewSeq) return;
 				totalServerItems.value = countResult?.message ?? countResult ?? items.length;
 
 				if (items.length > 0) {
@@ -1975,6 +2063,11 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					totalItemsLoaded.value = items.length;
 					currentOffset.value = items.length;
 					hasMore.value = items.length >= pageSize;
+				} else if (ready) {
+					replaceAllItems([]);
+					totalItemsLoaded.value = 0;
+					currentOffset.value = 0;
+					hasMore.value = false;
 				} else if (group && cacheSyncing.value) {
 					// Server returned 0 but sync is still caching items — try cache fallback
 					try {
@@ -1984,6 +2077,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 							500,
 							0
 						);
+						if (seq !== viewSeq) return;
 						if (cached && cached.length > 0) {
 							replaceAllItems(cached);
 							totalItemsLoaded.value = cached.length;
@@ -2008,15 +2102,22 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					if (group) {
 						const groupsToFilter = Array.from(getGroupsToFilter(group));
 						const [cached, count] = await Promise.all([
-							offlineWorker.searchCachedItemsByGroup(groupsToFilter, pageSize, 0),
-							offlineWorker.countCachedItemsByGroup(groupsToFilter),
+							offlineWorker.searchCachedItemsByGroup(groupsToFilter, pageSize, 0, {
+								ready,
+							}),
+							offlineWorker.countCachedItemsByGroup(groupsToFilter, { ready }),
 						]);
 						items = cached || [];
 						totalCount = count || items.length;
 					} else {
-						items = (await offlineWorker.searchCachedItems("", pageSize, 0)) || [];
-						totalCount = items.length;
+						items =
+							(await offlineWorker.searchCachedItems("", pageSize, 0, { ready })) ||
+							[];
+						totalCount = ready
+							? await offlineWorker.countCachedItemsByGroup([], { ready })
+							: items.length;
 					}
+					if (seq !== viewSeq) return;
 					if (items.length > 0) {
 						replaceAllItems(items);
 						totalItemsLoaded.value = items.length;
@@ -2033,13 +2134,13 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					log.warn("Cache fallback after network error failed:", cacheErr.message);
 				}
 			} finally {
-				loading.value = false;
+				if (seq === viewSeq) loading.value = false;
 			}
 		}
 
 		// If there's an active search, re-run it with the new group context
-		if (searchTerm.value?.trim()) {
-			searchItems(searchTerm.value);
+		if (seq === viewSeq && searchTerm.value?.trim()) {
+			viewSearch = searchItems(searchTerm.value);
 		}
 	}
 
@@ -2048,6 +2149,8 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		selectedBrand.value = brand;
 		selectedItemGroup.value = null;
 		clearBaseCache();
+		const seq = ++viewSeq;
+		const ready = onlyReady();
 
 		if (!posProfile.value) return;
 
@@ -2060,10 +2163,13 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				let filtered = [];
 				if (brand) {
 					// Use IndexedDB brand index via worker for efficient offline filtering
-					filtered = await offlineWorker.searchCachedItemsByBrand(brand, 5000, 0);
+					filtered = await offlineWorker.searchCachedItemsByBrand(brand, 5000, 0, {
+						ready,
+					});
 				} else {
-					filtered = await offlineWorker.searchCachedItems("", 5000, 0);
+					filtered = await offlineWorker.searchCachedItems("", 5000, 0, { ready });
 				}
+				if (seq !== viewSeq) return;
 
 				const pageItems = filtered.slice(0, pageSize);
 
@@ -2072,7 +2178,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				currentOffset.value = pageItems.length;
 				totalServerItems.value = filtered.length;
 				hasMore.value = filtered.length > pageItems.length;
-				if (searchTerm.value?.trim()) searchItems(searchTerm.value);
+				if (searchTerm.value?.trim()) viewSearch = searchItems(searchTerm.value);
 				return;
 			}
 
@@ -2081,6 +2187,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 				item_group: undefined,
 				brand: brand || undefined,
 				show_variants_as_items: getShowVariantsFlag(),
+				only_ready: ready ? 1 : 0,
 			}).catch((err) => {
 				log.warn("Could not fetch item count:", err.message);
 				return 0;
@@ -2088,7 +2195,9 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 			let items = [];
 			if (brand) {
-				items = await fetchItemsForBrand(posProfile.value, brand, 0, pageSize);
+				items = await fetchItemsForBrand(posProfile.value, brand, 0, pageSize, {
+					throwOnError: ready,
+				});
 				log.info(`Loaded ${items.length} items for brand: ${brand}`);
 			} else {
 				const response = await call("pos_next.api.items.get_items", {
@@ -2098,12 +2207,14 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					start: 0,
 					limit: pageSize,
 					show_variants_as_items: getShowVariantsFlag(),
+					only_ready: ready ? 1 : 0,
 				});
 				items = response?.message || response || [];
 				log.info(`Loaded ${items.length} items for "All Items" tab`);
 			}
 
 			const countResult = await countPromise;
+			if (seq !== viewSeq) return;
 			totalServerItems.value = countResult?.message ?? countResult ?? items.length;
 
 			replaceAllItems(items);
@@ -2112,13 +2223,43 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 			hasMore.value = items.length >= pageSize;
 		} catch (error) {
 			log.error(`Failed to load items for brand ${brand || "All Items"}`, error);
+			if (ready) {
+				const cached = await cachedPage(itemsPerPage.value, 0).catch(() => []);
+				if (seq !== viewSeq) return;
+				replaceAllItems(cached || []);
+				totalServerItems.value = cached?.length || 0;
+			}
 		} finally {
-			loading.value = false;
+			if (seq === viewSeq) loading.value = false;
 		}
 
-		if (searchTerm.value?.trim()) {
-			searchItems(searchTerm.value);
+		if (seq === viewSeq && searchTerm.value?.trim()) {
+			viewSearch = searchItems(searchTerm.value);
 		}
+	}
+
+	/**
+	 * Switch between "ready" and "semua": page 1 of the same tab / brand and the
+	 * same search term.
+	 */
+	async function setStockFilter(value) {
+		const next = value === "semua" ? "semua" : "ready";
+		if (next === stockFilter.value) return;
+		stockFilter.value = next;
+		clearBaseCache();
+		if (!posProfile.value) return;
+
+		const mine = ++switchSeq;
+		switching.value = true;
+		// The other option's rows must not show while this one loads
+		replaceAllItems([]);
+		setSearchResults([]);
+		viewSearch = null;
+		await (selectedBrand.value
+			? setSelectedBrand(selectedBrand.value)
+			: setSelectedItemGroup(selectedItemGroup.value));
+		await viewSearch;
+		if (mine === switchSeq) switching.value = false;
 	}
 
 	/**
@@ -2285,6 +2426,10 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		// COMPUTED PROPERTIES
 		// ========================================================================
 		filteredItems, // Injects live stock from stock store
+		stockFilter,
+		switching,
+		// Changes when a list was fetched, not when live stock alone changes what shows
+		listVersion: computed(() => `${allItemsVersion.value}:${searchResultsVersion.value}`),
 
 		// ========================================================================
 		// ACTIONS - Items & Search
@@ -2302,6 +2447,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 		clearSearch,
 		setSelectedItemGroup,
 		setSelectedBrand,
+		setStockFilter,
 		setCartItems, // Delegates to stock store for reservations
 		setPosProfile,
 		startBackgroundCacheSync,

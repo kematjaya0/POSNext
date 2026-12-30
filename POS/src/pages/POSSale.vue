@@ -198,10 +198,25 @@
 					</button>
 					<template v-if="shiftStore.isSpgMode">
 						<button
+							v-if="shiftStore.isKepalaToko"
+							@click="showDraftSoDialog = true"
+							class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3 transition-colors"
+							data-test="menu-kt-so"
+						>
+							<FeatherIcon name="file-text" class="h-5 w-5 text-gray-500" />
+							<span>{{ __("Sales Order") }}</span>
+							<span
+								v-if="draftSoCount > 0"
+								class="ms-auto text-xs bg-teal-600 text-white px-1.5 py-0.5 rounded-full"
+							>
+								{{ draftSoCount }}
+							</span>
+						</button>
+						<button
 							@click="openPesananSaya"
 							class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3 transition-colors"
 						>
-							<span>{{ shiftStore.isKepalaToko ? __("Sales Order") : __("Pesanan Saya") }}</span>
+							<span>{{ __("Pesanan Saya") }}</span>
 							<span
 								v-if="spgOrdersCount > 0"
 								class="ms-auto text-xs bg-teal-600 text-white px-1.5 py-0.5 rounded-full"
@@ -510,7 +525,6 @@
 
 			<!-- Phone layout for SPG / Kepala Toko (components/mobile) -->
 			<MobileShell
-				:sales-order="shiftStore.isKepalaToko"
 				v-if="mobileRole"
 				:role="mobileRole"
 				:active="mobileActiveTab"
@@ -666,30 +680,29 @@
 						v-if="mobileRole === 'spg' && mobileTab === 'omset'"
 						:currency="shiftStore.profileCurrency"
 					/>
-					<div v-if="mobileRole === 'kt' && mobileTab === 'pesanan'" class="px-4 pt-4">
-						<button
-							type="button"
-							class="min-h-[48px] w-full rounded-xl bg-[#B83A23] px-4 text-sm font-semibold text-white"
-							data-test="kt-buat-pesanan"
-							@click="buatPesanan"
-						>
-							{{ shiftStore.isKepalaToko ? __("Buat Sales Order") : __("Buat pesanan") }}
-						</button>
-					</div>
-					<div v-if="mobileTab === 'pesanan' && shiftStore.isKepalaToko" class="p-4">
-						<DraftSoDaftar
-							mobile
-							:pos-profile="shiftStore.profileName"
-							:currency="shiftStore.profileCurrency"
-							:offline="offlineStore.isOffline"
-							@count="spgOrdersCount = $event"
-						/>
-					</div>
+					<KtPesananTab
+						v-if="mobileRole === 'kt' && mobileTab === 'pesanan'"
+						v-model="ktSegment"
+						:pesanan-count="spgOrdersCount"
+						:so-count="draftSoCount"
+						@buat="buatPesanan"
+					>
+						<div v-if="ktSegment === 'so'" class="p-4">
+							<DraftSoDaftar
+								mobile
+								:pos-profile="shiftStore.profileName"
+								:currency="shiftStore.profileCurrency"
+								:offline="offlineStore.isOffline"
+								@count="draftSoCount = $event"
+							/>
+						</div>
+					</KtPesananTab>
 					<SpgOrdersPage
-						v-else-if="mobileTab === 'pesanan'"
+						v-if="mobileTab === 'pesanan' && !(mobileRole === 'kt' && ktSegment === 'so')"
 						ref="spgOrdersPageRef"
 						:pos-profile="shiftStore.profileName"
 						:currency="shiftStore.profileCurrency"
+						:offline="offlineStore.isOffline"
 						:highlight="lastSavedSpgOrder"
 						:editing="editingSpgOrder"
 						@orders-changed="setSpgOrders"
@@ -708,7 +721,6 @@
 						@open-tinting="goMobileTab('tinting')"
 						@open-kasus="bukaKasus()"
 						:shift-lama="shiftStore.shiftLama"
-						:sales-order="shiftStore.isKepalaToko"
 						@tutup-shift-lama="tutupShiftLama"
 						@buat-pesanan="buatPesanan"
 					/>
@@ -1179,7 +1191,9 @@
 				:initial="cartStore.posOrderDelivery"
 				:items="cartStore.invoiceItems"
 				:short-items="cartStore.shortItems"
-				:kt="shiftStore.isKepalaToko"
+				:kt="shiftStore.isKepalaToko && cartStore.targetDoctype === 'Sales Order'"
+				:route="shiftStore.isKepalaToko ? cartStore.ktRoute : ''"
+				:notes="cartStore.ktNotes"
 				:offline="offlineStore.isOffline"
 				:split="cartStore.saleSplit"
 				:subtotal="cartStore.subtotal"
@@ -1211,7 +1225,7 @@
 						:pos-profile="shiftStore.profileName"
 						:currency="shiftStore.profileCurrency"
 						:offline="offlineStore.isOffline"
-						@count="spgOrdersCount = $event"
+						@count="draftSoCount = $event"
 					/>
 				</template>
 			</Dialog>
@@ -1945,6 +1959,8 @@ import MobileInstallSheet from "@/components/mobile/MobileInstallSheet.vue";
 import MobileShell from "@/components/mobile/MobileShell.vue";
 import SpgOmsetPage from "@/components/mobile/SpgOmsetPage.vue";
 import SpgOrdersPage from "@/components/mobile/SpgOrdersPage.vue";
+import KtPesananTab from "@/components/mobile/KtPesananTab.vue";
+import { saveRoute } from "@/utils/ktPesanan";
 import TintaPage from "@/components/mobile/tinta/TintaPage.vue";
 import StokGudangPage from "@/components/mobile/stok/StokGudangPage.vue";
 import ReturPage from "@/components/mobile/retur/ReturPage.vue";
@@ -2799,6 +2815,8 @@ const currentSpgFaktur = computed(() =>
 	cartStore.spgFaktur?.customer === selectedCustomerId.value ? cartStore.spgFaktur : null
 );
 const spgFakturAvailable = computed(() => {
+	// A Sales Order never carries the request: the cashier asks for it with the nota
+	if (cartStore.targetDoctype === "Sales Order") return false;
 	if (!shiftStore.isSpgMode || offlineStore.isOffline || !shiftStore.currentShift?.name ||
 		!selectedCustomerId.value || selectedCustomerId.value === shiftStore.profileCustomer) return false;
 	const { groups, native } = cartStore.saleSplit;
@@ -2946,7 +2964,7 @@ const mobileActiveTab = computed(() =>
 			: mobileTab.value
 );
 const mobileBadges = computed(() => ({
-	pesanan: spgOrdersCount.value,
+	pesanan: spgOrdersCount.value + (shiftStore.isKepalaToko ? draftSoCount.value : 0),
 	setujui: persetujuan.value.total,
 	lainnya: kasusJumlah.value,
 }));
@@ -2965,10 +2983,10 @@ const MOBILE_TITLES = {
 };
 const mobileTitle = computed(() =>
 	mobileRole.value === "kt" && mobileTab.value === "jual"
-		? shiftStore.isKepalaToko
-			? __("Buat Sales Order")
-			: __("Buat pesanan")
-		: mobileTab.value === "tinta"
+		? __("Buat pesanan")
+		: mobileRole.value === "kt" && mobileTab.value === "pesanan"
+			? __("Pesanan")
+			: mobileTab.value === "tinta"
 			? tintaTitle.value
 			: mobileTab.value === "stok-gudang"
 				? stokTitle.value
@@ -3287,6 +3305,9 @@ watch(spgOrderCustomer, async (customer) => {
 
 // SPG: own Pending orders waiting at the cashier (badge on "Pesanan Saya")
 const spgOrdersCount = ref(0);
+// Kepala Toko: unpaid draft Sales Orders of the branch, and the list shown in "Pesanan"
+const draftSoCount = ref(0);
+const ktSegment = ref("pesanan");
 let spgOrderGroups = new Set();
 let spgOrdersRefreshTimer = null;
 let draftSoTimer = null;
@@ -3298,8 +3319,7 @@ function setSpgOrders(orders) {
 
 const showDraftSoDialog = ref(false);
 function openPesananSaya() {
-	if (shiftStore.isKepalaToko) showDraftSoDialog.value = true;
-	else showSpgOrdersDialog.value = true;
+	showSpgOrdersDialog.value = true;
 }
 
 async function refreshSpgOrders() {
@@ -3309,11 +3329,10 @@ async function refreshSpgOrders() {
 	if (shiftStore.isKepalaToko) {
 		try {
 			const drafts = await call(`${DRAFT_SO}.daftar_draft`, { pos_profile: cartStore.posProfile });
-			spgOrdersCount.value = drafts?.length || 0;
+			draftSoCount.value = drafts?.length || 0;
 		} catch (error) {
 			log.warn("Failed to load draft Sales Orders", error);
 		}
-		return;
 	}
 	if (showSpgOrdersDialog.value) {
 		// The open dialog reloads its list and reports the orders back
@@ -3336,6 +3355,7 @@ watch(
 	() => [shiftStore.isSpgMode && shiftStore.currentShift?.name, offlineStore.isOffline],
 	([shiftName, isOffline]) => {
 		setSpgOrders([]);
+		draftSoCount.value = 0;
 		if (shiftName && !isOffline) refreshSpgOrders();
 	},
 	{ immediate: true }
@@ -4391,6 +4411,8 @@ async function handleEditSpgOrder(name) {
 			return;
 		}
 		await call("nextend.pos_order.cancel_order", { name });
+		// The order's locked stock is free again: the cart is judged on fresh figures
+		await refreshStockOf(order.items);
 
 		cartStore.loadPosOrder(order, { editable: true });
 		if (order.customer) {
@@ -4437,18 +4459,31 @@ async function fillOrderItemNamesFromCache(order) {
 	}
 }
 
-/**
- * SPG: save the cart as a nextend POS Order (locks its stock), print the slip
- * with QR for the customer to bring to the cashier, then start a new cart.
- * Prices are sent as computed here - they stay locked on the order.
- */
+function refreshStockOf(rows) {
+	const codes = [...new Set(rows.map((row) => row.item_code).filter(Boolean))];
+	return stockStore.refresh(codes, shiftStore.profileWarehouse);
+}
+
 /**
  * SPG: save the cart as an order for the cashier. `delivery` holds the POS
  * Order delivery fields chosen in SpgSaveOrderDialog.
  */
 async function handleSaveSpgOrder(delivery = {}) {
 	if (savingSpgOrder.value) return;
-	if (shiftStore.isKepalaToko) return saveDraftSalesOrder(delivery);
+	const route = saveRoute({
+		kepalaToko: shiftStore.isKepalaToko,
+		route: cartStore.ktRoute,
+		delivery,
+	});
+	if (route === "so") return saveDraftSalesOrder(delivery);
+	if (route !== "pesanan") {
+		showWarning(
+			route === "campuran"
+				? cartStore.shortReason
+				: __("Stok berubah. Periksa lagi langkahnya, lalu simpan.")
+		);
+		return;
+	}
 	if (offlineStore.isOffline) {
 		showWarning(__("Pesanan hanya bisa disimpan saat online"));
 		return;
@@ -4508,6 +4543,7 @@ async function handleSaveSpgOrder(delivery = {}) {
 
 		if (mobileRole.value) {
 			lastSavedSpgOrder.value = order;
+			ktSegment.value = "pesanan";
 			uiStore.setMobileTab("items");
 			mobileTab.value = "pesanan";
 			return;
@@ -4524,7 +4560,8 @@ async function handleSaveSpgOrder(delivery = {}) {
 		}
 	} catch (error) {
 		printWindow?.close();
-		showError(error?.messages?.[0] || error?.message || __("Gagal menyimpan pesanan"));
+		showError(serverMessage(error, __("Gagal menyimpan pesanan")));
+		refreshStockOf(cartStore.invoiceItems);
 	} finally {
 		savingSpgOrder.value = false;
 	}
@@ -4565,6 +4602,7 @@ async function saveDraftSalesOrder(delivery) {
 		haptic(20);
 		draftSoChanged();
 		refreshSpgOrders();
+		ktSegment.value = "so";
 		if (mobileRole.value) {
 			uiStore.setMobileTab("items");
 			mobileTab.value = "pesanan";
@@ -4573,6 +4611,7 @@ async function saveDraftSalesOrder(delivery) {
 		}
 	} catch (error) {
 		showError(serverMessage(error, __("Gagal menyimpan Sales Order")));
+		refreshStockOf(cartStore.invoiceItems);
 	} finally {
 		savingSpgOrder.value = false;
 	}

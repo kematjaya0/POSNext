@@ -3,9 +3,10 @@ SPG: last step before an order (nextend POS Order) is saved and its slip
 printed - customer, delivered or taken along, and a confirmation with the
 totals per company (PT/CV). Items short of stock block the save.
 
-Kepala Toko / Wakil (`kt`): the same steps make a Sales Order - a named
-customer, the delivery date and PO number, then the confirmation. Goods not in
-stock are allowed; delivery and tax invoice are decided later at the cashier.
+Kepala Toko / Wakil: ready goods are saved the same way. When the whole territory
+lacks the goods (`kt`) the steps make a Sales Order instead - a named customer, the
+delivery date and PO number, then the confirmation; delivery and tax invoice are
+decided later at the cashier. A cart with both (`route` campuran) cannot be saved.
 -->
 <template>
 	<BottomSheet
@@ -158,6 +159,10 @@ const props = defineProps({
 	saving: Boolean,
 	/** Kepala Toko / Wakil: the cart becomes a Sales Order */
 	kt: Boolean,
+	/** Kepala Toko / Wakil: "pesanan", "so" or "campuran" from the stock; "" for the SPG */
+	route: { type: String, default: "" },
+	/** Why that route, in sentences */
+	notes: { type: Array, default: () => [] },
 	offline: Boolean,
 });
 
@@ -176,6 +181,7 @@ const state = reactive({
 	catatan: "",
 	tanggal: "",
 	poNo: "",
+	changed: false,
 });
 
 const saveLabel = computed(() => (props.kt ? __("Buat Sales Order") : __("Simpan Pesanan")));
@@ -197,6 +203,9 @@ const view = computed(() => ({
 	discountIssue: discountIssue.value,
 	discountAmount: discountAmount.value,
 	currency: props.currency,
+	notes: props.notes,
+	changed: state.changed,
+	mixed: props.route === "campuran",
 	customerMissing: customerMissing.value,
 	deliveryMissing: deliveryMissing.value,
 	dateProblem: dateProblem.value,
@@ -261,9 +270,11 @@ const offlineReason = computed(() => {
 		? __("Sambungkan POS ke internet untuk membuat Sales Order.")
 		: __("Pesanan hanya bisa disimpan saat online");
 });
+const mixedReason = computed(() => (props.route === "campuran" ? props.notes.join(" ") : ""));
 const blocker = computed(
 	() =>
 		offlineReason.value ||
+		mixedReason.value ||
 		shortageReason(shortItems.value) ||
 		customerReason.value ||
 		deliveryReason.value ||
@@ -286,8 +297,19 @@ watch(
 		state.catatan = props.initial?.catatan || "";
 		state.tanggal = localIso();
 		state.poNo = "";
+		state.changed = false;
 		// Opens on the first step that is not complete yet
 		state.step = customerMissing.value ? 1 : deliveryMissing.value ? 2 : 3;
+	}
+);
+
+// The stock moved the cart to another route: say so and ask the steps of that route again
+watch(
+	() => props.route,
+	(route, before) => {
+		if (!props.modelValue || !before) return;
+		state.changed = true;
+		state.step = route === "campuran" ? 3 : customerMissing.value ? 1 : 2;
 	}
 );
 

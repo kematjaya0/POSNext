@@ -216,25 +216,93 @@ describe("SPG: only what is in stock goes into the cart", () => {
 	});
 });
 
-describe("Kepala Toko: the cart is a Sales Order", () => {
+describe("Kepala Toko: the stock decides between pesanan and Sales Order", () => {
 	beforeEach(asKepalaToko);
 
-	it("takes an empty item and picks the warehouse at delivery", () => {
+	it("ready goods are a pesanan, an empty cart too", () => {
+		expect(cart.ktRoute).toBe("pesanan");
+		stock.set("A", entry(10));
+		cart.addItem(item("A"), 10, false, PROFILE);
+		expect(cart.ktRoute).toBe("pesanan");
+		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.ktNotes).toEqual([]);
+		expect(cart.shortReason).toBe("");
+	});
+
+	it("takes an empty item as a Sales Order and picks the warehouse at delivery", () => {
 		stock.set("A", entry(0));
 		cart.addItem(item("A", { actual_qty: 0 }), 7, false, PROFILE);
 		expect(cart.invoiceItems[0].quantity).toBe(7);
+		expect(cart.ktRoute).toBe("so");
 		expect(cart.targetDoctype).toBe("Sales Order");
 		expect(cart.shipsLater).toBe(true);
 		expect(cart.shortItems).toHaveLength(0);
+		expect(cart.ktNotes[0]).toContain("Barang A (stok 0 Nos, diminta 7)");
 		cart.updateItemQuantity("A", 30);
 		expect(cart.invoiceItems[0].quantity).toBe(30);
 		expect(showWarning).not.toHaveBeenCalled();
 	});
 
-	it("stays a Sales Order after the cart is cleared", () => {
+	it("a mixed cart takes the empty item but cannot be saved, naming both groups", () => {
+		stock.set("A", entry(10));
+		stock.set("B", entry(2));
 		cart.addItem(item("A"), 1, false, PROFILE);
+		cart.addItem(item("B", { actual_qty: 2 }), 5, false, PROFILE);
+		expect(cart.invoiceItems).toHaveLength(2);
+		expect(cart.ktRoute).toBe("campuran");
+		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.shortReason).toContain("sebagai pesanan: Barang A.");
+		expect(cart.shortReason).toContain("sebagai Sales Order: Barang B (stok 2 Nos, diminta 5).");
+		cart.removeItem("B", "Nos");
+		expect(cart.ktRoute).toBe("pesanan");
+	});
+
+	it("follows stock that runs out and comes back while the cart is open", () => {
+		stock.set("A", entry(5));
+		cart.addItem(item("A"), 4, false, PROFILE);
+		expect(cart.ktRoute).toBe("pesanan");
+		stock.set("A", entry(1));
+		expect(cart.ktRoute).toBe("so");
+		stock.set("A", entry(6));
+		expect(cart.ktRoute).toBe("pesanan");
+	});
+
+	it("stock in another territory warehouse stays a pesanan and asks for the pick", () => {
+		stock.set("A", entry(0, { "WH DKB": 5 }));
+		cart.addItem(item("A"), 3, false, PROFILE);
+		expect(cart.ktRoute).toBe("pesanan");
+		expect(cart.shortReason).toContain("Pilih gudang WH DKB (stok 5)");
+		cart.invoiceItems[0].warehouse = "WH DKB";
+		cart.invoiceItems[0].warehouse_manual = true;
+		expect(cart.shortReason).toBe("");
+	});
+
+	it("counts two lines of one item together, serial items too", () => {
+		stock.set("A", entry(15));
+		const serial = { has_serial_no: 1 };
+		cart.addItem(item("A", { uom: "Dus", conversion_factor: 12, ...serial }), 1, false, PROFILE);
+		expect(cart.ktRoute).toBe("pesanan");
+		cart.addItem(item("A", { uom: "Nos", conversion_factor: 1, ...serial }), 4, false, PROFILE);
+		expect(cart.ktRoute).toBe("so");
+	});
+
+	it("non-stock goods never make a Sales Order", () => {
+		cart.addItem(item("S", { is_stock_item: 0, actual_qty: 0 }), 5, false, PROFILE);
+		expect(cart.ktRoute).toBe("pesanan");
+	});
+
+	it("an emptied cart is a pesanan again", () => {
+		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
 		cart.clearCart();
-		expect(cart.targetDoctype).toBe("Sales Order");
+		expect(cart.targetDoctype).toBe("Sales Invoice");
+		expect(cart.ktRoute).toBe("pesanan");
+	});
+
+	it("SPG and cashier have no route notes", () => {
+		shift.isKepalaToko = false;
+		cart.addItem(item("A", { actual_qty: 0 }), 1, false, PROFILE);
+		expect(cart.ktRoute).toBe("pesanan");
+		expect(cart.ktNotes).toEqual([]);
 	});
 });
 

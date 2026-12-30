@@ -20,6 +20,19 @@ The state lives in the dialog.
 			</li>
 		</ol>
 
+		<div v-if="view.changed || view.notes?.length" class="spg-warn mt-3" data-test="route-note">
+			<p v-if="view.changed" class="font-semibold">
+				{{
+					view.kt
+						? __("Stok berubah, belanjaan ini sekarang menjadi Sales Order. Periksa lagi langkahnya.")
+						: view.notes.length
+							? __("Stok berubah. Periksa lagi belanjaan ini.")
+							: __("Stok berubah, belanjaan ini sekarang menjadi pesanan. Periksa lagi langkahnya.")
+				}}
+			</p>
+			<p v-for="line in view.notes" :key="line">{{ line }}</p>
+		</div>
+
 		<div v-if="view.shortLines.length" class="spg-warn mt-3" data-test="short-list">
 			<p class="font-semibold">{{ __("Pesanan belum bisa disimpan, stok tidak cukup:") }}</p>
 			<p v-for="line in view.shortLines" :key="line">{{ line }}</p>
@@ -111,7 +124,7 @@ The state lives in the dialog.
 									{{ row.item_name }}
 									<span class="spg-muted">× {{ fmtQty(row.qty) }} {{ row.uom }}</span>
 								</span>
-								<template v-if="!view.kt">
+								<template v-if="!view.kt && !view.mixed">
 									<span v-if="row.short" class="spg-chip spg-chip-short" data-test="chip-short">
 										{{ __("Kurang") }}
 									</span>

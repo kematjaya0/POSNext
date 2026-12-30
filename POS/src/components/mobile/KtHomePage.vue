@@ -135,7 +135,7 @@
 				data-action="buat-pesanan"
 				@click="emit('buat-pesanan')"
 			>
-				{{ salesOrder ? __("Buat Sales Order") : __("Buat pesanan") }}
+				{{ __("Buat pesanan") }}
 			</button>
 			<p class="px-1 text-center text-xs text-[#5F6B78]">
 				{{ __("Pembayaran diselesaikan kasir.") }}
@@ -154,8 +154,6 @@ import { call } from "@/utils/apiWrapper"
 import { computed, onMounted, ref, watch } from "vue"
 
 const props = defineProps({
-	/** Kepala Toko: the button makes a Sales Order */
-	salesOrder: Boolean,
 	// { total, jenis: [{ key, label, jumlah }] } from nextend.persetujuan.ringkasan
 	persetujuan: { type: Object, default: () => ({ total: 0, jenis: [] }) },
 	// Pertanyaan auditor dan tindak lanjut yang menunggu user ini

@@ -154,14 +154,16 @@ function stockToName(stock, requested, gap, picks) {
  *   (branch `qty` plus the picked outside warehouses) or a plain quantity; nothing
  *   falls back to the row's own snapshot
  * @param {Map} [splitRows] - saleSplit rows: a warehouse that lacks its share (`short`)
+ * @param {{allStock?: boolean}} [options] - count every stock item, as the server does for a
+ *   pesanan of the Kepala Toko (batch, serial and negative-stock items too)
  * @returns {Array<{item_code: string, item_name: string, requested: number,
  *   available: number, uom: string, picks?: Array<{warehouse: string, qty: number}>}>}
  */
-export function orderOnlyItems(cartItems, stockOf, splitRows) {
+export function orderOnlyItems(cartItems, stockOf, splitRows, { allStock = false } = {}) {
 	const byItem = new Map();
 	for (const row of cartItems || []) {
 		if (!row?.item_code || row.is_free_item || row.is_bundle) continue;
-		if (!shouldValidateItemStock(row)) continue;
+		if (!shouldValidateItemStock(allStock ? everyStockItem(row) : row)) continue;
 		const factor = Number(row.conversion_factor) || 1;
 		const qty = (Number(row.quantity) || 0) * factor;
 		if (qty <= 0) continue;
@@ -201,6 +203,69 @@ export function orderOnlyItems(cartItems, stockOf, splitRows) {
 	return short;
 }
 
+function everyStockItem(row) {
+	return {
+		...row,
+		is_stock_item: row.is_stock_item ?? row.order_stock_item,
+		allow_negative_stock: 0,
+		has_serial_no: 0,
+		has_batch_no: 0,
+	};
+}
+
+/**
+ * Which goods of a Kepala Toko cart are ready (pesanan) and which the whole territory
+ * cannot supply (Sales Order) - the same rule as nextend pos_order.periksa_stok. Rows are
+ * summed per item in stock UOM; whole units count per warehouse. Non-stock items, bundles,
+ * free items and add ons belong to neither group.
+ *
+ * @param {Array} cartItems - posCart invoiceItems
+ * @param {(itemCode: string) => Object|null} stockOf - stock store entry
+ * @param {Set<string>} [wholeUoms] - UOMs that cannot be split
+ * @returns {{ready: Array, kurang: Array<{item_code: string, item_name: string,
+ *   requested: number, available: number, uom: string}>}}
+ */
+export function classifyCart(cartItems, stockOf, wholeUoms = new Set()) {
+	const byItem = new Map();
+	for (const row of cartItems || []) {
+		if (!row?.item_code || row.is_free_item || row.is_bundle) continue;
+		if (!(row.is_stock_item ?? row.order_stock_item)) continue;
+		const factor = Number(row.conversion_factor) || 1;
+		const qty = (Number(row.quantity) || 0) * factor;
+		if (qty <= 0) continue;
+		const entry = byItem.get(row.item_code) || { row, requested: 0, units: new Map() };
+		entry.requested += qty;
+		entry.units.set(`${row.uom}|${factor}`, { uom: row.uom, factor });
+		byItem.set(row.item_code, entry);
+	}
+
+	const result = { ready: [], kurang: [] };
+	for (const [item_code, { row, requested, units }] of byItem) {
+		const stock = stockOf?.(item_code);
+		const branch = Object.values(stock?.byWarehouse || {});
+		const perWarehouse = stock
+			? [
+					...(branch.length ? branch : [stock.qty]),
+					...Object.values(stock.outsideByWarehouse || {}),
+				]
+			: [territoryQty(row)];
+		const [unit] = units.values();
+		const whole = units.size === 1 && wholeUoms.has(unit.uom);
+		const available = perWarehouse.reduce((sum, value) => {
+			const have = Math.max(0, Number(value) || 0);
+			return sum + (whole ? Math.floor(have / unit.factor + 1e-9) * unit.factor : have);
+		}, 0);
+		result[requested > available + 1e-6 ? "kurang" : "ready"].push({
+			item_code,
+			item_name: row.item_name || item_code,
+			requested,
+			available,
+			uom: row.stock_uom || "",
+		});
+	}
+	return result;
+}
+
 /** `__` with {0} placeholders filled here, so the text also reads right without Frappe. */
 function say(text, args) {
 	const translated = typeof __ === "function" ? __(text, args) : text;
@@ -227,8 +292,11 @@ export function shortageLine(short) {
 			[...args, list.join(", ")]
 		).replace(/ ,/g, ",");
 	}
+	// The Kepala Toko is the one who makes Sales Orders: never "ask the Kepala Toko"
 	return say(
-		"Stok {0} hanya {1} {3}, diminta {2}. Kurangi jumlahnya atau minta Kepala Toko membuat Sales Order.",
+		short.kt
+			? "Stok {0} hanya {1} {3}, diminta {2}. Kurangi jumlahnya."
+			: "Stok {0} hanya {1} {3}, diminta {2}. Kurangi jumlahnya atau minta Kepala Toko membuat Sales Order.",
 		args
 	).replace(/ ,/g, ",");
 }

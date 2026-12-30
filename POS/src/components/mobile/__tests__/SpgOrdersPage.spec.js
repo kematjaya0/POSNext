@@ -312,3 +312,33 @@ describe("Daftar barang pesanan", () => {
 		expect(w.find("[data-action='semua-barang']").exists()).toBe(false)
 	})
 })
+
+describe("SpgOrdersPage - gagal muat dan offline", () => {
+	it("a load failure is not an empty list, and can be retried", async () => {
+		call.mockRejectedValueOnce({ messages: ["Server sibuk"] })
+		const w = await mountPage()
+		expect(w.find("[data-test='orders-error']").text()).toContain("Server sibuk")
+		expect(w.text()).not.toContain("Belum ada pesanan aktif")
+		await w.find("[data-test='orders-retry']").trigger("click")
+		await flushPromises()
+		expect(w.find("[data-test='orders-error']").exists()).toBe(false)
+		expect(w.findAll("[data-test='order-name']")).toHaveLength(2)
+	})
+
+	it("offline: says so, asks nothing, and loads when the connection returns", async () => {
+		const w = await mountPage({ offline: true })
+		expect(w.find("[data-test='orders-offline']").text()).toContain("Sambungkan POS")
+		expect(w.text()).not.toContain("Belum ada pesanan aktif")
+		expect(call).not.toHaveBeenCalled()
+		await w.setProps({ offline: false })
+		await flushPromises()
+		expect(w.findAll("[data-test='order-name']")).toHaveLength(2)
+	})
+
+	it("offline with a loaded list: the actions are off", async () => {
+		const w = await mountPage()
+		await w.setProps({ offline: true })
+		expect(w.find("[data-action='batal']").attributes("disabled")).toBeDefined()
+		expect(w.find("[data-action='ubah']").attributes("disabled")).toBeDefined()
+	})
+})

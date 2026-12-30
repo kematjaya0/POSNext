@@ -62,6 +62,7 @@ declare module 'vue' {
     KasKecilTutupSheet: typeof import('./src/components/mobile/kaskecil/KasKecilTutupSheet.vue')['default']
     KasusAuditPage: typeof import('./src/components/mobile/audit/KasusAuditPage.vue')['default']
     KtHomePage: typeof import('./src/components/mobile/KtHomePage.vue')['default']
+    KtPesananTab: typeof import('./src/components/mobile/KtPesananTab.vue')['default']
     LanguageSwitcher: typeof import('./src/components/common/LanguageSwitcher.vue')['default']
     LazyImage: typeof import('./src/components/common/LazyImage.vue')['default']
     LoadingSpinner: typeof import('./src/components/common/LoadingSpinner.vue')['default']

@@ -235,3 +235,47 @@ describe("SpgSaveOrderDialog - Kepala Toko (Sales Order)", () => {
 		);
 	});
 });
+
+describe("SpgSaveOrderDialog - Kepala Toko, cara menyimpan mengikuti stok", () => {
+	const SO_NOTE = ["Stok tidak cukup: Cat Putih (stok 3 Nos, diminta 10)."];
+	const base = { route: "pesanan", customer: "Andi", customerName: "Andi" };
+	const button = (w, text) => w.findAll("button").find((b) => b.text() === text);
+
+	it("pesanan untuk Umum seperti SPG", async () => {
+		const wrapper = await open({ route: "pesanan" });
+		await button(wrapper, "Simpan Pesanan").trigger("click");
+		expect(wrapper.emitted("save")[0][0]).toMatchObject({ customer: null, dikirim: 0 });
+		expect(wrapper.find("[data-test='route-note']").exists()).toBe(false);
+	});
+
+	it("stok habis saat dialog terbuka: kembali ke tanggal kirim dengan sebabnya", async () => {
+		const wrapper = await open(base);
+		await wrapper.setProps({ route: "so", kt: true, notes: SO_NOTE });
+		expect(wrapper.find("[data-test='step-tanggal']").exists()).toBe(true);
+		const note = wrapper.find("[data-test='route-note']").text();
+		expect(note).toContain("sekarang menjadi Sales Order");
+		expect(note).toContain("diminta 10");
+		expect(wrapper.emitted("save")).toBeUndefined();
+	});
+
+	it("tanpa customer: kembali ke langkah customer", async () => {
+		const wrapper = await open({ route: "pesanan" });
+		await wrapper.setProps({ route: "so", kt: true, notes: SO_NOTE });
+		expect(wrapper.find("[data-test='step-customer']").exists()).toBe(true);
+	});
+
+	it("stok datang: kembali ke Kirim/Ambil sebagai pesanan", async () => {
+		const wrapper = await open({ ...base, route: "so", kt: true, notes: SO_NOTE });
+		await wrapper.setProps({ route: "pesanan", kt: false, notes: [] });
+		expect(wrapper.find("[data-test='step-kirim']").exists()).toBe(true);
+		expect(wrapper.find("[data-test='route-note']").text()).toContain("sekarang menjadi pesanan");
+	});
+
+	it("jadi campuran: simpan mati dengan sebabnya", async () => {
+		const wrapper = await open(base);
+		await wrapper.setProps({ route: "campuran", notes: ["Keranjang berisi barang ready dan barang tanpa stok."] });
+		expect(button(wrapper, "Simpan Pesanan").attributes("disabled")).toBeDefined();
+		expect(wrapper.find("[data-test='save-blocker']").text()).toContain("barang tanpa stok");
+		expect(wrapper.find("[data-test='chip-ok']").exists()).toBe(false);
+	});
+});

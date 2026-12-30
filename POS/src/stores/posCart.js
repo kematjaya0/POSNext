@@ -6,8 +6,10 @@ import { parseError } from "@/utils/errorHandler";
 import { unwrapCouponValidation } from "@/utils/invoice";
 import {
 	orderOnlyItems,
+	classifyCart,
 	shortageReason as buildShortageReason,
 } from "@/utils/stockValidator";
+import { ktNotes as buildKtNotes, ktRouteOf } from "@/utils/ktPesanan";
 import {
 	expectedAllocation,
 	needsAllocation,
@@ -159,13 +161,26 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	const appliedCoupon = ref(null);
 	const selectionMode = ref("uom"); // 'uom' or 'variant'
 	const currentDraftId = ref(null);
-	// Kepala Toko / Wakil make Sales Orders (also of goods not in stock); the SPG saves a
-	// pesanan and the cashier sells straight from stock
+	// The SPG and the Kepala Toko / Wakil save a pesanan and the cashier sells straight from
+	// stock; goods the whole territory lacks become a Sales Order of the Kepala Toko
 	const ktMode = computed(() => Boolean(usePOSShiftStore().isKepalaToko));
 	const spgStockOnly = computed(
 		() => Boolean(usePOSShiftStore().isSpgMode) && !usePOSShiftStore().isKepalaToko
 	);
-	const targetDoctype = computed(() => (ktMode.value ? "Sales Order" : "Sales Invoice"));
+	const stockEntry = (itemCode) => stockStore.server?.get?.(itemCode) || null;
+	// UOMs that cannot be split, learned from the server's allocation preview
+	const wholeUoms = ref(new Set());
+	// From the live stock only: saleSplit depends on targetDoctype, so not from there
+	const ktStock = computed(() =>
+		ktMode.value
+			? classifyCart(invoiceItems.value, stockEntry, wholeUoms.value)
+			: { ready: [], kurang: [] }
+	);
+	const ktRoute = computed(() => ktRouteOf(ktStock.value));
+	const ktNotes = computed(() => buildKtNotes(ktStock.value));
+	const targetDoctype = computed(() =>
+		ktRoute.value === "so" ? "Sales Order" : "Sales Invoice"
+	);
 
 	// Offer processing state management
 	const offerProcessingState = ref({
@@ -295,6 +310,9 @@ export const usePOSCartStore = defineStore("posCart", () => {
 						items: JSON.stringify(request.rows),
 					});
 					let rows = response?.message || response;
+					request.rows.forEach((row, i) => {
+						if (rows?.[i]?.some((chunk) => chunk.whole_uom)) wholeUoms.value.add(row.uom);
+					});
 					if (request.indexes) {
 						const sparse = [];
 						request.indexes.forEach((cartIndex, i) => {
@@ -367,16 +385,25 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		return settingsStore.shouldEnforceStockValidation() && targetDoctype.value !== "Sales Order";
 	}
 
-	const stockEntry = (itemCode) => stockStore.server?.get?.(itemCode) || null;
 	// Items the stock cannot supply: the SPG cannot save them and the cashier cannot
-	// take payment. A Sales Order of the Kepala Toko may hold them. Recomputed from
-	// the live stock store (realtime). Offline it reads the last copy of the stock.
+	// take payment. A Sales Order of the Kepala Toko may hold them; in their pesanan
+	// these are goods whose warehouse still has to be picked. Recomputed from the live
+	// stock store (realtime). Offline it reads the last copy of the stock.
 	const shortItems = computed(() => {
-		if (ktMode.value) return [];
+		if (ktMode.value) {
+			if (ktRoute.value !== "pesanan") return [];
+			return orderOnlyItems(invoiceItems.value, stockEntry, saleSplit.value.rows, {
+				allStock: true,
+			}).map((entry) => ({ ...entry, kt: true }));
+		}
 		if (!spgStockOnly.value && !settingsStore.shouldEnforceStockValidation()) return [];
 		return orderOnlyItems(invoiceItems.value, stockEntry, saleSplit.value.rows);
 	});
-	const shortReason = computed(() => buildShortageReason(shortItems.value));
+	const shortReason = computed(() =>
+		ktRoute.value === "campuran"
+			? ktNotes.value.join(" ")
+			: buildShortageReason(shortItems.value)
+	);
 	// Offline: the check rests on the last stock copy. offlineState is a plain
 	// object, so its flag is mirrored into a ref for the computed to react.
 	const isOffline = ref(offlineState.isOffline);
@@ -3194,6 +3221,8 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		shortItems,
 		shortReason,
 		spgStockOnly,
+		ktRoute,
+		ktNotes,
 		supplyProblem,
 		stockOfflineNote,
 		targetDoctype,

@@ -47,7 +47,7 @@ vi.mock("@/composables/useToast", () => ({
 globalThis.__ = (s) => s;
 import { usePOSCartStore } from "@/stores/posCart";
 import { __shift as shift } from "@/stores/posShift";
-// Only the Kepala Toko's cart is a Sales Order
+// Only the Kepala Toko's cart is a Sales Order, when the stock cannot supply it (5 of 8)
 const asKepalaToko = () => {
 	shift.isKepalaToko = true;
 };
@@ -63,6 +63,8 @@ const row = (values = {}) => ({
 	price_list_rate: 100,
 	amount: 800,
 	warehouse: "WH PT",
+	is_stock_item: 1,
+	actual_qty: 5,
 	...values,
 });
 const methods = () => call.mock.calls.map(([method]) => method).filter((m) => m.includes("allocation"));
@@ -93,6 +95,25 @@ describe("cart preview follows the mode", () => {
 		await vi.advanceTimersByTimeAsync(400);
 		asKepalaToko();
 		await vi.advanceTimersByTimeAsync(400);
+		expect(methods()).toEqual([
+			"pos_next.api.split_invoice.preview_allocation",
+			"pos_next.api.split_invoice.preview_order_allocation",
+		]);
+	});
+
+	it("learns whole units from the sale preview: a Sales Order when no warehouse has them", async () => {
+		call.mockImplementation(async (method) =>
+			method.includes("allocation") ? [[{ warehouse: "WH PT", qty: 1, whole_uom: true }]] : []
+		);
+		asKepalaToko();
+		// 30 pcs in one warehouse hold two dus of 12, three are asked
+		cart.invoiceItems = [row({ uom: "Dus", conversion_factor: 12, quantity: 3, actual_qty: 36 })];
+		expect(cart.ktRoute).toBe("pesanan");
+		await vi.advanceTimersByTimeAsync(400);
+		cart.invoiceItems[0].actual_qty = 35;
+		expect(cart.ktRoute).toBe("so");
+		await vi.advanceTimersByTimeAsync(2000);
+		// Settled: one sale preview, one order preview, no loop
 		expect(methods()).toEqual([
 			"pos_next.api.split_invoice.preview_allocation",
 			"pos_next.api.split_invoice.preview_order_allocation",

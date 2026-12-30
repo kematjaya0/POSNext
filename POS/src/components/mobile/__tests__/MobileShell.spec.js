@@ -27,11 +27,6 @@ describe("MobileShell", () => {
 		expect(labels(w)).toEqual(["Beranda", "Pesanan", "Kas Kecil", "Setujui", "Lainnya"])
 	})
 
-	it("the Kepala Toko's Pesanan tab is called Sales Order", () => {
-		const w = mountShell({ role: "kt", active: "beranda", salesOrder: true })
-		expect(labels(w)).toEqual(["Beranda", "Sales Order", "Kas Kecil", "Setujui", "Lainnya"])
-	})
-
 	it("marks only the active tab with aria-current=page", () => {
 		const w = mountShell({ role: "spg", active: "pesanan" })
 		const current = w.findAll("[aria-current='page']")

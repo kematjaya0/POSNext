@@ -186,10 +186,10 @@ describe("KtHomePage", () => {
 })
 
 describe("KtHomePage - Kepala Toko", () => {
-	it("the button makes a Sales Order", async () => {
+	it("the button makes an order: the stock decides which kind", async () => {
 		pasangCall()
-		const w = await mountPage({ salesOrder: true })
-		expect(w.find("[data-action='buat-pesanan']").text()).toBe("Buat Sales Order")
+		const w = await mountPage()
+		expect(w.find("[data-action='buat-pesanan']").text()).toBe("Buat pesanan")
 	})
 })
 

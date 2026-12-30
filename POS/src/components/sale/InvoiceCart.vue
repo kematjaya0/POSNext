@@ -308,7 +308,7 @@
 				</div>
 
 				<button
-					v-if="spgFakturAvailable"
+					v-if="spgFakturAvailable && !(spgMode && isSalesOrder)"
 					type="button"
 					class="mt-0.5 flex min-h-9 items-center gap-1 px-1 text-xs font-semibold text-[#B83A23]"
 					data-test="spg-faktur-open"
@@ -778,7 +778,7 @@
 							</svg>
 						</div>
 						<span class="text-[11px] sm:text-xs font-semibold text-gray-700">{{
-							shiftStore.isKepalaToko ? __("Sales Order") : __("Pesanan Saya")
+							__("Pesanan Saya")
 						}}</span>
 					</button>
 
@@ -1809,6 +1809,15 @@
 				<p v-if="cartStore.stockOfflineNote">{{ cartStore.stockOfflineNote }}</p>
 			</div>
 
+			<!-- Kepala Toko: why the cart is a Sales Order, or why it cannot be saved -->
+			<div
+				v-if="spgMode && cartStore.ktNotes.length"
+				class="mb-1.5 rounded-lg border border-orange-200 bg-orange-50 px-2 py-1.5 text-[11px] leading-snug text-orange-800 space-y-0.5 break-words"
+				data-test="kt-route-note"
+			>
+				<p v-for="line in cartStore.ktNotes" :key="line">{{ line }}</p>
+			</div>
+
 			<!-- Action Buttons -->
 			<div class="flex gap-1.5">
 				<!-- Checkout Button (Primary - 50% width) -->
@@ -1838,7 +1847,7 @@
 						/>
 					</svg>
 					<span v-if="spgMode">{{
-						shiftStore.isKepalaToko ? __("Buat Sales Order") : __("Simpan Pesanan")
+						isSalesOrder ? __("Buat Sales Order") : __("Simpan Pesanan")
 					}}</span>
 					<span v-else>{{
 						approvalPreview.needs_approval
@@ -1936,8 +1945,11 @@ function pickSpg(spg) {
 	spgOpen.value = false;
 }
 const shortLines = computed(() => cartStore.shortItems.map(shortageLine));
-// The SPG's button stays: the save dialog lists the same items and blocks there
-const checkoutBlocked = computed(() => !props.spgMode && shortLines.value.length > 0);
+// The SPG's button stays: the save dialog lists the same items and blocks there. A mixed
+// cart of the Kepala Toko cannot be saved at all.
+const checkoutBlocked = computed(() =>
+	props.spgMode ? cartStore.ktRoute === "campuran" : shortLines.value.length > 0
+);
 const showSpgLocked = computed(
 	() => !props.spgMode && Boolean(cartStore.posOrder) && props.items.length > 0
 );

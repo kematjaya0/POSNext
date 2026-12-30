@@ -1,5 +1,30 @@
 <template>
 	<div class="flex flex-col gap-3 p-4" data-test="spg-orders-page">
+		<p
+			v-if="offline"
+			class="rounded-lg bg-[#FFF4DB] px-3 py-2 text-sm text-[#7A5200]"
+			data-test="orders-offline"
+		>
+			{{ __("Sambungkan POS ke internet untuk melihat, mengubah, atau membatalkan pesanan.") }}
+		</p>
+		<div
+			v-else-if="loadError"
+			class="rounded-lg bg-[#FBE4E0] px-3 py-2 text-sm text-[#8F2C1A]"
+			role="alert"
+			data-test="orders-error"
+		>
+			<p class="break-words">{{ __("Daftar pesanan belum bisa dimuat: {0}", [loadError]) }}</p>
+			<button
+				type="button"
+				class="mt-2 min-h-[44px] w-full rounded-lg bg-[#B83A23] px-3 text-sm font-medium text-white disabled:opacity-60"
+				:disabled="loading"
+				data-test="orders-retry"
+				@click="loadOrders"
+			>
+				{{ loading ? __("Memuat...") : __("Coba lagi") }}
+			</button>
+		</div>
+
 		<div v-if="loading && !orders.length" class="flex flex-col gap-3" data-test="orders-skeleton">
 			<div
 				v-for="n in 3"
@@ -18,7 +43,7 @@
 			</div>
 		</div>
 
-		<div v-else-if="orders.length === 0" class="py-10 text-center">
+		<div v-else-if="orders.length === 0 && !offline && !loadError" class="py-10 text-center">
 			<p class="text-sm font-medium">
 				{{ __("Belum ada pesanan aktif") }}
 			</p>
@@ -106,7 +131,7 @@
 					v-if="canShowQr(order)"
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
-					:disabled="Boolean(busy) || Boolean(editing)"
+					:disabled="offline || Boolean(busy) || Boolean(editing)"
 					data-action="qr"
 					@click="toggleQr(order)"
 				>
@@ -116,7 +141,7 @@
 				<button
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg border border-gray-300 px-3 text-sm font-medium"
-					:disabled="Boolean(busy) || Boolean(editing)"
+					:disabled="offline || Boolean(busy) || Boolean(editing)"
 					data-action="ubah"
 					@click="emit('edit-order', order.name)"
 				>
@@ -126,7 +151,7 @@
 				<button
 					type="button"
 					class="min-h-[44px] flex-1 rounded-lg bg-[#B83A23] px-3 text-sm font-medium text-white disabled:opacity-60"
-					:disabled="Boolean(busy) || Boolean(editing)"
+					:disabled="offline || Boolean(busy) || Boolean(editing)"
 					data-action="batal"
 					@click="askCancel(order.name)"
 				>
@@ -161,7 +186,7 @@ import { useTopProgress } from "@/composables/useTopProgress"
 import { call } from "@/utils/apiWrapper"
 import { DEFAULT_CURRENCY, formatCurrency } from "@/utils/currency"
 import { partsToGroups } from "@/utils/spgOrderSummary"
-import { computed, onMounted, reactive, ref } from "vue"
+import { computed, onMounted, reactive, ref, watch } from "vue"
 
 const props = defineProps({
 	currency: { type: String, default: DEFAULT_CURRENCY },
@@ -170,6 +195,7 @@ const props = defineProps({
 	highlight: { type: Object, default: null },
 	// Name of the order being loaded into the cart ("Ubah" in flight), "" when none
 	editing: { type: String, default: "" },
+	offline: { type: Boolean, default: false },
 })
 const emit = defineEmits(["edit-order", "orders-changed"])
 
@@ -178,6 +204,7 @@ const progress = useTopProgress()
 
 const orders = ref([])
 const loading = ref(false)
+const loadError = ref("")
 const busy = ref(null)
 const confirmOpen = ref(false)
 const pendingCancel = ref("")
@@ -216,13 +243,15 @@ function canShowQr(order) {
 }
 
 async function loadOrders() {
+	if (props.offline) return
 	loading.value = true
 	progress.start()
 	try {
 		orders.value = (await call("nextend.pos_order.get_my_orders")) || []
+		loadError.value = ""
 		emit("orders-changed", orders.value)
 	} catch (error) {
-		showError(errorMessage(error, __("Gagal memuat pesanan")))
+		loadError.value = errorMessage(error, __("Gagal memuat pesanan"))
 	} finally {
 		loading.value = false
 		progress.done()
@@ -264,6 +293,7 @@ async function cancel(name) {
 	}
 }
 
+watch(() => props.offline, loadOrders)
 onMounted(loadOrders)
 defineExpose({ loadOrders })
 </script>

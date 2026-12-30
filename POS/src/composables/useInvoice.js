@@ -1844,6 +1844,9 @@ export function useInvoice() {
 				item.is_resolved_barcode = true;
 				item.pos_order_row = true;
 				item.pos_order_terms_locked = Boolean(order.approval_status);
+			} else {
+				// Ready or Sales Order (Kepala Toko) is decided on stock items only
+				item.order_stock_item = row.is_stock_item;
 			}
 			// A row the server allocates again keeps the warehouse the SPG picked
 			if ((editable || item.pos_order_short) && row.gudang_pilihan) {

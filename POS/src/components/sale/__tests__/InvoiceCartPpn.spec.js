@@ -115,7 +115,7 @@ describe("InvoiceCart - label PPN / NON PPN", () => {
 		stockStore.getOrderCompany = () => "LAIN CV";
 		// Only the Kepala Toko's cart is a Sales Order
 		shiftState.value.kepalaToko = true;
-		const w = setup({ stocks: { A: { [TOKO]: 2 } }, rows: [row({ quantity: 5 })] });
+		const w = setup({ stocks: { A: { [TOKO]: 2 } }, rows: [row({ quantity: 5, is_stock_item: 1, actual_qty: 2 })] });
 		await nextTick();
 		const parts = w.findAll("[data-test='ppn-part']");
 		expect(parts).toHaveLength(2);

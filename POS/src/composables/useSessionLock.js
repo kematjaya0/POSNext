@@ -489,5 +489,6 @@ export function useSessionLock() {
 		startActivityTracking,
 		stopActivityTracking,
 		cachePasswordHashFromLogin,
+		clearCachedPasswordHash,
 	};
 }

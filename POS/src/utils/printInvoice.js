@@ -86,6 +86,7 @@ function receiptDocFromQueuedInvoice(offlineId, raw) {
 		rounding_adjustment: raw.rounding_adjustment,
 		posting_date: raw.posting_date || new Date().toISOString().slice(0, 10),
 		company: raw.company,
+		receipt_identity: raw.receipt_identity,
 		customer_name: raw.customer,
 		items: items.map((item) => ({
 			...item,
@@ -193,7 +194,20 @@ function escapeReceiptText(value) {
 	return String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+function receiptIdentity(invoiceData) {
+	if (invoiceData.receipt_identity?.company === invoiceData.company) {
+		return invoiceData.receipt_identity;
+	}
+	try {
+		const cached = JSON.parse(sessionStorage.getItem(`pos_profile_data:${invoiceData.pos_profile}`) || "{}");
+		return cached.receiptIdentities?.[invoiceData.company] || {};
+	} catch {
+		return {};
+	}
+}
+
 export function buildReceiptHTML(invoiceData) {
+	const identity = receiptIdentity(invoiceData);
 	const items = foldAddonRows(invoiceData.items || []);
 	const paidAmount = derivePaidAmount(invoiceData);
 	const grandTotal = Number(invoiceData.grand_total) || 0;
@@ -228,9 +242,11 @@ export function buildReceiptHTML(invoiceData) {
 
 	return `<div class="receipt">
 		<div class="header">
-			<div class="company-name">${escapeReceiptText(invoiceData.company || "POS Next")}</div>
-			${invoiceData.company_address ? `<div class="company-contact">${escapeReceiptText(invoiceData.company_address)}</div>` : ""}
-			${invoiceData.company_phone ? `<div class="company-contact">Telp. ${escapeReceiptText(invoiceData.company_phone)}</div>` : ""}
+			<div class="company-name">BUMIJAYA</div>
+			<div class="company-contact">${escapeReceiptText(identity.alamat || "-")}</div>
+			<div class="company-contact">Telp. ${escapeReceiptText(identity.telepon || "-")}</div>
+			<div class="company-contact">Customer Service: 0817552323</div>
+			<div class="company-contact">NPWP: ${escapeReceiptText(identity.npwp || "-")}</div>
 			<div class="receipt-title">${escapeReceiptText(invoiceData.header || "Nota Penjualan")}</div>
 		</div>
 		${invoiceData.is_offline ? '<div class="offline-badge">OFFLINE — PENDING SYNC</div>' : ""}
@@ -255,7 +271,7 @@ export function buildReceiptHTML(invoiceData) {
 			${invoiceData.change_amount > 0 ? `<div class="receipt-row"><span>Kembalian</span><span>${formatCurrency(invoiceData.change_amount)}</span></div>` : ""}
 			${invoiceData.outstanding_amount > 0 ? `<div class="receipt-row outstanding-row"><span>Sisa tagihan</span><span>${formatCurrency(invoiceData.outstanding_amount)}</span></div>` : ""}
 		</div>` : ""}
-		<div class="receipt-terms"><b>PERHATIAN &amp; KETENTUAN</b><div>Barang yang sudah dibeli dapat ditukar di hari yang sama dan tidak bisa dikembalikan. Simpan nota asli untuk penukaran barang.</div></div>
+		<div class="receipt-terms"><b>PERHATIAN</b><div>Barang yang sudah di beli tidak dapat di tukar atau dikembalikan</div></div>
 		${receiptQrHTML(invoiceData)}
 		<div class="footer">
 			<div class="receipt-thanks">Terima kasih atas kepercayaan anda.</div>

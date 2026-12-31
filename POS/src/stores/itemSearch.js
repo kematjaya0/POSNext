@@ -2321,6 +2321,7 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					JSON.stringify({
 						profileItemGroups: profileItemGroups.value,
 						itemGroups: itemGroups.value,
+						receiptIdentities: data?.receipt_identities || {},
 					})
 				);
 			} catch (e) {

@@ -52,10 +52,14 @@ def get_pos_profile_data(pos_profile):
 	from pos_next.api.items import get_item_groups
 
 	item_groups_with_hierarchy = get_item_groups(pos_profile)
+	receipt_identities = {}
+	for method in frappe.get_hooks("pos_next_receipt_identities"):
+		receipt_identities.update(frappe.get_attr(method)(profile_doc) or {})
 
 	return {
 		"pos_profile": profile_doc,
 		"company": company_doc,
+		"receipt_identities": receipt_identities,
 		"pos_settings": pos_settings,
 		"item_groups_hierarchy": item_groups_with_hierarchy,  # NEW: includes child_groups
 		"print_settings": {

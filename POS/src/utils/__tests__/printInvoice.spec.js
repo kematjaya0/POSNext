@@ -81,7 +81,7 @@ describe("receipt warehouse and footer", () => {
 	it("replaces the old thank-you, branding and copyright with the requested policy", () => {
 		const html = buildReceiptHTML(invoice({ footer: "Thank you for your business!" }));
 		expect(html).toContain("Terima kasih atas kepercayaan anda.");
-		expect(html).toContain("Barang yang sudah dibeli dapat ditukar di hari yang sama dan tidak bisa dikembalikan.");
+		expect(html).toContain("Barang yang sudah di beli tidak dapat di tukar atau dikembalikan");
 		expect(html).not.toMatch(/Thank you|Powered by|©2026/);
 	});
 });
@@ -312,10 +312,24 @@ describe("redesigned receipt totals", () => {
 			taxes: [{ description: "PPN 11%", tax_amount: 222973 }], tax_id: "NPWP-TEST" });
 		const original = structuredClone(doc);
 		const rendered = new JSDOM(buildReceiptHTML(doc)).window.document;
-		expect(rendered.body.textContent).not.toMatch(/NPWP|DPP|PPN|Pajak|Rekening/);
+		expect(rendered.body.textContent).not.toMatch(/DPP|PPN|Pajak|Rekening|NPWP-TEST/);
+		expect(rendered.body.textContent).toContain("BUMIJAYA");
+		expect(rendered.body.textContent).toContain("Customer Service: 0817552323");
 		expect(rendered.querySelector(".receipt-totals").textContent).toContain("Rp 2.277.000");
 		expect(rendered.querySelector(".grand-total").textContent).toContain("Rp 2.250.100");
 		expect(doc).toEqual(original);
+	});
+
+	it("uses only the issuer NPWP and branch snapshot for the matching company", () => {
+		const receipt_identity = { company: "CV Tes", alamat: "Jl. Cabang <Utama>",
+			telepon: "031-1234567", npwp: "NPWP-CV" };
+		const rendered = new JSDOM(buildReceiptHTML(invoice({ receipt_identity, tax_id: "NPWP-CUSTOMER" }))).window.document;
+		expect(rendered.body.textContent).toContain("NPWP: NPWP-CV");
+		expect(rendered.body.textContent).toContain("Jl. Cabang <Utama>");
+		expect(rendered.querySelector("utama")).toBeNull();
+		expect(rendered.body.textContent).not.toContain("NPWP-CUSTOMER");
+		const other = buildReceiptHTML(invoice({ company: "PT Tes", receipt_identity }));
+		expect(other).not.toContain("NPWP-CV");
 	});
 
 	it("prints units, escapes staff metadata and includes the QR exactly once", () => {

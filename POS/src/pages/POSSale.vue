@@ -420,6 +420,15 @@
 				</template>
 				<template #additional-actions>
 					<button
+						type="button"
+						data-test="menu-change-password"
+						class="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-gray-700 hover:bg-orange-50"
+						@click="showChangePasswordDialog = true"
+					>
+						<FeatherIcon name="key" class="h-5 w-5 text-orange-600" />
+						<span>{{ __("Ganti Password") }}</span>
+					</button>
+					<button
 						v-if="canAccessShiftActions"
 						@click="handleCloseShift()"
 						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-orange-50 flex items-center gap-3 transition-colors"
@@ -1306,6 +1315,7 @@
 				@print-invoice="(name) => handlePrintInvoice({ name })"
 				@menunggu="handleMenungguBaru"
 			/>
+			<ChangePasswordDialog v-model="showChangePasswordDialog" :offline="offlineStore.isOffline" />
 			<TransferShiftDialog
 				v-model="showTransferShiftDialog"
 				:pos-profile="cartStore.posProfile"
@@ -1946,6 +1956,7 @@ let mobileUiOwners = 0;
 
 <script setup>
 import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
+import ChangePasswordDialog from "@/components/common/ChangePasswordDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import KtHomePage from "@/components/mobile/KtHomePage.vue";
 import KasusAuditPage from "@/components/mobile/audit/KasusAuditPage.vue";
@@ -2669,6 +2680,8 @@ const showPemakaianTintaDialog = ref(false);
 const OperasionalToko = defineAsyncComponent(() => import("@/components/operations/OperasionalToko.vue"));
 const { isOpen: showOperations, cleanup: cleanupOperationsDialog } = useDialog("pos-operations");
 onUnmounted(cleanupOperationsDialog);
+const { isOpen: showChangePasswordDialog, cleanup: cleanupPasswordDialog } = useDialog("change-password");
+onUnmounted(cleanupPasswordDialog);
 const operationsOpened = ref(false);
 const operationsContext = ref(null);
 const operationsInitialTab = ref("");
@@ -3055,6 +3068,7 @@ const mobileMenuGroups = computed(() => {
 			{
 				title: __("Aplikasi"),
 				items: [
+					{ key: "ganti-password", label: __("Ganti Password"), icon: "lock" },
 					{ key: "panduan", label: __("Panduan"), icon: "book" },
 					{ key: "pasang", label: __("Pasang di layar HP"), icon: "download", show: canInstall },
 					{ key: "keluar", label: __("Keluar"), icon: "log-out" },
@@ -3095,6 +3109,7 @@ const mobileMenuGroups = computed(() => {
 		{
 			title: __("Lain-lain"),
 			items: [
+				{ key: "ganti-password", label: __("Ganti Password"), icon: "lock" },
 				{ key: "panduan", label: __("Panduan"), icon: "book" },
 				{ key: "pasang", label: __("Pasang di layar HP"), icon: "download", show: canInstall },
 				{ key: "keluar", label: __("Keluar"), icon: "log-out" },
@@ -3128,6 +3143,9 @@ function buatPesanan() {
 
 function handleMobileMenu(key) {
 	switch (key) {
+		case "ganti-password":
+			showChangePasswordDialog.value = true;
+			break;
 		case "status-pajak":
 			if (!taxStatusAllowed.value) break;
 			goMobileTab(key);

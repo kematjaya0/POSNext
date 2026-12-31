@@ -25,6 +25,7 @@ declare module 'vue' {
     BranchTaxStatus: typeof import('./src/components/mobile/BranchTaxStatus.vue')['default']
     CashDiRekening: typeof import('./src/components/shift/CashDiRekening.vue')['default']
     CekBayarDialog: typeof import('./src/components/sale/CekBayarDialog.vue')['default']
+    ChangePasswordDialog: typeof import('./src/components/common/ChangePasswordDialog.vue')['default']
     CheckboxField: typeof import('./src/components/settings/CheckboxField.vue')['default']
     ClearCacheOverlay: typeof import('./src/components/common/ClearCacheOverlay.vue')['default']
     ConfirmHost: typeof import('./src/components/mobile/ConfirmHost.vue')['default']

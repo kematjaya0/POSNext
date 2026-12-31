@@ -1516,7 +1516,6 @@
 			<!-- Create/Edit Customer Dialog -->
 			<CreateCustomerDialog
 				v-model="uiStore.showCreateCustomerDialog"
-				:hide-faktur="shiftStore.isSpgMode"
 				:pos-profile="shiftStore.profileName"
 				:initial-name="uiStore.initialCustomerName"
 				:customer="editCustomer"

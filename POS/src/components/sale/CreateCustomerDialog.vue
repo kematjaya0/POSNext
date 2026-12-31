@@ -2,7 +2,7 @@
 	<Dialog
 		v-model="show"
 		:options="{
-			title: isEditMode ? __('Edit Customer') : __('Create New Customer'),
+			title: isEditMode ? 'Edit Customer' : 'Tambah Customer',
 			size: 'md',
 		}"
 	>
@@ -11,7 +11,7 @@
 				<!-- Mobile Number (kunci pencarian & pendaftaran) -->
 				<div>
 					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Mobile Number") }} <span class="text-red-500">*</span>
+						Nomor HP <span class="text-red-500">*</span>
 					</label>
 					<input
 						v-model="phoneNumber"
@@ -65,10 +65,12 @@
 					</div>
 				</div>
 
+				<p class="-mt-4 text-xs text-gray-500">Satu nomor HP hanya untuk satu customer.</p>
+
 				<!-- Customer Name (Required) -->
 				<div v-if="!miraayaCustomerSync">
 					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Customer Name") }} <span class="text-red-500">*</span>
+						Nama Customer <span class="text-red-500">*</span>
 					</label>
 					<Input
 						v-model="customerData.customer_name"
@@ -105,7 +107,7 @@
 					</div>
 					<div>
 						<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-							{{ __("Customer Name") }}
+							Nama Customer
 						</label>
 						<Input
 							:model-value="computedCustomerName"
@@ -132,107 +134,64 @@
 					</select>
 				</div>
 
-				<fieldset class="rounded-lg border border-gray-200 p-3 text-sm" :disabled="savingIdentity">
-					<legend class="px-1 font-medium text-gray-700">Identitas customer (opsional)</legend>
-					<p v-if="identityPending">Memeriksa kelengkapan…</p>
-					<p v-else-if="identityError" class="text-gray-600">
-						Status identitas belum tersedia.
+				<section class="rounded-lg border border-gray-200" aria-label="Data tambahan customer">
+					<button type="button" class="w-full flex items-center justify-between gap-2 rounded-t-lg bg-gray-50 px-4 py-3 text-start text-sm font-medium text-gray-700"
+						:aria-expanded="showExtra" aria-controls="customer-additional-data" @click="showExtra = !showExtra">
+						<span>Data tambahan <span class="font-normal text-gray-500">{{ needsIdentity ? '(sesuai pengajuan)' : '(opsional)' }}</span></span>
+						<span aria-hidden="true">{{ showExtra ? '⌃' : '⌄' }}</span>
+					</button>
+					<fieldset :disabled="savingIdentity || identityPending || identityError" class="flex flex-wrap gap-x-6 gap-y-3 border-t border-gray-200 px-4 py-3">
+						<legend class="sr-only">Pengajuan customer</legend>
+						<label class="inline-flex items-center gap-2 text-sm text-gray-700"><input v-model="requestedCredit" type="checkbox" class="rounded border-gray-300" /> Mengajukan piutang</label>
+						<label class="inline-flex items-center gap-2 text-sm text-gray-700"><input v-model="requestedTax" type="checkbox" class="rounded border-gray-300" /> Mengajukan faktur pajak</label>
+					</fieldset>
+					<p v-if="identityPending" class="px-4 pb-3 text-sm text-gray-500" role="status">Memuat data tambahan…</p>
+					<p v-else-if="identityError" class="px-4 pb-3 text-sm text-red-600" role="alert">
+						Data tambahan belum bisa dimuat.
 						<button type="button" class="underline" @click="loadIdentity">Coba lagi</button>
 					</p>
-					<div v-else class="flex flex-col gap-3">
-						<label class="flex flex-col gap-1">
-							NIK
-							<span v-if="stored.nik" class="text-green-700">Sudah tersimpan</span>
-							<input v-else v-model="nik" type="text" inputmode="numeric" autocomplete="off"
-								placeholder="16 digit angka" class="rounded-lg border border-gray-300 px-3 py-2" />
-						</label>
-						<div>
-							<div class="mb-1">Foto KTP</div>
-							<span v-if="stored.photo" class="text-green-700">Sudah tersimpan</span>
+					<fieldset v-else-if="showExtra" id="customer-additional-data" :disabled="savingIdentity" class="flex flex-col gap-4 border-t border-gray-200 p-4">
+						<legend class="sr-only">Identitas dan data faktur</legend>
+						<p v-if="needsIdentity" class="rounded-lg bg-gray-50 p-3 text-xs text-gray-600" aria-live="polite">
+							{{ requestedTax ? 'Wajib: email, NIK/NPWP, dokumen KTP/NPWP, nama dan alamat faktur.' : 'Wajib untuk piutang: NIK/NPWP dan dokumen KTP/NPWP.' }}
+						</p>
+						<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+							<div class="flex flex-col gap-2">
+								<label for="customer-email" class="text-sm font-medium text-gray-700">Email <span v-if="requestedTax" class="text-red-500">*</span><span v-else class="text-xs font-normal text-gray-500">Opsional</span></label>
+								<input id="customer-email" v-model="customerData.email_id" type="email" :required="requestedTax" placeholder="nama@email.com" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+							</div>
+							<div class="flex flex-col gap-2">
+								<label for="customer-identity" class="text-sm font-medium text-gray-700">NIK / NPWP <span v-if="needsIdentity" class="text-red-500">*</span><span v-else class="text-xs font-normal text-gray-500">Opsional</span></label>
+								<span v-if="stored.nik" class="py-2 text-sm text-green-700">Sudah tersimpan</span>
+								<input v-else id="customer-identity" v-model="nik" type="text" inputmode="numeric" autocomplete="off" maxlength="16" :required="needsIdentity" placeholder="14 atau 16 digit angka" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+							</div>
+						</div>
+						<div class="flex flex-col gap-2">
+							<label for="customer-identity-file" class="text-sm font-medium text-gray-700">Foto KTP / NPWP <span v-if="needsIdentity" class="text-red-500">*</span><span v-else class="text-xs font-normal text-gray-500">Opsional</span></label>
+							<span v-if="stored.photo" class="text-sm text-green-700">Sudah tersimpan</span>
 							<template v-else>
-								<label class="cursor-pointer inline-flex rounded-lg border border-gray-300 px-3 py-2 focus-within:ring-2">
-									{{ photo ? "Ganti foto" : "Pilih foto" }}
-									<input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp"
-										aria-label="Foto KTP" @change="pickPhoto" />
-								</label>
-								<button v-if="photo" class="ml-3 text-red-600" type="button" @click="photo = null">Hapus pilihan</button>
-								<p class="mt-1 text-xs text-gray-600 break-all">{{ photo?.name || "JPG, PNG, atau WebP hingga 5 MB. Disimpan secara privat." }}</p>
+								<div class="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-3">
+									<label class="inline-flex cursor-pointer rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus-within:ring-2">
+										{{ photo ? 'Ganti dokumen' : 'Pilih dokumen' }}
+										<input id="customer-identity-file" type="file" class="sr-only" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" aria-label="Dokumen KTP atau NPWP" @change="pickPhoto" />
+									</label>
+									<button v-if="photo" class="text-sm text-red-600" type="button" @click="photo = null">Hapus pilihan</button>
+									<span class="min-w-0 break-all text-xs text-gray-600">{{ photo?.name || 'Belum ada dokumen' }}</span>
+								</div>
+								<p class="text-xs text-gray-500">JPG, PNG, WebP, atau PDF hingga 5 MB. Disimpan secara privat.</p>
 							</template>
 						</div>
-					</div>
-				</fieldset>
-
-				<!-- Data tambahan: dilipat supaya form utama tidak ramai untuk SPG -->
-				<div class="rounded-lg border border-gray-200">
-					<button
-						type="button"
-						class="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 rounded-lg"
-						@click="showExtra = !showExtra"
-					>
-						<span>{{ __("Additional data (optional)") }}</span>
-						<svg
-							class="w-4 h-4 text-gray-400 transition-transform"
-							:class="{ 'rotate-180': showExtra }"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M19 9l-7 7-7-7"
-							/>
-						</svg>
-					</button>
-
-					<div v-if="showExtra" class="px-3 pb-3 pt-3 border-t border-gray-100 flex flex-col gap-4">
-						<!-- Email (optional; Magento sync uses a default if blank) -->
-						<div>
-							<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-								{{ __("Email") }}
-							</label>
-							<Input
-								v-model="customerData.email_id"
-								type="email"
-								:placeholder="__('Enter email address (optional)')"
-							/>
+						<div class="flex flex-col gap-2">
+							<label for="customer-invoice-name" class="text-sm font-medium text-gray-700">Nama dalam faktur <span v-if="requestedTax" class="text-red-500">*</span><span v-else class="text-xs font-normal text-gray-500">Opsional</span></label>
+							<input id="customer-invoice-name" v-model="customerData.faktur_nama" type="text" :required="requestedTax" placeholder="Nama dalam faktur pajak" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" @input="invoiceNameIsCustom = true" />
+							<p class="text-xs text-gray-500">Terisi dari Nama Customer. Bisa diubah jika berbeda.</p>
 						</div>
-
-						<!-- Faktur Pajak (nextend): optional, new customers only -->
-						<div
-							v-if="!isEditMode && !hideFaktur"
-							class="rounded-lg border border-gray-200 bg-gray-50 p-3 flex flex-col gap-2"
-						>
-							<p class="text-start text-sm font-medium text-gray-700">
-								{{ __("Faktur Pajak (opsional)") }}
-							</p>
-							<p class="text-start text-xs text-gray-500">
-								{{
-									__(
-										"Isi bila customer minta faktur pajak. Bisa dilengkapi nanti saat pembayaran."
-									)
-								}}
-							</p>
-							<Input
-								v-model="customerData.faktur_npwp"
-								type="text"
-								inputmode="numeric"
-								:placeholder="__('NPWP / NIK (16 digit)')"
-							/>
-							<Input
-								v-model="customerData.faktur_alamat"
-								type="text"
-								:placeholder="__('Alamat di faktur')"
-							/>
-							<Input
-								v-model="customerData.faktur_email"
-								type="email"
-								:placeholder="__('Email faktur (kosong = Email di atas)')"
-							/>
+						<div class="flex flex-col gap-2">
+							<label for="customer-invoice-address" class="text-sm font-medium text-gray-700">Alamat faktur <span v-if="requestedTax" class="text-red-500">*</span><span v-else class="text-xs font-normal text-gray-500">Opsional</span></label>
+							<textarea id="customer-invoice-address" v-model="customerData.faktur_alamat" rows="2" :required="requestedTax" placeholder="Alamat lengkap untuk faktur pajak" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
 						</div>
-					</div>
-				</div>
+					</fieldset>
+				</section>
 			</div>
 		</template>
 
@@ -275,17 +234,14 @@
 						variant="solid"
 						@click="handleCreate"
 						:loading="
-							savingIdentity ||
-							createCustomerResource.loading ||
-							updateCustomerResource.loading ||
-							checkingPermission
+							savingIdentity || checkingPermission
 						"
 						:disabled="!canSubmitCustomer || savingIdentity"
 					>
-						{{ isEditMode ? __("Save Changes") : __("Create Customer") }}
+						{{ isEditMode ? 'Simpan Perubahan' : 'Buat Customer' }}
 					</Button>
 					<Button variant="subtle" :disabled="savingIdentity" @click="show = false">
-						{{ __("Cancel") }}
+						Batal
 					</Button>
 				</div>
 			</div>
@@ -317,7 +273,7 @@ import { parseError } from "@/utils/errorHandler";
 import { logger } from "@/utils/logger";
 import { normalizeMobile } from "@/utils/mobileNo";
 import { Button, Dialog, Input, call, createResource } from "frappe-ui";
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 
 const log = logger.create("CreateCustomerDialog");
 
@@ -339,7 +295,6 @@ const props = defineProps({
 	posProfile: String,
 	initialName: String,
 	customer: Object, // Customer object for edit mode
-	hideFaktur: Boolean,
 });
 
 const emit = defineEmits(["update:modelValue", "customer-created", "customer-updated"]);
@@ -353,6 +308,10 @@ const checkingPermission = ref(false);
 /** Nomor apa adanya yang diketik pengguna; bentuk bakunya ada di mobileBaku */
 const phoneNumber = ref("");
 const showExtra = ref(false);
+const requestedCredit = ref(false);
+const requestedTax = ref(false);
+const invoiceNameIsCustom = ref(false);
+const needsIdentity = computed(() => requestedCredit.value || requestedTax.value);
 const nik = ref("");
 const photo = ref(null);
 const stored = ref({});
@@ -365,8 +324,8 @@ function pickPhoto(event) {
 	const file = event.target.files[0];
 	event.target.value = "";
 	if (!file) return;
-	if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
-		return showError("Pilih foto JPG, PNG, atau WebP hingga 5 MB.");
+	if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+		return showError("Pilih dokumen JPG, PNG, WebP, atau PDF hingga 5 MB.");
 	}
 	photo.value = file;
 }
@@ -378,19 +337,29 @@ async function loadIdentity() {
 	stored.value = {};
 	identityError.value = false;
 	identityPending.value = false;
+	requestedCredit.value = false;
+	requestedTax.value = false;
+	invoiceNameIsCustom.value = false;
+	customerData.value.faktur_alamat = "";
 	if (!props.modelValue || !props.customer?.name) return;
 	identityPending.value = true;
 	try {
 		const result = await call("nextend.pos_customer_identity.status", { customer: props.customer.name });
-		if (request === identityRequest) stored.value = result;
+		if (request === identityRequest) {
+			stored.value = result;
+			requestedCredit.value = !!result.credit_requested;
+			requestedTax.value = !!result.tax_requested;
+			customerData.value.email_id = result.email || customerData.value.email_id;
+			customerData.value.faktur_alamat = result.invoice_address || "";
+			invoiceNameIsCustom.value = !!result.invoice_name && result.invoice_name !== props.customer.customer_name;
+			customerData.value.faktur_nama = invoiceNameIsCustom.value ? result.invoice_name : effectiveCustomerName.value;
+		}
 	} catch {
 		if (request === identityRequest) identityError.value = true;
 	} finally {
 		if (request === identityRequest) identityPending.value = false;
 	}
 }
-
-watch(() => [props.modelValue, props.customer?.name], loadIdentity, { immediate: true });
 
 
 /** "", "checking", "free", "taken", "error" */
@@ -411,10 +380,9 @@ const customerData = ref({
 	territory: "",
 	custom_first_name: "",
 	custom_last_name: "",
-	// nextend Faktur Pajak (optional): saved through nextend.tax_portal.lengkapi_data_faktur
-	faktur_npwp: "",
+	// Saved atomically with identity and request flags.
+	faktur_nama: "",
 	faktur_alamat: "",
-	faktur_email: "",
 });
 
 // =============================================================================
@@ -435,6 +403,15 @@ const computedCustomerName = computed(() => {
 	const first = (customerData.value.custom_first_name || "").trim();
 	const last = (customerData.value.custom_last_name || "").trim();
 	return [first, last].filter(Boolean).join(" ");
+});
+
+const effectiveCustomerName = computed(() => miraayaCustomerSync.value ? computedCustomerName.value : customerData.value.customer_name.trim());
+
+watch(effectiveCustomerName, (name) => {
+	if (!invoiceNameIsCustom.value) customerData.value.faktur_nama = name;
+});
+watch([requestedCredit, requestedTax], ([credit, tax]) => {
+	if (credit || tax) showExtra.value = true;
 });
 
 const hasValidCustomerName = computed(() => {
@@ -464,7 +441,8 @@ const canSubmitCustomer = computed(
 		nomorSah.value &&
 		hasPermission.value &&
 		!isGeneralCustomer.value &&
-		cekStatus.value !== "taken"
+		cekStatus.value !== "taken" &&
+		!identityPending.value && !identityError.value && !checkingPermission.value
 );
 
 // =============================================================================
@@ -500,37 +478,8 @@ function useExistingCustomer() {
 // API Resources
 // =============================================================================
 
-const hasFakturData = () =>
-	Boolean(
-		(customerData.value.faktur_npwp || "").trim() ||
-			(customerData.value.faktur_alamat || "").trim() ||
-			(customerData.value.faktur_email || "").trim()
-	);
-
-// The customer exists by now: a failure here only means the data is asked again at payment.
-const saveFakturData = async (customer) => {
-	if (!hasFakturData()) return;
-	try {
-		await call("nextend.tax_portal.lengkapi_data_faktur", {
-			customer: customer.name,
-			npwp: customerData.value.faktur_npwp,
-			alamat: customerData.value.faktur_alamat,
-			email: customerData.value.faktur_email || customerData.value.email_id,
-		});
-	} catch (error) {
-		log.error("Error saving faktur data", error);
-		showError(
-			__("Customer dibuat, tetapi data faktur pajak belum tersimpan: {0}", [
-				parseError(error).message,
-			])
-		);
-	}
-};
-
 const createParams = () => ({
-	customer_name: miraayaCustomerSync.value
-		? computedCustomerName.value
-		: customerData.value.customer_name,
+	customer_name: effectiveCustomerName.value,
 	mobile_no: mobileBaku.value,
 	email_id: customerData.value.email_id || "",
 	customer_group: customerData.value.customer_group || "",
@@ -542,27 +491,16 @@ const createParams = () => ({
 });
 const createSuccess = async (data) => {
 	showSuccess(__("Customer {0} created successfully", [data.customer_name]));
-	await saveFakturData(data);
 	delete data.nextend_nik;
 	delete data.nextend_foto_ktp;
 	emit("customer-created", data);
 	show.value = false;
 };
 
-const createCustomerResource = createResource({
-	url: "pos_next.api.customers.create_customer",
-	makeParams: createParams,
-	onSuccess: createSuccess,
-	onError: (error) => {
-		log.error("Error creating customer", error);
-		showError(parseError(error).message);
-	},
-});
-
 const updateParams = () => ({
 	name: props.customer?.name,
 	fieldname: {
-		customer_name: customerData.value.customer_name,
+		customer_name: effectiveCustomerName.value,
 		customer_group: customerData.value.customer_group || "",
 		territory: customerData.value.territory || "",
 		mobile_no: mobileBaku.value,
@@ -576,16 +514,6 @@ const updateSuccess = (data) => {
 	emit("customer-updated", data);
 	show.value = false;
 };
-
-const updateCustomerResource = createResource({
-	url: "nextend.pos_customer.update_customer",
-	makeParams: updateParams,
-	onSuccess: updateSuccess,
-	onError: (error) => {
-		log.error("Error updating customer", error);
-		showError(parseError(error).message);
-	},
-});
 
 const sellingSettingsResource = createResource({
 	url: "frappe.client.get_value",
@@ -703,7 +631,15 @@ async function saveWithIdentity() {
 	if (savingIdentity.value) return;
 	const editing = isEditMode.value;
 	const body = new FormData();
-	body.set("payload", JSON.stringify(editing ? updateParams().fieldname : createParams()));
+	body.set("payload", JSON.stringify({
+		...(editing ? updateParams().fieldname : createParams()),
+		profile: {
+			credit_requested: requestedCredit.value,
+			tax_requested: requestedTax.value,
+			invoice_name: customerData.value.faktur_nama,
+			invoice_address: customerData.value.faktur_alamat,
+		},
+	}));
 	if (editing) body.set("customer", props.customer.name);
 	if (nik.value) body.set("nik", nik.value);
 	if (photo.value) body.set("photo", photo.value);
@@ -741,13 +677,13 @@ const handleCreate = async () => {
 			return showError(__("Last Name is required"));
 		}
 	} else if (!hasValidCustomerName.value) {
-		return showError(__("Customer Name is required"));
+		return showError("Nama Customer wajib diisi.");
 	}
 	if (!mobileBaku.value) {
-		return showError(__("Mobile number is required"));
+		return showError("Nomor HP wajib diisi.");
 	}
 	if (!nomorSah.value) {
-		return showError(__("Mobile number must be at least 10 digits"));
+		return showError("Nomor HP minimal 10 digit.");
 	}
 	if (cekStatus.value === "taken") {
 		return showError(
@@ -757,24 +693,21 @@ const handleCreate = async () => {
 			)
 		);
 	}
-	if (!isEditMode.value && hasFakturData()) {
-		if (String(customerData.value.faktur_npwp || "").replace(/\D/g, "").length !== 16) {
-			return showError(__("NPWP / NIK harus 16 digit"));
-		}
-		if (!(customerData.value.faktur_alamat || "").trim()) {
-			return showError(__("Alamat faktur wajib diisi"));
-		}
-		if (!(customerData.value.faktur_email || customerData.value.email_id || "").trim()) {
-			return showError(__("Email faktur wajib diisi"));
-		}
+	if (!hasPermission.value || checkingPermission.value) return showError("Tidak ada izin menyimpan customer.");
+	if (identityPending.value || identityError.value) return showError("Tunggu hingga data tambahan selesai dimuat.");
+	let additionalError = "";
+	if (nik.value && !/^(?:[0-9]{14}|[0-9]{16})$/.test(nik.value)) additionalError = "NIK/NPWP harus 14 atau 16 digit angka.";
+	else if (needsIdentity.value && !nik.value && !stored.value.nik) additionalError = "NIK/NPWP wajib untuk pengajuan ini.";
+	else if (needsIdentity.value && !photo.value && !stored.value.photo) additionalError = "Dokumen KTP/NPWP wajib untuk pengajuan ini.";
+	else if (requestedTax.value && !customerData.value.email_id.trim()) additionalError = "Email wajib untuk pengajuan faktur pajak.";
+	else if (customerData.value.email_id && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerData.value.email_id.trim())) additionalError = "Email tidak valid.";
+	else if (requestedTax.value && !customerData.value.faktur_nama.trim()) additionalError = "Nama dalam faktur wajib diisi.";
+	else if (requestedTax.value && !customerData.value.faktur_alamat.trim()) additionalError = "Alamat faktur wajib diisi.";
+	if (additionalError) {
+		showExtra.value = true;
+		return showError(additionalError);
 	}
-	if (nik.value && !/^\d{16}$/.test(nik.value)) return showError("NIK harus 16 digit angka.");
-	if (nik.value || photo.value) return saveWithIdentity();
-	if (isEditMode.value) {
-		await updateCustomerResource.submit();
-	} else {
-		await createCustomerResource.submit();
-	}
+	return saveWithIdentity();
 };
 
 const resetForm = () => {
@@ -789,10 +722,18 @@ const resetForm = () => {
 		),
 		custom_first_name: "",
 		custom_last_name: "",
-		faktur_npwp: "",
+		faktur_nama: "",
 		faktur_alamat: "",
-		faktur_email: "",
 	});
+	identityRequest++;
+	nik.value = "";
+	photo.value = null;
+	stored.value = {};
+	identityPending.value = false;
+	identityError.value = false;
+	requestedCredit.value = false;
+	requestedTax.value = false;
+	invoiceNameIsCustom.value = false;
 	phoneNumber.value = "";
 	showExtra.value = false;
 	cekStatus.value = "";
@@ -825,6 +766,14 @@ watch(
 	{ immediate: true }
 );
 
+watch(() => [props.modelValue, props.customer?.name], loadIdentity, { immediate: true });
+
+onUnmounted(() => {
+	identityRequest++;
+	cekToken++;
+	if (cekTimer) clearTimeout(cekTimer);
+});
+
 // Cek nomor ganda begitu nomor baku berubah (debounce supaya tidak memanggil
 // server tiap ketikan).
 watch(
@@ -853,6 +802,7 @@ watch(
 	() => props.modelValue,
 	async (isOpen) => {
 		isOpen ? await loadDialogData() : resetForm();
-	}
+	},
+	{ immediate: true }
 );
 </script>

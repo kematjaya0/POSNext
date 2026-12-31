@@ -39,6 +39,17 @@
 				@logout="uiStore.showLogoutDialog = true"
 			>
 				<template #menu-items>
+					<a
+						v-if="shiftStore.isKepalaToko"
+						href="/mutasi"
+						target="_blank"
+						rel="noopener noreferrer"
+						data-test="menu-mutasi"
+						class="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-start text-sm text-gray-700 hover:bg-blue-50"
+					>
+						<FeatherIcon name="repeat" class="h-5 w-5" />
+						<span>{{ __("Mutasi") }}</span>
+					</a>
 					<button
 						v-if="operationsContext"
 						type="button"
@@ -3091,6 +3102,7 @@ const mobileMenuGroups = computed(() => {
 				},
 				{ key: "riwayat-nota", label: __("Riwayat nota cabang"), icon: "file-text", show: shiftStore.hasOpenShift },
 				{ key: "retur", label: __("Retur barang"), icon: "undo", show: shiftStore.isKepalaToko },
+				{ key: "mutasi", label: __("Mutasi"), icon: "repeat", show: shiftStore.isKepalaToko },
 				{ key: "operasional", label: __("Operasional · Permintaan / Cek barang"), icon: "clipboard", show: Boolean(operationsContext.value) },
 			],
 		},
@@ -3143,6 +3155,9 @@ function buatPesanan() {
 
 function handleMobileMenu(key) {
 	switch (key) {
+		case "mutasi":
+			if (shiftStore.isKepalaToko) window.open("/mutasi", "_blank", "noopener,noreferrer");
+			break;
 		case "ganti-password":
 			showChangePasswordDialog.value = true;
 			break;

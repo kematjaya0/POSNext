@@ -64,7 +64,7 @@ let requestId = 0;
 
 const npwp = computed(() => (form.value.npwp || "").replace(/\D/g, ""));
 const missing = computed(() => [
-	...(npwp.value.length === 16 ? [] : [__("NPWP/NIK")]),
+	...([14, 16].includes(npwp.value.length) ? [] : [__("NPWP/NIK")]),
 	...(form.value.alamat?.trim() ? [] : [__("Alamat")]),
 	...(validEmail(form.value.email) ? [] : [__("Email faktur")]),
 ]);
@@ -101,8 +101,8 @@ function save() {
 		if (value && value !== original.value[key]) changes[key] = value;
 		else form.value[key] = original.value[key] || "";
 	}
-	if (changes.npwp && npwp.value.length !== 16) {
-		validationError.value = __("NPWP/NIK harus 16 digit.");
+	if (changes.npwp && ![14, 16].includes(npwp.value.length)) {
+		validationError.value = __("NPWP/NIK harus 14 atau 16 digit.");
 		return;
 	}
 	if (changes.email && !validEmail(changes.email)) {

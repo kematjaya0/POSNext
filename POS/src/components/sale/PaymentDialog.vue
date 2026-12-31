@@ -665,7 +665,7 @@
 										type="text"
 										inputmode="numeric"
 										class="h-9 text-sm border border-gray-300 rounded px-2"
-										:placeholder="__('NPWP / NIK (16 digit)')"
+										:placeholder="__('NPWP / NIK (14 atau 16 digit)')"
 									/>
 									<input
 										v-model="fakturForm.nama"

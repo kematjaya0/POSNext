@@ -43,3 +43,14 @@ it("restores unsaved details on reopen and lets the SPG remove the request", asy
 	expect(wrapper.emitted("save")).toEqual([[null]]);
 	await wrapper.unmount();
 });
+
+
+it("accepts a 14 digit buyer identity saved from the customer profile", async () => {
+	const wrapper = mountSheet({ modelValue: true });
+	await flushPromises();
+	await wrapper.get("input[inputmode=numeric]").setValue("01234567891234");
+	await wrapper.get("form").trigger("submit");
+	expect(wrapper.emitted("save")[0][0].changes.npwp).toBe("01234567891234");
+	expect(wrapper.emitted("save")[0][0].kurang).not.toContain("NPWP/NIK");
+	wrapper.unmount();
+});

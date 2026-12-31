@@ -1,5 +1,5 @@
 <template>
-	<div class="riwayat-nota" data-test="riwayat-nota">
+	<div ref="akar" class="riwayat-nota" data-test="riwayat-nota">
 		<!-- Kartu status: sekaligus penyaring -->
 		<div v-if="!orderOnly" class="rn-status">
 			<button
@@ -39,34 +39,65 @@
 					@input="onCari"
 				/>
 			</label>
-			<button type="button" class="rn-btn" data-test="saring" :aria-expanded="saring" @click="saring = !saring">
+			<button
+				type="button"
+				class="rn-btn"
+				data-test="saring"
+				:aria-expanded="saring"
+				:aria-label="jumlahSaringan ? __('Saring, {0} saringan aktif', [jumlahSaringan]) : __('Saring')"
+				@click="saring = !saring"
+			>
 				<Ikon nama="saring" />
 				{{ __("Saring") }}
+				<span v-if="jumlahSaringan" class="rn-angka" data-test="jumlah-saringan">{{ jumlahSaringan }}</span>
 			</button>
 		</div>
 		<div v-if="saring" class="rn-saring" data-test="rentang">
 			<label>
+				{{ __("Cara bayar") }}
+				<select
+					v-model="cara"
+					data-test="cara-bayar"
+					:disabled="offline"
+					:aria-describedby="offline ? 'rn-cara-offline' : undefined"
+					@change="dariAwal"
+				>
+					<option value="">{{ __("Semua") }}</option>
+					<option v-for="c in CARA_BAYAR" :key="c" :value="c">{{ __(c) }}</option>
+				</select>
+			</label>
+			<label>
 				{{ __("Dari tanggal") }}
-				<input v-model="dari" type="date" data-test="dari" @change="muat()" />
+				<input v-model="dari" type="date" data-test="dari" @change="dariAwal" />
 			</label>
 			<label>
 				{{ __("Sampai tanggal") }}
-				<input v-model="sampai" type="date" data-test="sampai" @change="muat()" />
+				<input v-model="sampai" type="date" data-test="sampai" @change="dariAwal" />
 			</label>
-			<button v-if="dari || sampai" type="button" class="rn-btn" @click="hapusSaringan">
+			<button v-if="jumlahSaringan" type="button" class="rn-btn" data-test="hapus-saringan" @click="hapusSaringan">
 				{{ __("Hapus saringan") }}
 			</button>
+			<p v-if="offline" id="rn-cara-offline" class="rn-catatan">
+				{{ __("Saat offline, cara bayar tidak bisa dipilih.") }}
+			</p>
 		</div>
 
 		<div v-if="gagal" class="rn-kosong" data-test="gagal">
 			<p>{{ gagal }}</p>
-			<button type="button" class="rn-btn" @click="muat()">{{ __("Coba lagi") }}</button>
+			<button type="button" class="rn-btn" @click="muat">{{ __("Coba lagi") }}</button>
 		</div>
 		<div v-else-if="loading && !baris.length" class="rn-kosong" data-test="memuat">
 			{{ __("Sedang memuat nota...") }}
 		</div>
 		<div v-else-if="!baris.length" class="rn-kosong" data-test="kosong">
-			{{ __("Tidak ada nota yang cocok.") }}
+			<template v-if="search.trim() || jumlahSaringan">
+				<p>{{ __("Tidak ada nota yang cocok dengan pencarian atau saringan.") }}</p>
+				<button type="button" class="rn-btn" data-test="kosong-hapus" @click="hapusSaringan">
+					{{ __("Hapus saringan") }}
+				</button>
+			</template>
+			<p v-else-if="filter !== 'semua' && !offline">{{ __("Tidak ada nota di kartu ini.") }}</p>
+			<p v-else>{{ __("Belum ada nota.") }}</p>
 		</div>
 
 		<div
@@ -210,11 +241,32 @@
 			</p>
 		</div>
 
-		<div v-if="data.ada_lagi && filter === 'semua' && !offline && !gagal" class="rn-lagi">
-			<button type="button" class="rn-btn" data-test="muat-lagi" :disabled="loading" @click="muat({ lagi: true })">
-				{{ loading ? __("Sedang memuat...") : __("Muat lagi") }}
+		<nav
+			v-if="jumlahHalaman > 1 && !gagal && (offline || !['ditolak', 'menunggu'].includes(filter))"
+			class="rn-halaman"
+			data-test="halaman"
+			:aria-label="__('Halaman daftar nota')"
+		>
+			<button
+				type="button"
+				class="rn-btn"
+				data-test="sebelumnya"
+				:disabled="loading || halamanTampil <= 1"
+				@click="keHalaman(halamanTampil - 1)"
+			>
+				{{ __("Sebelumnya") }}
 			</button>
-		</div>
+			<span aria-live="polite">{{ __("Halaman {0} dari {1}", [halamanTampil, jumlahHalaman]) }}</span>
+			<button
+				type="button"
+				class="rn-btn"
+				data-test="berikutnya"
+				:disabled="loading || halamanTampil >= jumlahHalaman"
+				@click="keHalaman(halamanTampil + 1)"
+			>
+				{{ __("Berikutnya") }}
+			</button>
+		</nav>
 
 		<BatalNotaDialog v-model="showBatalNota" :invoice="batalNotaInvoice" @changed="muatUlang" />
 	</div>
@@ -223,7 +275,8 @@
 <script setup>
 /**
  * Cashier's Sales Invoice history (nextend.riwayat_nota): sales treasury rejected or still
- * checks, accepted ones not printed yet, then everything issued. PT + CV is one row.
+ * checks (first page), then everything issued, newest first, a page at a time. Accepted
+ * transfers not printed yet keep their place, marked. PT + CV is one row.
  */
 import BatalNotaDialog from "@/components/sale/BatalNotaDialog.vue";
 import { useCekBayar } from "@/composables/useCekBayar";
@@ -242,7 +295,7 @@ import {
 } from "@/utils/cekBayar";
 import { teksAlasanBatal, teksPenyetujuBatal } from "@/utils/riwayatBatal";
 import { call } from "frappe-ui";
-import { computed, h, onMounted, ref, watch } from "vue";
+import { computed, h, nextTick, onMounted, ref, watch } from "vue";
 
 const props = defineProps({
 	posProfile: { type: String, default: "" },
@@ -303,13 +356,13 @@ const {
 	},
 });
 
+const CARA_BAYAR = ["Tunai", "Transfer", "Lainnya"];
 const PER_HALAMAN = 20;
 const kosong = () => ({
 	hitung: { ditolak: 0, menunggu: 0, cetak: 0, semua: 0 },
 	tertahan: [],
-	siap_cetak: [],
 	riwayat: [],
-	ada_lagi: false,
+	total: 0,
 });
 
 const data = ref(kosong());
@@ -318,6 +371,9 @@ const search = ref("");
 const saring = ref(false);
 const dari = ref("");
 const sampai = ref("");
+const cara = ref("");
+const halaman = ref(1);
+const akar = ref(null);
 const loading = ref(false);
 const gagal = ref("");
 const konfirmasi = ref("");
@@ -325,27 +381,35 @@ const pilihLihat = ref("");
 const now = ref(Date.now());
 let urutan = 0;
 
-async function muat({ lagi = false, pertahankan = false } = {}) {
+const halamanDari = (total) => Math.max(1, Math.ceil(total / PER_HALAMAN));
+
+async function muat() {
 	if (props.offline || !props.posProfile) return;
 	const nomor = ++urutan;
 	loading.value = true;
 	gagal.value = "";
-	const tampil = data.value.riwayat.length;
 	try {
 		const hasil = await call("nextend.riwayat_nota.daftar", {
 			pos_profile: props.posProfile,
 			search: search.value.trim() || null,
 			from_date: dari.value || null,
 			to_date: sampai.value || null,
-			// Refresh after an action keeps the rows already loaded.
-			limit: pertahankan ? Math.min(100, Math.max(PER_HALAMAN, tampil)) : PER_HALAMAN,
-			offset: lagi ? tampil : 0,
+			cara_bayar: cara.value || null,
+			// The other cards only show held rows, which come with any page.
+			kartu: filter.value === "cetak" ? "cetak" : "semua",
+			limit: PER_HALAMAN,
+			offset: (halaman.value - 1) * PER_HALAMAN,
 		});
 		if (nomor !== urutan || !hasil?.hitung) return;
-		data.value = lagi ? { ...hasil, riwayat: [...data.value.riwayat, ...hasil.riwayat] } : hasil;
+		// The page emptied (printed or cancelled): step back to the last one there is.
+		if (halaman.value > halamanDari(hasil.total)) {
+			halaman.value = halamanDari(hasil.total);
+			return muat();
+		}
+		data.value = hasil;
 		now.value = Date.now();
 		const nota = hasil.riwayat.flatMap((r) => r.invoices);
-		loadPkpCompanies([...hasil.siap_cetak, ...data.value.riwayat].flatMap((r) => r.invoices));
+		loadPkpCompanies(nota);
 		loadKeteranganBatal(nota);
 	} catch (error) {
 		if (nomor === urutan) {
@@ -356,26 +420,44 @@ async function muat({ lagi = false, pertahankan = false } = {}) {
 	}
 }
 
+// Another card, search or filter starts again from the first page.
+function dariAwal() {
+	halaman.value = 1;
+	return muat();
+}
+
+async function keHalaman(nomor) {
+	halaman.value = nomor;
+	konfirmasi.value = "";
+	await muat();
+	await nextTick();
+	akar.value?.scrollIntoView?.({ block: "start" });
+}
+
 function muatUlang() {
 	konfirmasi.value = "";
 	loadPermohonanBatal();
-	return muat({ pertahankan: true });
+	return muat();
 }
 
 let timer;
 function onCari() {
 	clearTimeout(timer);
-	timer = setTimeout(() => muat(), 300);
+	timer = setTimeout(dariAwal, 300);
 }
 
 function hapusSaringan() {
+	clearTimeout(timer);
+	search.value = "";
 	dari.value = "";
 	sampai.value = "";
-	muat();
+	cara.value = "";
+	dariAwal();
 }
 
 function pilihFilter(id) {
 	filter.value = filter.value === id ? "semua" : id;
+	dariAwal();
 }
 
 onMounted(() => {
@@ -383,9 +465,13 @@ onMounted(() => {
 	loadPermohonanBatal();
 });
 watch(() => [props.refreshToken, props.menungguKey], muatUlang);
+// The device cache has pages of its own: both start from the first.
 watch(
 	() => props.offline,
-	(mati) => !mati && muatUlang()
+	(mati) => {
+		halaman.value = 1;
+		if (!mati) muatUlang();
+	}
 );
 defineExpose({ muatUlang });
 
@@ -430,7 +516,8 @@ function barisTertahan(r) {
 	};
 }
 
-function barisNota(r, siap) {
+function barisNota(r) {
+	const siap = r.siap_cetak;
 	const hidup = r.invoices.filter((i) => i.docstatus !== 2);
 	const batal = !hidup.length;
 	const alasan = [];
@@ -482,29 +569,35 @@ const barisOffline = computed(() => {
 		.filter((i) => !kata || [i.name, i.customer_name, i.customer].some((v) => v?.toLowerCase().includes(kata)))
 		.filter((i) => (!dari.value || i.posting_date >= dari.value) && (!sampai.value || i.posting_date <= sampai.value))
 		.map((i) => {
-			const row = barisNota(
-				{
-					names: [i.name],
-					invoices: [{ ...i, docstatus: i.docstatus ?? 1 }],
-					customer_name: i.customer_name || i.customer,
-					posting_date: i.posting_date,
-					posting_time: i.posting_time,
-					grand_total: i.grand_total,
-				},
-				false
-			);
+			const row = barisNota({
+				names: [i.name],
+				invoices: [{ ...i, docstatus: i.docstatus ?? 1 }],
+				customer_name: i.customer_name || i.customer,
+				posting_date: i.posting_date,
+				posting_time: i.posting_time,
+				grand_total: i.grand_total,
+			});
 			return { ...row, bisaBatal: null, faktur: null };
 		});
 });
 
+// The date range is one filter; the payment method is not applied offline.
+const jumlahSaringan = computed(
+	() => Number(Boolean(dari.value || sampai.value)) + Number(Boolean(cara.value && !props.offline))
+);
+const jumlahHalaman = computed(() => halamanDari(props.offline ? barisOffline.value.length : data.value.total));
+const halamanTampil = computed(() => Math.min(halaman.value, jumlahHalaman.value));
+
 const baris = computed(() => {
-	if (props.offline) return barisOffline.value;
-	const semua = [
-		...data.value.tertahan.map(barisTertahan),
-		...data.value.siap_cetak.map((r) => barisNota(r, true)),
-		...data.value.riwayat.map((r) => barisNota(r, false)),
-	];
-	return filter.value === "semua" ? semua : semua.filter((b) => b.jenis === filter.value);
+	if (props.offline) {
+		const awal = (halamanTampil.value - 1) * PER_HALAMAN;
+		return barisOffline.value.slice(awal, awal + PER_HALAMAN);
+	}
+	const riwayat = data.value.riwayat.map(barisNota);
+	if (filter.value === "cetak") return riwayat.filter((b) => b.jenis === "cetak");
+	const tertahan = data.value.tertahan.map(barisTertahan);
+	if (filter.value !== "semua") return tertahan.filter((b) => b.jenis === filter.value);
+	return halaman.value === 1 ? [...tertahan, ...riwayat] : riwayat;
 });
 
 function teksCetak(b) {
@@ -667,11 +760,31 @@ body.pos-mobile-ui .riwayat-nota {
 	font-size: 14px;
 	font-weight: 600;
 }
-.riwayat-nota .rn-saring input {
+.riwayat-nota .rn-saring input,
+.riwayat-nota .rn-saring select {
 	display: block;
 	min-height: 44px;
 	border: 1px solid #c5ccd6;
 	border-radius: 9px;
+}
+.riwayat-nota .rn-saring select {
+	min-width: 140px;
+}
+.riwayat-nota .rn-saring select:disabled {
+	cursor: not-allowed;
+	opacity: 0.55;
+}
+.riwayat-nota .rn-saring .rn-catatan {
+	width: 100%;
+}
+.riwayat-nota .rn-angka {
+	min-width: 20px;
+	padding: 0 6px;
+	border-radius: 99px;
+	background: var(--rn-brand);
+	color: #fff;
+	font-size: 12px;
+	line-height: 20px;
 }
 .riwayat-nota .rn-btn {
 	display: inline-flex;
@@ -802,8 +915,7 @@ body.pos-mobile-ui .riwayat-nota {
 	color: var(--rn-amb);
 	font-size: 14px;
 }
-.riwayat-nota .rn-kosong,
-.riwayat-nota .rn-lagi {
+.riwayat-nota .rn-kosong {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -813,8 +925,16 @@ body.pos-mobile-ui .riwayat-nota {
 	color: var(--rn-mut);
 	text-align: center;
 }
-.riwayat-nota .rn-lagi {
+.riwayat-nota .rn-halaman {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
 	padding: 14px 20px;
+	border-top: 1px solid var(--rn-line);
+	font-size: 14px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1023px) {
 	.riwayat-nota .rn-row {
@@ -862,6 +982,27 @@ body.pos-mobile-ui .riwayat-nota {
 	}
 	.riwayat-nota .rn-row {
 		padding: 14px 12px;
+	}
+	.riwayat-nota .rn-saring label {
+		flex: 1 1 140px;
+	}
+	.riwayat-nota .rn-saring input,
+	.riwayat-nota .rn-saring select {
+		width: 100%;
+	}
+	/* "Halaman x dari y" gets its own line above the two buttons. */
+	.riwayat-nota .rn-halaman {
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 12px;
+	}
+	.riwayat-nota .rn-halaman > span {
+		order: -1;
+		width: 100%;
+		text-align: center;
+	}
+	.riwayat-nota .rn-halaman > .rn-btn {
+		flex: 1;
 	}
 	.riwayat-nota .rn-row > .rn-aksi > .rn-btn {
 		flex: 1;

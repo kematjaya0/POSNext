@@ -32,7 +32,14 @@ const ditolak = Number(q.get("ditolak") || 0);
 const menunggu = Number(q.get("menunggu") || 0);
 const offline = q.has("offline");
 const buka = ref(false);
-const cache = [
-	{ name: "PT-00118", customer_name: "Bu Sari", posting_date: "2026-12-27", posting_time: "13:21:00", grand_total: 163000, docstatus: 1, status: "Paid" },
-];
+// Lebih dari 20 baris: simpanan perangkat juga dibagi per halaman.
+const cache = Array.from({ length: 25 }, (_, i) => ({
+	name: `PT-${String(118 - i).padStart(5, "0")}`,
+	customer_name: "Bu Sari",
+	posting_date: "2026-12-27",
+	posting_time: "13:21:00",
+	grand_total: 163000,
+	docstatus: 1,
+	status: "Paid",
+}));
 </script>

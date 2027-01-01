@@ -88,3 +88,15 @@ body.pos-mobile-ui .ops-screen .ops-content { gap:12px; }
 
 body.pos-mobile-ui .ops-screen :is(h1,h2,p,label,strong,span,button) { line-height:1.4; }
 body.pos-mobile-ui .ops-screen .ops-badge { display:inline-flex; align-items:center; }
+
+/* Surat jalan photo gallery: 1 penerimaan can display several SJ photos */
+:where(.ops-screen) .ops-gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+:where(.ops-screen) .ops-gallery-item { display:flex; flex-direction:column; gap:4px; min-width:0; padding:6.4px; border:1px solid #e2e8f0; border-radius:8px; background:#fff; color:#111827; text-decoration:none; }
+:where(.ops-screen) a.ops-gallery-item { color:#111827; text-decoration:none; }
+:where(.ops-screen) .ops-gallery .ops-photo { width:100%; height:116px; max-height:none; object-fit:cover; }
+:where(.ops-screen) .ops-file-chip { display:flex; align-items:center; justify-content:center; min-height:116px; background:#f1f5f9; border-radius:6.4px; font-size:11px; font-weight:600; color:#475569; }
+:where(.ops-screen) .ops-gallery-cap { font-size:10.4px; line-height:1.35; color:#475569; overflow-wrap:anywhere; }
+:where(.ops-screen) .ops-gallery-item .ops-button { flex:1 1 auto; min-height:36px; padding:4px 6px; font-size:10.4px; }
+:where(.ops-screen) .ops-file-button { position:relative; overflow:hidden; cursor:pointer; }
+:where(.ops-screen) .ops-file-button input[type=file] { position:absolute; inset:0; opacity:0; cursor:pointer; font-size:0; }
+body.pos-mobile-ui .ops-screen .ops-gallery-item { border-color:#eceef1; border-radius:12px; }

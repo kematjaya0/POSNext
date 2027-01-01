@@ -133,7 +133,7 @@ async function noOverflow(page) {
 				if (method === "nextend.barcode_nota.buat")
 					result = [`SJ-BC-${++generated}`]
 				if (method.endsWith("receiving.submit_check"))
-					result = { checks: [{ name: "CHECK-001" }, { name: "CHECK-002" }] }
+					result = { name: "CHECK-001" }
 				await route.fulfill({
 					contentType: "application/json",
 					body: JSON.stringify({ message: result }),
@@ -251,11 +251,30 @@ async function noOverflow(page) {
 					.evaluate((button) => getComputedStyle(button).backgroundColor),
 				"rgb(21, 128, 61)",
 			)
-			await page.getByTestId("delivery-files").setInputFiles({
-				name: "surat-jalan.pdf",
-				mimeType: "application/pdf",
-				buffer: Buffer.from("test PDF only"),
-			})
+			await page.getByTestId("delivery-files").setInputFiles([
+				{
+					name: "surat-jalan-1.pdf",
+					mimeType: "application/pdf",
+					buffer: Buffer.from("test PDF only"),
+				},
+				{
+					name: "surat-jalan-2.pdf",
+					mimeType: "application/pdf",
+					buffer: Buffer.from("test PDF only"),
+				},
+			])
+			assert.equal(
+				await page.locator('[data-test="delivery-gallery"] .ops-gallery-item').count(),
+				2,
+			)
+			await page.getByTestId("verdict-excess").click()
+			assert.equal(
+				await page
+					.getByTestId("verdict-excess")
+					.evaluate((button) => getComputedStyle(button).backgroundColor),
+				"rgb(185, 28, 28)",
+			)
+			await page.getByTestId("verdict-match").click()
 			await noOverflow(page)
 			if (process.env.OPERATIONS_SCREENSHOTS)
 				await page.screenshot({
@@ -264,39 +283,15 @@ async function noOverflow(page) {
 						`cek-barang-${width}.png`,
 					),
 				})
-			await page.getByTestId("add-delivery").click()
-			await page.getByTestId("delivery-number").nth(1).fill("SJ-002")
-			await page.getByTestId("print-delivery-barcode").nth(1).click()
-			await page.waitForFunction(
-				() =>
-					document.querySelectorAll('[data-test="delivery-barcode"]')[1]
-						?.value === "SJ-BC-2",
-			)
-			await page.getByTestId("verdict-excess").nth(1).click()
-			assert.equal(
-				await page
-					.getByTestId("verdict-excess")
-					.nth(1)
-					.evaluate((button) => getComputedStyle(button).backgroundColor),
-				"rgb(185, 28, 28)",
-			)
-			await page
-				.getByTestId("delivery-files")
-				.nth(1)
-				.setInputFiles({
-					name: "surat-jalan-2.pdf",
-					mimeType: "application/pdf",
-					buffer: Buffer.from("test PDF only"),
-				})
-			await noOverflow(page)
 			await page.getByTestId("send-check").click()
 			await page.getByTestId("receiving-success").waitFor()
 			const upload = calls.find((c) =>
 				c.method.endsWith("receiving.submit_check"),
 			)
 			assert(upload.raw.includes('name="photos"'))
-			assert(upload.raw.includes('name="photos_1"'))
-			assert(upload.raw.includes("SJ-001") && upload.raw.includes("SJ-002"))
+			assert(!upload.raw.includes('name="photos_1"'))
+			assert(upload.raw.includes("surat-jalan-1.pdf") && upload.raw.includes("surat-jalan-2.pdf"))
+			assert(upload.raw.includes("SJ-001"))
 			assert.deepEqual(errors, [])
 			await page.close()
 			console.log(

@@ -2826,6 +2826,13 @@ def cleanup_old_drafts(pos_profile=None, max_age_hours=48):
 	if pos_profile:
 		filters["pos_profile"] = pos_profile
 
+	# Drafts waiting for a decision are excluded before the limit, or they would fill it.
+	from pos_next.pos_next.doctype.pos_closing_shift.pos_closing_shift import held_draft_invoices
+
+	held = held_draft_invoices()
+	if held:
+		filters["name"] = ["not in", list(held)]
+
 	# Get old drafts
 	old_drafts = frappe.get_all(
 		doctype,

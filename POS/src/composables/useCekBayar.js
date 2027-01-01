@@ -12,10 +12,10 @@ export function useCekBayar() {
 	const { showError } = useToast();
 	const busy = ref("");
 
-	async function run(action, method, params, fallback) {
+	async function run(action, method, params, fallback, modul = CEK_METHOD) {
 		busy.value = action;
 		try {
-			return await call(`${CEK_METHOD}.${method}`, params);
+			return await call(`${modul}.${method}`, params);
 		} catch (error) {
 			// Background refresh (badge, closing check) stays quiet, e.g. while offline.
 			if (fallback) showError(error?.messages?.[0] || error?.message || fallback);
@@ -25,6 +25,16 @@ export function useCekBayar() {
 		}
 	}
 
+	// Sales held by price approval (nextend.sales_approval.pos_next_bridge).
+	const harga = (action, method, invoice, doctype, fallback) =>
+		run(
+			action,
+			method,
+			withDoctype({ invoice_name: invoice }, doctype),
+			fallback,
+			"nextend.sales_approval.pos_next_bridge"
+		);
+
 	// `doctype`: what is held (Sales Invoice, Sales Order, Payment Entry); the
 	// server's default is Sales Invoice, so a nota needs no extra parameter.
 	const withDoctype = (params, doctype) =>
@@ -32,6 +42,10 @@ export function useCekBayar() {
 
 	return {
 		busy,
+		kirimUlang: (invoice, doctype = null) =>
+			harga("kirim", "kirim_ulang_approval", invoice, doctype, __("Belum bisa dikirim ulang.")),
+		batalHarga: (invoice, doctype = null) =>
+			harga("batal", "cancel_held_transaction", invoice, doctype, __("Transaksi tidak bisa dibatalkan.")),
 		statusCek: (invoice, { silent = false, doctype = null } = {}) =>
 			run(
 				"status",

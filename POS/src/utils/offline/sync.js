@@ -203,6 +203,11 @@ const checkDuplicateError = (error) => {
 	return { isDuplicate: true, invoiceName: match?.[1] || null };
 };
 
+/** Server (nextend.tutup_otomatis): shiftnya sudah ditutup dan belum ada shift baru. */
+const isWaitingForShift = (error) =>
+	error?.exc_type === "MenungguShift" ||
+	String(error?.messages?.[0] || error?.message || "").includes("Buka shift kasir dulu");
+
 /**
  * Check if an error indicates another request is processing the same invoice
  * @param {Error|string} error - Error to check
@@ -430,7 +435,12 @@ export const syncOfflineInvoices = async () => {
 					error,
 				});
 
-				await handleSyncFailure(invoice, error.message);
+				if (isWaitingForShift(error)) {
+					// Tetap di antrean sampai shift dibuka; tidak dihitung sebagai percobaan gagal.
+					await db.invoice_queue.update(invoice.id, { error: error.messages?.[0] || error.message });
+				} else {
+					await handleSyncFailure(invoice, error.message);
+				}
 				result.failed++;
 			}
 		}

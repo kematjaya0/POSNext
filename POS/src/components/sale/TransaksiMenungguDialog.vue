@@ -3,11 +3,7 @@
 		<template #body-content>
 			<div class="flex flex-col gap-3 text-start" data-test="transaksi-menunggu">
 				<p class="text-xs text-gray-600">
-					{{
-						__(
-							"Penjualan, pesanan, dan pembayaran tagihan yang dibayar transfer baru terbit setelah treasury menerima uangnya. Menunggu: tunggu treasury. Ditolak: ganti cara bayar atau batalkan. Gagal terbit: terbitkan ulang. Shift tidak bisa ditutup selama daftar ini belum kosong."
-						)
-					}}
+					{{ __("Selesaikan semua sebelum tutup shift.") }}
 				</p>
 
 				<div class="flex items-center justify-between gap-2">
@@ -24,7 +20,7 @@
 				</p>
 
 				<p v-if="!loading && !rows.length" class="rounded bg-gray-50 p-3 text-sm text-gray-500">
-					{{ __("Tidak ada transaksi yang menunggu. Semua transfer di shift ini sudah selesai.") }}
+					{{ __("Semua transaksi di shift ini sudah selesai.") }}
 				</p>
 
 				<div
@@ -34,9 +30,16 @@
 					data-test="menunggu-row"
 				>
 					<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-						<span class="flex min-w-0 items-center gap-2">
-							<span :class="['rounded-full px-2 text-xs font-bold', badge(keadaanOf(r))]">
+						<span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+							<span :class="['whitespace-nowrap rounded-full px-2 text-xs font-bold', badge(keadaanOf(r))]">
 								{{ __(label(keadaanOf(r))) }}
+							</span>
+							<span
+								v-if="r.dibawa"
+								class="rounded bg-orange-100 px-1.5 text-xs font-medium text-orange-800"
+								data-test="dari-kemarin"
+							>
+								{{ __("Dari kemarin") }}
 							</span>
 							<span
 								v-if="jenisOf(r) !== 'nota'"
@@ -61,10 +64,23 @@
 							· {{ __("menunggu {0}", [lamaMenunggu(sejakPaling(r), now)]) }}
 						</template>
 					</div>
+					<template v-if="tahanHarga(r)">
+						<p v-if="keadaanOf(r) === 'persetujuan_harga'" class="text-sm font-medium text-amber-800">
+							{{ __("Menunggu {0}", [r.persetujuan?.role]) }} · {{ lamaMenunggu(r.persetujuan?.sejak, now) }}
+						</p>
+						<template v-else>
+							<p class="text-sm font-medium text-red-700">
+								{{ __("Alasan") }}: {{ r.persetujuan?.alasan || __("tanpa alasan") }}
+							</p>
+							<p v-if="uangKembali(r)" class="text-sm font-semibold text-red-900" data-test="kembalikan-uang">
+								{{ uangKembali(r) }}
+							</p>
+						</template>
+					</template>
 					<p v-if="menungguKepala(r)" class="text-xs font-medium text-amber-700" data-test="menunggu-kepala">
 						{{ __("Menunggu persetujuan Kepala Toko: no. referensi transfer ini sudah pernah dipakai.") }}
 					</p>
-					<p v-if="alasan(r)" class="text-xs font-medium text-red-700">
+					<p v-if="!tahanHarga(r) && alasan(r)" class="text-xs font-medium text-red-700">
 						{{ __("Alasan") }}: {{ alasan(r) }}
 					</p>
 					<p v-if="keadaanOf(r) === 'ditolak' && terkunci(r)" class="text-xs text-amber-700">
@@ -77,9 +93,10 @@
 							{{ batalDiterimaText(r, formatCurrency) }}
 						</p>
 						<div class="mt-2 flex justify-end gap-2">
-							<Button size="sm" variant="subtle" @click="konfirmasi = ''">{{ __("Tidak") }}</Button>
+							<Button size="sm" variant="subtle" :class="TOMBOL" @click="konfirmasi = ''">{{ __("Tidak") }}</Button>
 							<Button
 								size="sm"
+								:class="TOMBOL"
 								theme="red"
 								variant="solid"
 								:loading="busy === 'batal'"
@@ -94,6 +111,7 @@
 					<div v-else class="flex flex-wrap justify-end gap-2">
 						<Button
 							size="sm"
+							:class="TOMBOL"
 							theme="red"
 							variant="subtle"
 							:disabled="offline"
@@ -104,6 +122,7 @@
 						<Button
 							v-if="keadaanOf(r) === 'ditolak'"
 							size="sm"
+							:class="TOMBOL"
 							variant="solid"
 							:disabled="offline || Boolean(terkunci(r))"
 							@click="emit('open', r, { ganti: true })"
@@ -113,6 +132,7 @@
 						<Button
 							v-if="keadaanOf(r) === 'gagal_terbit'"
 							size="sm"
+							:class="TOMBOL"
 							variant="solid"
 							:loading="busy === 'terbit' && aktif === r.name"
 							:disabled="offline"
@@ -120,7 +140,24 @@
 						>
 							{{ __("Terbitkan ulang") }}
 						</Button>
-						<Button size="sm" variant="subtle" @click="emit('open', r, { ganti: false })">
+						<Button
+							v-if="keadaanOf(r) === 'persetujuan_harga'"
+							size="sm"
+							:class="TOMBOL"
+							variant="solid"
+							:loading="busy === 'kirim' && aktif === r.name"
+							:disabled="offline"
+							@click="kirim(r)"
+						>
+							{{ __("Kirim ulang") }}
+						</Button>
+						<Button
+							v-if="!tahanHarga(r)"
+							size="sm"
+							variant="subtle"
+							:class="TOMBOL"
+							@click="emit('open', r, { ganti: false })"
+						>
 							{{ __("Lihat") }}
 						</Button>
 					</div>
@@ -132,8 +169,8 @@
 
 <script setup>
 /**
- * Every sale of this shift still held for treasury (nextend.cek_bayar.daftar_menunggu):
- * Menunggu, Ditolak (with the reason) and Gagal terbit, with the cashier's actions.
+ * Every sale of this shift not finished yet (nextend.cek_bayar.daftar_menunggu): held by
+ * price approval (waiting or refused) or by treasury (waiting, refused, not issued).
  * The detail and the replacement payment form live in CekBayarDialog ("open").
  */
 import { draftSoChanged } from "@/utils/draftSo";
@@ -149,8 +186,10 @@ import {
 	invoiceNames,
 	jenisOf,
 	keadaanOf,
+	kembalikanUangText,
 	lamaMenunggu,
 	sejakPaling,
+	tahanHarga,
 } from "@/utils/cekBayar";
 import { formatRupiah } from "@/utils/angkaId";
 import { Button, Dialog } from "frappe-ui";
@@ -173,7 +212,9 @@ const show = computed({
 });
 
 const { showSuccess, showWarning } = useToast();
-const { busy, daftarMenunggu, batalkan, terbitkanUlang } = useCekBayar();
+const { busy, daftarMenunggu, batalkan, terbitkanUlang, kirimUlang, batalHarga } = useCekBayar();
+// Big enough for a finger on a phone; the desktop keeps the usual size.
+const TOMBOL = "min-h-[44px] sm:min-h-0";
 
 const rows = ref([]);
 const loading = ref(false);
@@ -189,6 +230,7 @@ const alasan = (r) =>
 	r.gagal_terbit || (r.cek || []).find((c) => c.keadaan === keadaanOf(r) && c.alasan)?.alasan || "";
 
 const terkunci = (r) => gantiTerkunci(r, formatCurrency);
+const uangKembali = (r) => kembalikanUangText(r, formatCurrency);
 
 watch(show, (open) => open && load());
 watch(
@@ -213,11 +255,32 @@ async function load() {
 }
 
 async function batal(r) {
-	const result = await batalkan(r.name, doctypeOf(r));
+	const batalkanBaris = tahanHarga(r) ? batalHarga : batalkan;
+	const result = await batalkanBaris(r.name, doctypeOf(r));
 	if (!result) return;
 	showWarning(result.message || __("Transaksi {0} dibatalkan.", [invoiceNames(r).join(" + ")]));
 	// A Kepala Toko's Sales Order is not deleted: it is back on the unpaid list
 	if (result.belum_dibayar) draftSoChanged();
+	await load();
+}
+
+async function kirim(r) {
+	aktif.value = r.name;
+	const result = await kirimUlang(r.name, doctypeOf(r));
+	aktif.value = "";
+	if (!result) return load();
+	const transaksi = result.transaction;
+	if (result.invoice_submitted) {
+		// No approval needed any more (or just given): issued, show it for printing.
+		emit("terbit", transaksi);
+		emit("open", { ...transaksi, disetujui: true }, { ganti: false });
+		return;
+	}
+	if (result.status === "Approved" && transaksi?.status === "menunggu_cek") {
+		emit("open", transaksi, { ganti: false });
+		return;
+	}
+	showSuccess(__("Dikirim ulang ke {0}.", [result.pending_role || r.persetujuan?.role]));
 	await load();
 }
 

@@ -76,7 +76,7 @@
 											"Buat ulang transaksi dengan harga atau gudang yang sesuai, atau hubungi atasan yang menolak."
 									  )
 									: __(
-										"Transaksi masih tersimpan sebagai draft. Struk bisa dicetak setelah dokumen terbit."
+										"Nota tersimpan di Transaksi belum selesai, tanpa batas waktu. Struk bisa dicetak setelah disetujui."
 									  )
 							}}
 						</p>
@@ -88,20 +88,25 @@
 						v-if="!approved"
 						theme="red"
 						variant="subtle"
+						:class="TOMBOL"
 						:loading="cancelling"
 						@click="cancelTransaction"
 					>
 						{{ __("Batalkan Transaksi") }}
 					</Button>
+					<Button v-if="bisaDaftar" variant="subtle" :class="TOMBOL" @click="emit('open-list')">
+						{{ __("Lihat daftar") }}
+					</Button>
 					<Button
 						v-if="!rejected"
+						:class="TOMBOL"
 						:loading="checking"
 						variant="subtle"
 						@click="checkStatus"
 					>
 						{{ __("Cek Status") }}
 					</Button>
-					<Button variant="solid" @click="close">
+					<Button variant="solid" :class="TOMBOL" @click="close">
 						{{ __("Mengerti") }}
 					</Button>
 				</div>
@@ -129,9 +134,12 @@ import { approvalReasonLabel, otherBranchNote } from "@/utils/salesApproval";
 const props = defineProps({
 	modelValue: { type: Boolean, default: false },
 	info: { type: Object, default: () => ({}) },
+	/** The cashier has a list of unfinished sales to open (not an SPG or Kepala Toko). */
+	bisaDaftar: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update:modelValue", "status-checked", "cancelled"]);
+const emit = defineEmits(["update:modelValue", "status-checked", "cancelled", "open-list"]);
+const TOMBOL = "min-h-[44px] sm:min-h-0";
 
 const checking = ref(false);
 const cancelling = ref(false);
@@ -221,11 +229,12 @@ async function cancelTransaction() {
 
 	cancelling.value = true;
 	try {
-		await cancelResource.submit({
+		const result = await cancelResource.submit({
 			invoice_name: props.info.name,
 			doctype: props.info.doctype || "Sales Invoice",
 		});
-		emit("cancelled", props.info.name);
+		// A message means money is already recorded (transfer, paid Sales Order).
+		emit("cancelled", props.info.name, (result?.message || result)?.message);
 		close();
 	} finally {
 		cancelling.value = false;

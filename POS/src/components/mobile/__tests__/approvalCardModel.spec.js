@@ -45,6 +45,11 @@ const ROWS = {
 		per_company: [{ company: "MAJU JAYA PT", tunai_seharusnya: 6850000, omset: 13750000 }, { company: "BUANA, CV", tunai_seharusnya: 2770000, omset: 4520000 }],
 		cadangan: false,
 	},
+	shift_otomatis: {
+		name: "CLO-1", opening_shift: "SHIFT-1", kasir_nama: "Rina", pos_profile: "Toko Pusat",
+		dibuka: "2026-12-31 08:00:00", ditutup: "2027-01-01 00:00:05", omset: 1000000, tunai: 900000,
+		tunai_belum_selesai: 0, belum_selesai: [],
+	},
 	referensi_dobel: {
 		name: "TRF-1", creation: "2026-12-14 11:50:00", cabang: "Utama", kasir: "Dewi", customer_name: "Sumber", total: 3250000, no_referensi: "BCA123",
 		dokumen: ["SO-1", "N-2"], pesan: "No. referensi sudah dipakai", catatan_kasir: "bukti ada", transfer_lama: "TRF-0", status_lama: "Diterima",

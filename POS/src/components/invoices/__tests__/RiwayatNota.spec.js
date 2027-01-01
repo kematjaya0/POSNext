@@ -367,3 +367,19 @@ describe("RiwayatNota", () => {
 		expect(permintaan()).toHaveLength(1);
 	});
 });
+
+describe("RiwayatNota: ditahan persetujuan harga", () => {
+	it("hanya menawarkan Lihat (membuka daftar), tanpa Batalkan atau Ganti pembayaran", async () => {
+		const harga = tertahan("SI-HARGA", "harga_ditolak", {
+			cek: [],
+			persetujuan: { role: "Kepala Toko", alasan: "Terlalu murah" },
+		});
+		const w = await pasang({}, { ...DATA, tertahan: [harga] });
+		const row = t(w, "baris-ditolak");
+		expect(row.text()).toContain("Harga ditolak");
+		expect(row.text()).toContain("Alasan: Terlalu murah");
+		expect(row.find("[data-test=batalkan]").exists()).toBe(false);
+		expect(row.find("[data-test=ganti]").exists()).toBe(false);
+		expect(row.find("[data-test=lihat]").exists()).toBe(true);
+	});
+});

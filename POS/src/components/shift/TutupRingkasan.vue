@@ -100,6 +100,8 @@ const belumMasuk = computed(() => {
 		nota: invoiceNames(r).join(" + "),
 		pelanggan: r.customer_name,
 		menunggu: {
+			persetujuan_harga: __("Persetujuan harga · menghalangi tutup shift"),
+			harga_ditolak: __("Harga ditolak · menghalangi tutup shift"),
 			ditolak: __("Ditolak treasury · menghalangi tutup shift"),
 			gagal_terbit: __("Gagal terbit · menghalangi tutup shift"),
 			menunggu: __("Cek treasury · menghalangi tutup shift"),
@@ -107,7 +109,9 @@ const belumMasuk = computed(() => {
 		menghalangi: true,
 		total: r.grand_total,
 	}));
-	for (const r of props.held.rows || []) {
+	// A sale of this shift already listed above (it blocks the closing) is not repeated.
+	const sudah = new Set((props.menunggu.rows || []).flatMap(invoiceNames));
+	for (const r of (props.held.rows || []).filter((h) => !sudah.has(h.invoice))) {
 		rows.push({
 			nota: r.invoice,
 			pelanggan: r.customer,

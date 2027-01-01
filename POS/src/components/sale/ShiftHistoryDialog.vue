@@ -125,6 +125,21 @@
 								>
 									<td class="px-5 py-4 font-semibold text-gray-900 group-hover:text-blue-700">
 										{{ formatDate(shift.date) }}
+										<div
+											v-if="otomatis[shift.opening_shift_name]"
+											class="mt-1 text-xs font-medium text-amber-700"
+											data-test="ditutup-otomatis"
+										>
+											{{ __("Ditutup otomatis") }}
+											<div v-if="otomatis[shift.opening_shift_name].belum">
+												{{
+													__("Belum selesai {0}, tunai {1}", [
+														otomatis[shift.opening_shift_name].belum,
+														formatCurrency(otomatis[shift.opening_shift_name].tunai),
+													])
+												}}
+											</div>
+										</div>
 									</td>
 									<td class="px-5 py-4">
 										<span class="px-2 py-1 bg-gray-100 text-gray-700 text-[11px] font-semibold rounded-md uppercase tracking-wide">
@@ -217,6 +232,7 @@
 
 <script setup>
 import { useToast } from "@/composables/useToast"
+import { call } from "@/utils/apiWrapper"
 import { DEFAULT_CURRENCY, DEFAULT_LOCALE, formatCurrency as formatCurrencyUtil } from "@/utils/currency"
 import { Button, Dialog, Input, createResource } from "frappe-ui"
 import { ref, watch, reactive, onMounted, computed } from "vue"
@@ -425,6 +441,16 @@ function setQuickFilter(type) {
 	loadShifts()
 }
 
+const otomatis = ref({})
+async function muatOtomatis() {
+	try {
+		const names = shifts.value.map((row) => row.opening_shift_name)
+		otomatis.value = (await call("nextend.tutup_otomatis.info_riwayat", { shifts: names })) || {}
+	} catch (error) {
+		console.error("Error loading automatic closings:", error)
+	}
+}
+
 const shiftsResource = createResource({
 	url: "pos_next.api.shifts.get_shift_history",
 	makeParams() {
@@ -452,6 +478,7 @@ const shiftsResource = createResource({
 				total_shifts:    shifts.value.length,
 			}
 		}
+		muatOtomatis()
 	},
 	onError(error) {
 		console.error("Error loading shifts:", error)

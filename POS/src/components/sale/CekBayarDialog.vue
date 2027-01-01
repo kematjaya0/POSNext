@@ -374,6 +374,8 @@ const TAMPILAN = {
 const tampilan = computed(() => {
 	const base = TAMPILAN[keadaan.value] || TAMPILAN.menunggu;
 	const kata = __(jenisInfo.value.dokumen).toLowerCase();
+	// Released by a price approval: no transfer was involved.
+	if (keadaan.value === "terbit" && data.value.disetujui) return { ...base, judul: __("Disetujui, {0} terbit", [kata]) };
 	if (keadaan.value === "terbit") return { ...base, judul: __("Transfer diterima, {0} terbit", [kata]) };
 	if (keadaan.value === "gagal_terbit") return { ...base, judul: __("Transfer diterima, {0} belum terbit", [kata]) };
 	return base;

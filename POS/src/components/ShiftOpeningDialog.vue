@@ -77,6 +77,23 @@
 						</div>
 					</div>
 
+					<div
+						v-if="bawaan?.jumlah"
+						class="rounded-md bg-amber-50 p-3 text-start text-sm text-amber-900"
+						data-test="bawaan-kemarin"
+					>
+						<p class="font-semibold">
+							{{ __("{0} transaksi belum selesai dari kemarin.", [bawaan.jumlah]) }}
+						</p>
+						<p v-if="bawaan.tunai > 0">
+							{{
+								__("Uang tunai {0} dari kemarin: jangan dimasukkan ke saldo awal.", [
+									formatRupiah(bawaan.tunai),
+								])
+							}}
+						</p>
+					</div>
+
 					<div>
 						<label class="block text-sm font-medium text-gray-700 mb-3 text-start">
 							{{ __("Opening Balance (Optional)") }}
@@ -252,6 +269,8 @@ import { createResource } from "frappe-ui";
 import { computed, ref, watch } from "vue";
 import { useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
+import { formatRupiah } from "@/utils/angkaId";
+import { call } from "@/utils/apiWrapper";
 import ShiftClosingDialog from "./ShiftClosingDialog.vue";
 import TranslatedHTML from "./common/TranslatedHTML.vue";
 
@@ -276,6 +295,17 @@ const existingShift = ref(null);
 const showClosingDialog = ref(false);
 const closingExistingShift = ref(false);
 const restartProfileName = ref(null);
+const bawaan = ref(null);
+
+// Hanya pemberitahuan: gagal memuat tidak boleh menghalangi buka shift.
+async function muatBawaan(profile) {
+	bawaan.value = null;
+	try {
+		bawaan.value = await call("nextend.tutup_otomatis.info_bawaan", { pos_profile: profile });
+	} catch (error) {
+		console.error("Error loading carried sales:", error);
+	}
+}
 
 // Get POS Profiles
 const profilesResource = createResource({
@@ -362,6 +392,7 @@ function selectPosProfile(profile) {
 
 async function nextStep() {
 	if (step.value === 1 && selectedProfile.value) {
+		muatBawaan(selectedProfile.value.name);
 		await dialogDataResource.fetch();
 		step.value = 2;
 	}
@@ -430,6 +461,7 @@ async function handleExistingShiftClosed() {
 
 		if (matchedProfile) {
 			selectedProfile.value = matchedProfile;
+			muatBawaan(matchedProfile.name);
 			await dialogDataResource.fetch();
 			step.value = 2;
 		}

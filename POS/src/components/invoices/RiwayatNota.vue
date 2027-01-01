@@ -143,7 +143,7 @@
 			</div>
 
 			<div v-else class="rn-aksi">
-				<template v-if="b.jenis === 'ditolak' && !b.gagalTerbit">
+				<template v-if="b.jenis === 'ditolak' && !b.gagalTerbit && !b.harga">
 					<button
 						type="button"
 						class="rn-btn utama"
@@ -174,7 +174,7 @@
 					{{ __("Terbitkan ulang") }}
 				</button>
 				<button
-					v-if="b.jenis === 'ditolak'"
+					v-if="b.jenis === 'ditolak' && !b.harga"
 					type="button"
 					class="rn-btn"
 					data-test="batalkan"
@@ -184,7 +184,7 @@
 					{{ __("Batalkan") }}
 				</button>
 				<button
-					v-if="b.jenis === 'menunggu'"
+					v-if="b.jenis === 'menunggu' || b.harga"
 					type="button"
 					class="rn-btn"
 					data-test="lihat"
@@ -290,8 +290,11 @@ import {
 	doctypeOf,
 	gantiTerkunci,
 	invoiceNames,
+	KEADAAN,
 	lamaMenunggu,
 	sejakPaling,
+	tahanHarga,
+	transferTutup,
 } from "@/utils/cekBayar";
 import { teksAlasanBatal, teksPenyetujuBatal } from "@/utils/riwayatBatal";
 import { call } from "frappe-ui";
@@ -326,7 +329,7 @@ Ikon.props = ["nama"];
 
 const KARTU = [
 	{ id: "ditolak", label: "Ditolak treasury", ikon: "ditolak" },
-	{ id: "menunggu", label: "Menunggu treasury", ikon: "menunggu" },
+	{ id: "menunggu", label: "Menunggu", ikon: "menunggu" },
 	{ id: "cetak", label: "Siap dicetak", ikon: "cetak" },
 	{ id: "semua", label: "Semua nota", ikon: "nota" },
 ];
@@ -488,10 +491,13 @@ function waktuTeks(tanggal, jam) {
 
 function barisTertahan(r) {
 	const gagalTerbit = r.keadaan === "gagal_terbit";
-	const ditolak = r.keadaan === "ditolak" || gagalTerbit;
+	const harga = tahanHarga(r);
+	const ditolak = r.keadaan === "ditolak" || r.keadaan === "harga_ditolak" || gagalTerbit;
 	const sejak = sejakPaling(r);
 	const alasan = [];
-	if (ditolak) {
+	if (harga) {
+		alasan.push(...transferTutup(r));
+	} else if (ditolak) {
 		const teks = r.gagal_terbit || (r.cek || []).find((c) => c.keadaan === "ditolak" && c.alasan)?.alasan;
 		if (teks) alasan.push(__("Alasan: {0}", [teks]));
 	} else if ((r.cek || []).some((c) => c.menunggu_kepala)) {
@@ -504,10 +510,17 @@ function barisTertahan(r) {
 		key: `tahan:${r.name}`,
 		row: r,
 		jenis: ditolak ? "ditolak" : "menunggu",
-		label: gagalTerbit ? "Gagal terbit" : ditolak ? "Ditolak treasury" : "Menunggu treasury",
+		label: harga
+			? KEADAAN[r.keadaan].label
+			: gagalTerbit
+				? "Gagal terbit"
+				: ditolak
+					? "Ditolak treasury"
+					: "Menunggu treasury",
+		harga,
 		ikon: ditolak ? "ditolak" : "menunggu",
 		gagalTerbit,
-		terkunci: ditolak && !gagalTerbit ? gantiTerkunci(r, formatRupiah) : null,
+		terkunci: ditolak && !gagalTerbit && !harga ? gantiTerkunci(r, formatRupiah) : null,
 		pelanggan: r.customer_name || r.name,
 		names: invoiceNames(r),
 		waktu: tanggal ? waktuTeks(tanggal, jam) : "",
@@ -546,7 +559,9 @@ function barisNota(r) {
 		pelanggan: r.customer_name,
 		names: r.names,
 		cetak: hidup.map((i) => i.name),
-		waktu: waktuTeks(r.posting_date, r.posting_time),
+		waktu: r.dibuat
+			? __("Dibuat {0}, terbit {1}", [r.dibuat, r.terbit])
+			: waktuTeks(r.posting_date, r.posting_time),
 		cara: r.cara_bayar
 			? r.cara_bayar
 					.split(", ")

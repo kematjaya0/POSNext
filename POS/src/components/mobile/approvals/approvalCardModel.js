@@ -365,6 +365,45 @@ const MODELS = {
 		}
 	},
 
+	// Shift yang ditutup otomatis: hanya dibaca lalu ditandai sudah diperiksa.
+	shift_otomatis(row) {
+		const belum = row.belum_selesai || []
+		return {
+			title: __("Shift ditutup otomatis"),
+			time: row.ditutup,
+			subject: gabung(row.kasir_nama, row.pos_profile),
+			amount: Number(row.omset) || 0,
+			meta: gabung(row.kasir_nama),
+			snippet: belum.length
+				? __("{0} transaksi belum selesai", [belum.length])
+				: __("Semua transaksi selesai"),
+			chips: [],
+			kartu: [
+				{ key: "omset", label: __("Omset"), value: rp(row.omset), sub: "", tone: "emphasis" },
+				{ key: "cash", label: __("Total cash"), value: rp(row.tunai), sub: "", tone: "" },
+			],
+			facts: facts(
+				fact(__("Kasir"), row.kasir_nama),
+				fact(__("Cabang"), row.pos_profile),
+				fact(__("Dibuka"), waktuLengkap(row.dibuka)),
+				fact(__("Ditutup"), waktuLengkap(row.ditutup))
+			),
+			sections: belum.length
+				? [
+						{
+							title: __("Belum selesai (uang tunai {0})", [rp(row.tunai_belum_selesai)]),
+							lines: belum.map((b) => ({
+								title: b.pelanggan,
+								sub: gabung((b.cara || []).join(", "), waktuLengkap(b.dibuat)),
+								right: rp(b.total),
+							})),
+						},
+					]
+				: [],
+			approve: { label: __("Sudah diperiksa") },
+		}
+	},
+
 	dana_batal(row) {
 		return {
 			title: __("Uang transaksi batal"),

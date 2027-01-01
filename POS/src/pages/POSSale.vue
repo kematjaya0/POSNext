@@ -532,7 +532,7 @@
 			>
 				<FeatherIcon name="alert-circle" class="h-4 w-4 flex-shrink-0" />
 				<span class="flex-1">
-					{{ __("Ada {0} transaksi transfer yang perlu Anda selesaikan (ditolak treasury atau nota gagal terbit).", [menungguPerluAksi]) }}
+					{{ __("Ada {0} transaksi yang perlu Anda selesaikan (ditolak atau nota gagal terbit).", [menungguPerluAksi]) }}
 				</span>
 				<button
 					type="button"
@@ -1394,6 +1394,8 @@
 			<ApprovalPendingDialog
 				v-model="showApprovalDialog"
 				:info="approvalInfo"
+				:bisa-daftar="!shiftStore.isSpgMode"
+				@open-list="showApprovalDialog = false; loadMenunggu(); bukaMenunggu()"
 				@status-checked="handleApprovalStatus"
 				@cancelled="handleApprovalCancelled"
 			/>
@@ -1419,7 +1421,7 @@
 				:currency="shiftStore.profileCurrency"
 				:offline="offlineStore.isOffline"
 				:reload-key="menungguReloadKey"
-				@changed="(data) => (menunggu = data)"
+				@changed="terapkanMenunggu"
 				@open="bukaCek"
 				@terbit="handleCekChanged"
 			/>
@@ -2020,7 +2022,13 @@ import TransaksiMenungguDialog from "@/components/sale/TransaksiMenungguDialog.v
 import SoSiapKirimDialog from "@/components/sale/SoSiapKirimDialog.vue";
 import { EVENT as SIAP_KIRIM_EVENT, kabarBaru as kabarSiapKirim } from "@/utils/soSiapKirim";
 import { useCekBayar } from "@/composables/useCekBayar";
-import { TRANSFER_DITERIMA_EVENT, invoiceNames, jenisOf } from "@/utils/cekBayar";
+import {
+	doctypeOf,
+	invoiceNames,
+	jenisOf,
+	tahanHarga,
+	TRANSFER_DITERIMA_EVENT,
+} from "@/utils/cekBayar";
 import { hasilPesananBaris } from "@/utils/hasilPesanan";
 import BatchSerialDialog from "@/components/sale/BatchSerialDialog.vue";
 import CouponDialog from "@/components/sale/CouponDialog.vue";
@@ -2104,7 +2112,15 @@ async function handleApprovalRealtime(payload) {
 	const info = approvalInfo.value;
 	const doctype = info.doctype || "Sales Invoice";
 	const names = [info.name, ...(info.orders || info.invoices || []).map((row) => row.name)];
-	if (!payload?.invoice || !names.includes(payload.invoice) || (payload.doctype && payload.doctype !== doctype)) return;
+	if (!payload?.invoice || !names.includes(payload.invoice) || (payload.doctype && payload.doctype !== doctype)) {
+		// A sale no longer in the dialog: the list refresh announces it once issued.
+		if (!payload?.invoice || shiftStore.isSpgMode) return;
+		if (payload.status === "Rejected")
+			showWarning(__("Harga {0} ditolak. Buka Transaksi belum selesai.", [payload.invoice]));
+		menungguReloadKey.value += 1;
+		await loadMenunggu();
+		return;
+	}
 	try {
 		const status = await call("nextend.sales_approval.pos_next_bridge.get_pos_approval_status", {
 			invoice_name: info.name,
@@ -2113,6 +2129,7 @@ async function handleApprovalRealtime(payload) {
 		if (approvalInfo.value.name === info.name && (approvalInfo.value.doctype || "Sales Invoice") === doctype) {
 			await handleApprovalStatus(status);
 		}
+		await loadMenunggu();
 	} catch (error) {
 		log.warn("Failed to refresh approval status", error);
 	}
@@ -2142,6 +2159,9 @@ function handleTransferRejected(payload) {
  */
 const cekBayar = useCekBayar();
 const MENUNGGU_POLL_MS = 60_000;
+const PERLU_AKSI = ["ditolak", "gagal_terbit", "harga_ditolak"];
+// Nota names already announced as issued, so the list refresh does not repeat it.
+const sudahDikabari = new Set();
 const showCekDialog = ref(false);
 const cekInfo = ref({});
 const cekStartGanti = ref(false);
@@ -2151,12 +2171,12 @@ const menungguReloadKey = ref(0);
 let menungguTimer = null;
 // Sales the cashier must act on (rejected, or accepted but not issued).
 const menungguPerluAksi = computed(
-	() => (menunggu.value.rows || []).filter((r) => ["ditolak", "gagal_terbit"].includes(r.keadaan)).length
+	() => (menunggu.value.rows || []).filter((r) => PERLU_AKSI.includes(r.keadaan)).length
 );
 // Badge of "Riwayat Sales Invoice": notas only (not orders or payments).
 const notaRiwayat = computed(() => {
 	const rows = (menunggu.value.rows || []).filter((r) => ["nota", "pengiriman"].includes(jenisOf(r)));
-	const ditolak = rows.filter((r) => ["ditolak", "gagal_terbit"].includes(r.keadaan)).length;
+	const ditolak = rows.filter((r) => PERLU_AKSI.includes(r.keadaan)).length;
 	return { ditolak, menunggu: rows.length - ditolak };
 });
 // The open history popup reloads when treasury decides.
@@ -2180,7 +2200,37 @@ let cekTertunda = null;
 async function loadMenunggu() {
 	if (shiftStore.isSpgMode || !shiftStore.hasOpenShift) return;
 	const data = await cekBayar.daftarMenunggu(cartStore.posProfile, { silent: true });
-	if (data) menunggu.value = data;
+	if (data) terapkanMenunggu(data);
+}
+
+// A price-held sale that left the list was issued (or cancelled: then nothing to say).
+function terapkanMenunggu(data) {
+	const sebelumnya = (menunggu.value.rows || []).filter(tahanHarga);
+	menunggu.value = data;
+	const masih = new Set((data.rows || []).map((r) => r.name));
+	for (const row of sebelumnya) if (!masih.has(row.name)) kabariDisetujui(row);
+}
+
+async function kabariDisetujui(row) {
+	const names = invoiceNames(row);
+	let status;
+	try {
+		status = await call("nextend.sales_approval.pos_next_bridge.get_pos_approval_status", {
+			invoice_name: row.name,
+			doctype: doctypeOf(row),
+		});
+	} catch (error) {
+		log.warn("Failed to check an approved sale", error);
+		return;
+	}
+	if (!status?.invoice_submitted || names.some((n) => sudahDikabari.has(n))) return;
+	if (names.includes(approvalInfo.value.name)) {
+		await handleApprovalStatus(status);
+		return;
+	}
+	handleCekChanged(status.transaction);
+	showSuccess(__("Disetujui. {0} terbit.", [names.join(" + ")]));
+	bukaCek({ ...status.transaction, disetujui: true });
 }
 
 function bukaMenunggu() {
@@ -2188,6 +2238,8 @@ function bukaMenunggu() {
 }
 
 function bukaCek(info, { ganti = false } = {}) {
+	// Price-held sales have no transfer to show: their actions are on the list.
+	if (tahanHarga(info)) return bukaMenunggu();
 	if (uiStore.showPaymentDialog) {
 		cekTertunda = { info, ganti };
 		return;
@@ -2215,6 +2267,7 @@ function handlePengirimanDitahan(result) {
 }
 
 function handleCekChanged(result) {
+	if (result?.status === "terbit") for (const n of invoiceNames(result)) sudahDikabari.add(n);
 	loadMenunggu();
 	if (result?.status !== "terbit") return;
 	stockStore.refresh(null, shiftStore.profileWarehouse).catch(() => {});
@@ -2341,9 +2394,10 @@ onUnmounted(() => {
  * The cashier gave up waiting. The draft and its approval request are gone
  * server-side, so the till returns to a clean cart.
  */
-function handleApprovalCancelled(invoiceName) {
+function handleApprovalCancelled(invoiceName, pesan) {
 	// Keranjang sudah dilepas saat nota ditahan; isinya sekarang milik pelanggan berikutnya.
-	showWarning(__("Transaksi {0} dibatalkan.", [invoiceName]));
+	showWarning(pesan || __("Transaksi {0} dibatalkan.", [invoiceName]));
+	loadMenunggu();
 }
 
 async function handleApprovalStatus(status) {
@@ -4065,7 +4119,8 @@ async function handleShiftOpened() {
 	const settingsPromise = posSettingsStore.loadSettings(shiftStore.profileName);
 
 	const backgroundOps = Promise.allSettled([
-		cartStore.setDefaultCustomer(),
+		// A cart kept across a shift change keeps its customer.
+		cartStore.invoiceItems.length ? null : cartStore.setDefaultCustomer(),
 		offlineStore.isOffline
 			? offlineStore.checkOfflineCacheAvailability()
 			: offlineStore.preloadDataForOffline(shiftStore.currentProfile),
@@ -5003,6 +5058,11 @@ async function handlePaymentCompleted(paymentData) {
 
 		// What the cashier typed comes back when the payment is opened again
 		paymentDialogRef.value?.keepEntries?.();
+		// Shift ditutup (jam 12 malam): keranjang tetap, kasir langsung diminta buka shift.
+		if (error?.exc_type === "ShiftSudahDitutup") {
+			await shiftStore.checkShift();
+			if (!shiftStore.hasOpenShift) uiStore.showOpenShiftDialog = true;
+		}
 		const errorContext = parseError(error, { title: __("Pembayaran belum bisa disimpan") });
 		uiStore.showError(
 			errorContext.title,

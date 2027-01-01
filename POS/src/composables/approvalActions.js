@@ -38,6 +38,11 @@ export const shiftSetujuiPesan = (doc) =>
 export const shiftTolakPesan = (doc) =>
 	__("Tutup shift {0} ditolak, kasir sudah diberi tahu.", [doc.kasir_nama || doc.kasir])
 
+// Shift yang ditutup otomatis jam 12 malam (nextend.tutup_otomatis)
+export const shiftDiperiksa = (closing) => call("nextend.tutup_otomatis.sudah_diperiksa", { closing })
+export const shiftDiperiksaPesan = (doc) =>
+	__("Shift {0} sudah diperiksa.", [doc.kasir_nama || doc.kasir])
+
 // Batal nota
 export const batalSetujui = (name, perlakuan) => call(`${BATAL}.setujui`, { name, perlakuan: perlakuan || null })
 export const batalTolak = (name, alasan) => call(`${BATAL}.tolak`, { name, alasan })

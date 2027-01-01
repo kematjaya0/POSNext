@@ -142,3 +142,16 @@ describe("label company", () => {
 		expect(label("C, CV")).toBe("CV");
 	});
 });
+
+describe("alasanBelumBisaKirim: persetujuan harga", () => {
+	const ok = { disetujui: true, adaCompany: true };
+	const baris = (...keadaan) => keadaan.map((k) => ({ keadaan: k }));
+
+	it("menyebut harga ditolak, menunggu persetujuan, atau campuran", () => {
+		const alasan = (...keadaan) =>
+			alasanBelumBisaKirim({ ...ok, menunggu: keadaan.length, rows: baris(...keadaan) });
+		expect(alasan("harga_ditolak")).toContain("harganya ditolak");
+		expect(alasan("persetujuan_harga")).toContain("menunggu persetujuan harga");
+		expect(alasan("persetujuan_harga", "menunggu")).toContain("daftar belum selesai");
+	});
+});

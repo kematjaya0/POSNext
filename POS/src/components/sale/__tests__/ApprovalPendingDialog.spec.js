@@ -90,3 +90,22 @@ describe("peringatan nota serupa di kasir", () => {
 		}
 	});
 });
+
+describe("Lihat daftar", () => {
+	const tombol = (wrapper) => wrapper.findAll("button").find((b) => b.text() === "Lihat daftar");
+	const info = { name: "N-1", pending_role: "Kepala Toko" };
+
+	it("opens the cashier's list and says there is no time limit", async () => {
+		const wrapper = mount(ApprovalPendingDialog, {
+			props: { modelValue: true, info, bisaDaftar: true },
+			global: { mocks: { __: globalThis.__ } },
+		});
+		expect(wrapper.text()).toContain("tanpa batas waktu");
+		await tombol(wrapper).trigger("click");
+		expect(wrapper.emitted("open-list")).toHaveLength(1);
+	});
+
+	it("is not offered without a cashier list (SPG, Kepala Toko)", () => {
+		expect(tombol(mountDialog(info))).toBeUndefined();
+	});
+});

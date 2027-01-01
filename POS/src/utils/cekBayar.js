@@ -10,6 +10,9 @@ export const TRANSFER_DITOLAK_EVENT = "nextend_transfer_ditolak";
 
 /** The few states a cashier sees, worst first. */
 export const KEADAAN = {
+	// Held by price approval (nextend Sales Approval Request); these come before treasury.
+	harga_ditolak: { label: "Harga ditolak", badge: "bg-red-100 text-red-800" },
+	persetujuan_harga: { label: "Menunggu persetujuan harga", badge: "bg-amber-100 text-amber-800" },
 	ditolak: { label: "Ditolak", badge: "bg-red-100 text-red-800" },
 	gagal_terbit: { label: "Gagal terbit", badge: "bg-orange-100 text-orange-800" },
 	menunggu: { label: "Menunggu", badge: "bg-amber-100 text-amber-800" },
@@ -85,6 +88,21 @@ export function keadaanOf(info) {
 	return info.keadaan || "menunggu";
 }
 
+/** Held (or refused) by price approval, not by treasury. */
+export function tahanHarga(info) {
+	return ["persetujuan_harga", "harga_ditolak"].includes(info?.keadaan);
+}
+
+/** Money the cashier must give back after a refused price, null when none was taken. */
+export function kembalikanUangText(info, format = (v) => String(v)) {
+	const p = info?.persetujuan;
+	// Money treasury already accepted is handled by batalDiterimaText.
+	if (!(p?.uang > 0) || uangDiterima(info) > 0) return null;
+	return p.cara
+		? __("Kembalikan uang pelanggan {0} ({1}), lalu tekan Batalkan.", [format(p.uang), p.cara])
+		: __("Kembalikan uang pelanggan {0}, lalu tekan Batalkan.", [format(p.uang)]);
+}
+
 export function rekeningText(rekening) {
 	if (!rekening) return "";
 	return [rekening.bank, rekening.nomor, rekening.atas_nama && __("a.n. {0}", [rekening.atas_nama])]
@@ -95,6 +113,10 @@ export function rekeningText(rekening) {
 /** What the cashier has to do about a transaction that still blocks closing the shift. */
 export function tindakanTutup(info) {
 	switch (keadaanOf(info)) {
+		case "persetujuan_harga":
+			return __("Kirim ulang atau batalkan");
+		case "harga_ditolak":
+			return __("Kembalikan uang pelanggan, lalu batalkan");
 		case "ditolak":
 			return jenisOf(info) === "pengiriman"
 				? __("Batalkan, lalu kirim ulang dengan cara bayar lain")
@@ -110,6 +132,9 @@ export function tindakanTutup(info) {
 
 /** One line per transfer: "TRF-1: Ditolak (reason)". */
 export function transferTutup(info) {
+	if (info?.keadaan === "persetujuan_harga") return [__("Menunggu {0}", [info.persetujuan?.role])];
+	if (info?.keadaan === "harga_ditolak")
+		return [__("Alasan: {0}", [info.persetujuan?.alasan || __("tanpa alasan")])];
 	return (info?.cek || []).map((c) => {
 		const alasan = c.keadaan === "gagal_terbit" ? info.gagal_terbit : c.alasan;
 		const status = KEADAAN[c.keadaan]?.label;
@@ -262,6 +287,9 @@ export function offlineBlockReason(entries, perluCek, isOffline) {
 
 /** Confirmation asked before a held sale is cancelled. */
 export function batalText(info) {
+	// Harga disetujui tetapi belum terbit: uang pelanggan masih di kasir.
+	if (info?.keadaan === "gagal_terbit" && !info.cek?.length)
+		return __("Batalkan transaksi ini? Nota draftnya dihapus. Kembalikan uang pelanggan.");
 	switch (jenisOf(info)) {
 		case "pesanan":
 			return __("Batalkan pesanan ini? Pesanan draftnya dihapus.");

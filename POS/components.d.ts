@@ -115,6 +115,7 @@ declare module 'vue' {
     ShiftHistoryDialog: typeof import('./src/components/sale/ShiftHistoryDialog.vue')['default']
     ShiftLamaNotice: typeof import('./src/components/mobile/ShiftLamaNotice.vue')['default']
     ShiftOpeningDialog: typeof import('./src/components/ShiftOpeningDialog.vue')['default']
+    ShiftOtomatisDaftar: typeof import('./src/components/sale/ShiftOtomatisDaftar.vue')['default']
     ShiftSteps: typeof import('./src/components/shift/ShiftSteps.vue')['default']
     SkeletonBlock: typeof import('./src/components/mobile/SkeletonBlock.vue')['default']
     SoSiapKirimDialog: typeof import('./src/components/sale/SoSiapKirimDialog.vue')['default']

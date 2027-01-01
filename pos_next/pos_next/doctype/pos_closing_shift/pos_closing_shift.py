@@ -10,6 +10,7 @@ from erpnext.accounts.doctype.pos_invoice_merge_log.pos_invoice_merge_log import
 )
 from frappe import _
 from frappe.model.document import Document
+from frappe.query_builder.functions import Coalesce
 from frappe.utils import flt
 
 
@@ -36,6 +37,72 @@ def get_base_value(doc, fieldname, base_fieldname=None, conversion_rate=None):
 		)
 
 	return flt(value) * flt(conversion_rate or 1)
+
+
+def held_draft_invoices() -> set:
+	"""Draft Sales Invoices that no cleanup may delete: the customer may already have paid.
+
+	Held by an approval request (nextend: Pending, Rejected, or Approved but not yet
+	issued) or by an active Transfer Pelanggan line, plus every draft of the same split
+	sale (posa_split_ref), which is issued or cancelled as a whole.
+
+	Each source is skipped when its doctype is not installed, so pos_next keeps working
+	on benches without nextend.
+	"""
+	invoice = frappe.qb.DocType("Sales Invoice")
+	held = set()
+	if frappe.db.table_exists("Sales Approval Request"):
+		request = frappe.qb.DocType("Sales Approval Request")
+		held.update(
+			frappe.qb.from_(invoice)
+			.join(request)
+			.on((request.sales_docname == invoice.name) & (request.sales_doctype == "Sales Invoice"))
+			.select(invoice.name)
+			.where(invoice.docstatus == 0)
+			.where(request.docstatus < 2)
+			.where(request.status.isin(["Pending", "Rejected", "Approved"]))
+			.run(pluck=True)
+		)
+	if frappe.db.table_exists("Transfer Pelanggan Dokumen"):
+		line = frappe.qb.DocType("Transfer Pelanggan Dokumen")
+		# A "#diganti" key marks a line that no longer counts (replaced or cancelled).
+		aktif = Coalesce(line.kunci_asal, "").not_like("%#diganti")
+		held.update(
+			frappe.qb.from_(invoice)
+			.join(line)
+			.on((line.reference_name == invoice.name) & (line.reference_doctype == "Sales Invoice"))
+			.select(invoice.name)
+			.where(invoice.docstatus == 0)
+			.where(aktif)
+			.run(pluck=True)
+		)
+		# A delivery nota paid with money recorded against an older nota of the order.
+		held.update(
+			frappe.qb.from_(invoice)
+			.join(line)
+			.on(line.kunci_asal == invoice.posa_split_ref)
+			.select(invoice.name)
+			.where(invoice.docstatus == 0)
+			.where(line.payment_entry.isnotnull())
+			.run(pluck=True)
+		)
+	if not held:
+		return held
+
+	split_refs = frappe.get_all(
+		"Sales Invoice",
+		filters={"name": ("in", list(held)), "posa_split_ref": ("is", "set")},
+		pluck="posa_split_ref",
+	)
+	if split_refs:
+		held.update(
+			frappe.get_all(
+				"Sales Invoice",
+				filters={"posa_split_ref": ("in", split_refs), "docstatus": 0},
+				pluck="name",
+			)
+		)
+	return held
 
 
 class POSClosingShift(Document):
@@ -164,6 +231,9 @@ class POSClosingShift(Document):
 		return bool(frappe.db.exists("POS Invoice Merge Log", {"consolidated_credit_note": sales_invoice}))
 
 	def delete_draft_invoices(self):
+		# nextend: penutupan otomatis tanpa kasir tidak menghapus draft apa pun.
+		if frappe.flags.get("nextend_tutup_otomatis"):
+			return
 		if frappe.get_value("POS Profile", self.pos_profile, "posa_allow_delete"):
 			doctype = "Sales Invoice"
 			data = frappe.db.sql(
@@ -192,43 +262,7 @@ class POSClosingShift(Document):
 				frappe.delete_doc(doctype, invoice.name, force=1)
 
 	def _invoices_awaiting_approval(self) -> set:
-		"""Sales Invoice names held by an undecided approval request.
-
-		A split sale (posa_split_ref) is held as a whole: an invoice priced
-		normally has no request of its own, but it is submitted together with
-		the held one once approved - deleting it would leave the paid sale half
-		recorded.
-
-		Empty set when the approval app (nextend) is not installed, so this
-		controller keeps working on benches without it.
-		"""
-		if not frappe.db.table_exists("Sales Approval Request"):
-			return set()
-
-		held = set(
-			frappe.get_all(
-				"Sales Approval Request",
-				filters={"sales_doctype": "Sales Invoice", "docstatus": 0, "status": "Pending"},
-				pluck="sales_docname",
-			)
-		)
-		if not held:
-			return held
-
-		split_refs = frappe.get_all(
-			"Sales Invoice",
-			filters={"name": ("in", list(held)), "posa_split_ref": ("is", "set")},
-			pluck="posa_split_ref",
-		)
-		if split_refs:
-			held.update(
-				frappe.get_all(
-					"Sales Invoice",
-					filters={"posa_split_ref": ("in", split_refs), "docstatus": 0},
-					pluck="name",
-				)
-			)
-		return held
+		return held_draft_invoices()
 
 	@frappe.whitelist()
 	def get_payment_reconciliation_details(self):

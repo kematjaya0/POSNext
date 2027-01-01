@@ -125,7 +125,7 @@ describe("TransaksiMenungguDialog", () => {
 	it("says so when nothing is waiting", async () => {
 		rows = [];
 		const wrapper = await open();
-		expect(wrapper.text()).toContain("Tidak ada transaksi yang menunggu");
+		expect(wrapper.text()).toContain("Semua transaksi di shift ini sudah selesai");
 	});
 
 	it("does not call the server offline and says why", async () => {
@@ -196,5 +196,66 @@ describe("TransaksiMenungguDialog", () => {
 		await flushPromises();
 		expect(toast.showWarning).toHaveBeenCalledWith(expect.stringContaining("belum dibayar"));
 		expect(draftSoTick.value).toBe(before + 1);
+	});
+
+	const harga = (keadaan, extra = {}) => ({
+		status: "tanpa_cek",
+		keadaan,
+		name: "SINV-9",
+		invoices: [{ name: "SINV-9" }, { name: "SINV-10" }],
+		grand_total: 1400000,
+		customer_name: "Toko Maju",
+		cek: [],
+		persetujuan: {
+			role: "Kepala Toko",
+			alasan: keadaan === "harga_ditolak" ? "Terlalu murah" : null,
+			sejak: "2026-12-08 10:00:00",
+			uang: 1400000,
+			cara: "Cash",
+		},
+		...extra,
+	});
+	const BRIDGE = "nextend.sales_approval.pos_next_bridge";
+
+	it("a price-held sale shows who it waits for, with Kirim ulang and Batalkan only", async () => {
+		rows = [harga("persetujuan_harga")];
+		const [card] = rowsOf(await open());
+		expect(card.text()).toContain("Menunggu persetujuan harga");
+		expect(card.text()).toContain("Menunggu Kepala Toko");
+		expect(card.findAll("button").map((b) => b.text().trim())).toEqual(["Batalkan", "Kirim ulang"]);
+	});
+
+	it("a refused price tells the cashier what money to return and cancels through the bridge", async () => {
+		rows = [harga("harga_ditolak")];
+		const wrapper = await open();
+		const [card] = rowsOf(wrapper);
+		expect(card.text()).toContain("Alasan: Terlalu murah");
+		expect(card.find("[data-test=kembalikan-uang]").text()).toMatch(/Kembalikan uang pelanggan .*1\.400\.000.*\(Cash\)/);
+		expect(card.findAll("button").map((b) => b.text().trim())).toEqual(["Batalkan"]);
+		await button(card, "Batalkan").trigger("click");
+		await button(rowsOf(wrapper)[0], "Ya, batalkan").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith(`${BRIDGE}.cancel_held_transaction`, { invoice_name: "SINV-9" });
+	});
+
+	it("resending says who was told again; a released sale is opened for printing", async () => {
+		rows = [harga("persetujuan_harga")];
+		const wrapper = await open();
+		call.mockImplementationOnce(async () => ({ found: true, status: "Pending", pending_role: "Kepala Toko" }));
+		await button(rowsOf(wrapper)[0], "Kirim ulang").trigger("click");
+		await flushPromises();
+		expect(call).toHaveBeenCalledWith(`${BRIDGE}.kirim_ulang_approval`, { invoice_name: "SINV-9" });
+		expect(toast.showSuccess).toHaveBeenCalledWith("Dikirim ulang ke Kepala Toko.");
+
+		call.mockImplementationOnce(async () => ({
+			found: true,
+			status: "Approved",
+			invoice_submitted: true,
+			transaction: { status: "terbit", name: "SINV-9", invoices: [{ name: "SINV-9" }] },
+		}));
+		await button(rowsOf(wrapper)[0], "Kirim ulang").trigger("click");
+		await flushPromises();
+		expect(wrapper.emitted("terbit")[0][0].name).toBe("SINV-9");
+		expect(wrapper.emitted("open")[0][0]).toMatchObject({ status: "terbit", disetujui: true });
 	});
 });

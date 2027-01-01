@@ -30,7 +30,11 @@ export function alasanBelumBisaKirim({ menunggu, rows = [], disetujui, adaCompan
 			return __("{0} transaksi ditolak treasury: ganti cara bayar atau batalkan", [menunggu]);
 		if (jumlah("gagal_terbit") === menunggu)
 			return __("{0} transaksi gagal terbit: terbitkan ulang atau batalkan", [menunggu]);
-		if (jumlah("ditolak") || jumlah("gagal_terbit"))
+		if (jumlah("harga_ditolak") === menunggu)
+			return __("{0} transaksi harganya ditolak: kembalikan uang lalu batalkan", [menunggu]);
+		if (jumlah("persetujuan_harga") === menunggu)
+			return __("{0} transaksi menunggu persetujuan harga: tunggu, kirim ulang, atau batalkan", [menunggu]);
+		if (["ditolak", "gagal_terbit", "harga_ditolak", "persetujuan_harga"].some(jumlah))
 			return __("Selesaikan dulu {0} transaksi di daftar belum selesai", [menunggu]);
 		return __("Tunggu {0} transfer selesai dicek treasury", [menunggu]);
 	}

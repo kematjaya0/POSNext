@@ -43,6 +43,9 @@ export async function decide(card, kind, { alasan = "", perlakuan = "" } = {}) {
 			}
 			await A.shiftTolak(row.opening_shift, teks)
 			return A.shiftTolakPesan(row)
+		case "shift_otomatis":
+			await A.shiftDiperiksa(row.name)
+			return A.shiftDiperiksaPesan(row)
 		case "dana_batal":
 			await A.danaPutuskan(row.asal, perlakuan)
 			return A.danaPesan(row, perlakuan, rp)

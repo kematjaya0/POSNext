@@ -106,6 +106,13 @@
 					@done="selesai"
 					@error="(pesan) => (error = pesan)"
 				/>
+				<ShiftOtomatisDaftar
+					v-else-if="jenis === 'shift_otomatis'"
+					:items="items"
+					:loading="loading"
+					@done="selesai"
+					@error="(pesan) => (error = pesan)"
+				/>
 				<ReferensiDobelDaftar
 					v-else-if="jenis === 'referensi_dobel'"
 					:items="items"
@@ -138,6 +145,7 @@ import { ref, watch } from "vue";
 import ApprovalPenjualanDaftar from "./ApprovalPenjualanDaftar.vue";
 import BatalNotaDaftar from "./BatalNotaDaftar.vue";
 import DanaBatalDaftar from "./DanaBatalDaftar.vue";
+import ShiftOtomatisDaftar from "./ShiftOtomatisDaftar.vue";
 import OpnameKanisterDaftar from "./OpnameKanisterDaftar.vue";
 import ReferensiDobelDaftar from "./ReferensiDobelDaftar.vue";
 import TuangTintaDaftar from "./TuangTintaDaftar.vue";

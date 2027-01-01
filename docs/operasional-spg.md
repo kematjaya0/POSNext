@@ -21,18 +21,23 @@ Menu **Operasional** juga tersedia di menu akun.
 
 1. Buka Cek Barang Datang. Cari PO yang sudah disahkan untuk gudang penugasan SPG.
 2. Buka Periksa barang dan cocokkan daftar barang beserta sisa pesanannya.
-3. Barang dan sisa pesanan langsung ditampilkan. Isi tanggal dan nomor surat jalan baru,
+3. Barang dan sisa pesanan langsung ditampilkan. Isi tanggal dan nomor surat jalan,
    lalu tekan **Buat & cetak barcode**. Kode otomatis terisi dan label dicetak memakai
    pengaturan yang sama dengan `/pembelian` dan `/cetak-barcode`. Tempel label pada SJ.
    Tombol **Cetak ulang barcode** mempertahankan kode yang sama bila perlu mencoba lagi.
+   Satu penerimaan berisi satu surat jalan; beberapa foto/lembar untuk nomor SJ yang sama
+   dapat diunggah sekaligus (maks. 8 foto/PDF) dan tampil sebagai galeri di penerimaan.
 4. Pilih hasil pemeriksaan: **Sesuai pesanan** berwarna hijau atau **Barang lebih** berwarna
    merah. Lampirkan foto/PDF. Foto dapat diperiksa, dipotong, diperbesar, atau diambil ulang.
-5. Tambah surat jalan kedua bila ada. Setiap surat jalan memiliki barcode, bukti, dan hasil sendiri.
-6. Kirim hasil pemeriksaan. Periksa riwayat POS dan antrean penerimaan di `/pembelian`.
-   Hasil pemeriksaan belum mengesahkan stok; admin penerimaan mengisi jumlah datang
-   serta memproses Purchase Receipt melalui alur yang sudah ada.
-7. Nomor SJ yang sudah digunakan ditolak server. Jika PO berubah, gunakan
-   **Perbarui sisa PO; pertahankan isian** sebelum mengirim lagi.
+5. Untuk surat jalan berikutnya, kirim pemeriksaan baru. Setiap surat jalan memiliki barcode,
+   bukti, dan hasil sendiri; satu nomor SJ hanya dipakai sekali, dengan beberapa foto/lembar
+   SJ tercatat pada satu penerimaan.
+6. Kirim hasil pemeriksaan. Periksa riwayat POS (nomor SJ, barcode, jumlah foto tampil di
+   kartu riwayat dan galeri foto tampil di detail penerimaan) serta antrean penerimaan di
+   `/pembelian`. Hasil pemeriksaan belum mengesahkan stok; admin penerimaan mengisi jumlah
+   datang serta memproses Purchase Receipt melalui alur yang sudah ada.
+7. Nomor SJ yang sudah digunakan dan barcode SJ yang sudah terpakai ditolak server. Jika PO
+   berubah, gunakan **Perbarui sisa PO; pertahankan isian** sebelum mengirim lagi.
 
 ## Koneksi dan batas akses
 

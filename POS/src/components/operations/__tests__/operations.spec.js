@@ -135,18 +135,14 @@ async function checkDraft(wrapper) {
 	await wrapper.get('[data-test="open-order"]').trigger("click")
 	await flushPromises()
 }
-async function fillDelivery(wrapper, index = 0, number = "SJ-001") {
-	await wrapper.findAll('[data-test="delivery-number"]')[index].setValue(number)
-	await wrapper
-		.findAll('[data-test="delivery-barcode"]')
-		[index].setValue(`BAR-${number}`)
-	await wrapper.findAll('[data-test="verdict-match"]')[index].trigger("click")
-	const input = wrapper.findAll('[data-test="delivery-files"]')[index]
+async function fillDelivery(wrapper, number = "SJ-001", barcode = `BAR-${number}`, files = [`${number}.pdf`]) {
+	await wrapper.get('[data-test="delivery-number"]').setValue(number)
+	await wrapper.get('[data-test="delivery-barcode"]').setValue(barcode)
+	await wrapper.get('[data-test="verdict-match"]').trigger("click")
+	const input = wrapper.get('[data-test="delivery-files"]')
 	Object.defineProperty(input.element, "files", {
 		configurable: true,
-		value: [
-			new File(["test PDF"], `${number}.pdf`, { type: "application/pdf" }),
-		],
+		value: files.map((name) => new File(["test PDF"], name, { type: "application/pdf" })),
 	})
 	await input.trigger("change")
 	await flushPromises()
@@ -265,6 +261,55 @@ describe("Pengecekan mobile", () => {
 		expect(wrapper.get('[data-test="verdict-excess"]').classes()).toContain(
 			"ops-verdict-excess",
 		)
+		expect(wrapper.get('[data-test="delivery-number-note"]').text()).toContain(
+			"Satu penerimaan untuk satu surat jalan",
+		)
+		expect(wrapper.find('[data-test="add-delivery"]').exists()).toBe(false)
+	})
+	it("menampilkan nomor SJ, barcode, jumlah foto di riwayat dan galeri beberapa foto SJ di detail", async () => {
+		mocks.purchasing.mockImplementation(async (method) => {
+			if (method === "receiving.get_orders")
+				return { rows: [{ ...order, item_count: 2 }], has_more: false }
+			if (method === "receiving.get_checks")
+				return {
+					rows: [
+						{ name: "CHECK-1", purchase_order: "PO-A", supplier_name: "Supplier A", warehouse_name: "Toko A", received_on: "2026-12-14", delivery_note_no: "SJ-001", sj_barcode: "BC-1", photo_count: 3, rejected: 0, receipt_docstatus: 1 },
+						{ name: "CHECK-2", purchase_order: "PO-A", supplier_name: "Supplier A", warehouse_name: "Toko A", received_on: "2026-12-14", delivery_note_no: "SJ-002", sj_barcode: "BC-2", photo_count: 1, rejected: 0, receipt_docstatus: 1 },
+					],
+					has_more: false,
+				}
+			if (method === "receiving.get_check")
+				return {
+					name: "CHECK-1", supplier_name: "Supplier A", purchase_order: "PO-A", warehouse_name: "Toko A", status: "PR disahkan", received_on: "2026-12-14", checked_by: "Petugas", delivery_note_no: "SJ-001", sj_barcode: "BC-1", field_verdict: "match", files: [
+						{ name: "F1", file_name: "sj-halaman-1.png", file_url: "/files/sj-halaman-1.png" },
+						{ name: "F2", file_name: "sj-halaman-2.png", file_url: "/files/sj-halaman-2.png" },
+					],
+				}
+			return { rows: [], has_more: false }
+		})
+		const wrapper = create(ReceivingPanel)
+		await flushPromises()
+		await wrapper.get('[data-test="receiving-list-tabs"] button:nth-child(2)').trigger("click")
+		await flushPromises()
+		const identities = wrapper.findAll('[data-test="history-delivery-identity"]').map((node) => node.text())
+		expect(identities).toHaveLength(2)
+		expect(identities[0]).toContain("SJ-001")
+		expect(identities[0]).toContain("BC-1")
+		expect(identities[1]).toContain("SJ-002")
+		expect(wrapper.findAll('[data-test="history-photo-count"]').map((node) => node.text())).toEqual([
+			"3 foto/berkas surat jalan",
+			"1 foto/berkas surat jalan",
+		])
+		await wrapper.get('[data-test="receiving-list-tabs"] button:nth-child(1)').trigger("click")
+		await flushPromises()
+		await wrapper.get('[data-test="receiving-list-tabs"] button:nth-child(2)').trigger("click")
+		await flushPromises()
+		await wrapper.get("article .ops-button").trigger("click")
+		await flushPromises()
+		const gallery = wrapper.get('[data-test="detail-photo-gallery"]')
+		expect(gallery.findAll("img")).toHaveLength(2)
+		expect(gallery.text()).toContain("sj-halaman-1.png")
+		expect(gallery.text()).toContain("sj-halaman-2.png")
 	})
 	it("membuat barcode lewat printer pembelian dan mencetak ulang kode yang sama setelah gagal cetak", async () => {
 		const wrapper = create(ReceivingPanel)
@@ -323,16 +368,11 @@ describe("Pengecekan mobile", () => {
 		expect(wrapper.text()).toContain("Pilih hasil pemeriksaan")
 		expect(wrapper.text()).toContain("Lampirkan setidaknya satu")
 	})
-	it("mengirim beberapa SJ dengan lampiran terpisah dan baris PO asli", async () => {
+	it("mengirim satu penerimaan dengan satu SJ dan beberapa foto surat jalan", async () => {
 		const wrapper = create(ReceivingPanel)
 		await checkDraft(wrapper)
-		await fillDelivery(wrapper)
-		await wrapper.get('[data-test="add-delivery"]').trigger("click")
-		await fillDelivery(wrapper, 1, "SJ-002")
-		await wrapper.findAll('[data-test="verdict-excess"]')[1].trigger("click")
-		mocks.send.mockResolvedValue({
-			checks: [{ name: "CHECK-1" }, { name: "CHECK-2" }],
-		})
+		await fillDelivery(wrapper, "SJ-001", "BAR-SJ-001", ["halaman-1.pdf", "halaman-2.pdf", "halaman-3.pdf"])
+		mocks.send.mockResolvedValue({ name: "CHECK-1" })
 		await wrapper.get("#ops-receiving-form").trigger("submit")
 		await flushPromises()
 		const [method, payload, files] = mocks.send.mock.calls[0]
@@ -341,34 +381,24 @@ describe("Pengecekan mobile", () => {
 			{ row_name: "PO-ROW-1", qty: 6 },
 			{ row_name: "PO-ROW-2", qty: 2 },
 		])
-		expect(
-			payload.deliveries.map((d) => [d.delivery_note_no, d.verdict]),
-		).toEqual([
-			["SJ-001", "match"],
-			["SJ-002", "excess"],
+		expect(payload.deliveries).toEqual([
+			{ delivery_note_no: "SJ-001", sj_barcode: "BAR-SJ-001", verdict: "match", note: "" },
 		])
 		expect(files.map((group) => group.map((file) => file.name))).toEqual([
-			["SJ-001.pdf"],
-			["SJ-002.pdf"],
+			["halaman-1.pdf", "halaman-2.pdf", "halaman-3.pdf"],
 		])
-		expect(wrapper.get('[data-test="receiving-success"]').text()).toContain(
-			"CHECK-2",
-		)
+		expect(wrapper.get('[data-test="receiving-success"]').text()).toContain("CHECK-1")
 		expect(mocks.purchasing).toHaveBeenCalledWith(
 			"receiving.get_checks",
 			expect.objectContaining({ mode: "field" }),
 		)
 	})
-	it("menolak SJ ganda dan lampiran lebih dari delapan", async () => {
+	it("menampilkan galeri pratinjau beberapa foto dan menolak lampiran lebih dari delapan", async () => {
 		const wrapper = create(ReceivingPanel)
 		await checkDraft(wrapper)
-		await fillDelivery(wrapper)
-		await wrapper.get('[data-test="add-delivery"]').trigger("click")
-		await fillDelivery(wrapper, 1, "sj-001")
-		await wrapper.get("#ops-receiving-form").trigger("submit")
-		expect(mocks.send).not.toHaveBeenCalled()
-		expect(wrapper.text()).toContain("tercantum dua kali")
-		const input = wrapper.findAll('[data-test="delivery-files"]')[0]
+		await fillDelivery(wrapper, "SJ-001", "BAR-SJ-001", ["halaman-1.pdf", "halaman-2.pdf"])
+		expect(wrapper.get('[data-test="delivery-gallery"]').findAll(".ops-gallery-item")).toHaveLength(2)
+		const input = wrapper.get('[data-test="delivery-files"]')
 		Object.defineProperty(input.element, "files", {
 			configurable: true,
 			value: Array.from({ length: 8 }, (_, i) => new File(["x"], `${i}.pdf`)),

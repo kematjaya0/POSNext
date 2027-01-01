@@ -373,6 +373,18 @@ export async function printInvoice(invoiceData, printFormat = null, letterhead =
 		// Never replace a wide invoice (or a failed policy lookup) with a thermal receipt.
 		allowReceiptFallback = format === DEFAULT_PRINT_FORMAT && !policy.browser_only;
 
+		// Nota hutang: lembar resminya datang dari server, lewat jalur yang sama dengan batch.
+		if (policy.official_method) {
+			allowReceiptFallback = false;
+			try {
+				await printInvoiceBatch([invoiceData.name]);
+			} catch (error) {
+				error.notaHutang = true;
+				throw error;
+			}
+			return true;
+		}
+
 		const params = new URLSearchParams({
 			doctype,
 			name: invoiceData.name,
@@ -533,7 +545,7 @@ export async function printWithSilentFallback(invoiceData, printFormat = null) {
 		return { method: "browser", success: true };
 	} catch (err) {
 		log.error("Browser print fallback also failed:", err);
-		return { method: "browser", success: false };
+		return { method: "browser", success: false, error: err };
 	}
 }
 
@@ -595,47 +607,72 @@ function batchDocument(pages, { controls = false, label = "nota" } = {}) {
 	</body></html>`;
 }
 
-async function prepareBatchReceipt(name, settingsCache) {
-	try {
-		if (isLocalOnlyInvoiceName(name)) {
-			const doc = await hydrateLocalOnlyInvoice({ name });
-			if (!doc.items?.length) throw new Error("Offline receipt not found");
-			return { name, format: DEFAULT_PRINT_FORMAT, html: buildReceiptHTML(doc), styles: [`<style>${RECEIPT_STYLES}</style>`], scripts: [] };
-		}
-		const doc = await call("pos_next.api.invoices.get_invoice", { invoice_name: name });
-		if (!doc) throw new Error("Invoice not found");
-		const key = doc.pos_profile || "";
-		if (!settingsCache.has(key)) settingsCache.set(key, resolvePrintSettings(doc.pos_profile));
-		const settings = await settingsCache.get(key);
-		const policy = await invoicePrintPolicy(doc.doctype || "Sales Invoice", name);
-		const format = policy.print_format || settings.printFormat;
-		const letterhead = policy.no_letterhead ? null : settings.letterhead;
-		const params = new URLSearchParams({
-			doctype: doc.doctype || "Sales Invoice", name, format,
-			no_letterhead: letterhead ? "0" : "1", _lang: "en", trigger_print: "0",
-		});
-		if (letterhead) params.set("letterhead", letterhead);
-		// Use the same printview as single printing: before_print hooks, copy
-		// banners, company letterheads, fonts and barcode assets stay intact.
-		const response = await fetch(`/printview?${params}`, { credentials: "same-origin" });
-		if (!response.ok || response.redirected) throw new Error("Could not load printview");
-		const parsed = new DOMParser().parseFromString(await response.text(), "text/html");
-		const receipt = parsed.querySelector(".print-format");
-		if (!receipt) throw new Error("Printview did not contain a receipt");
-		const sources = [...parsed.head.querySelectorAll("script[src]")]
-			.map((node) => node.getAttribute("src"))
-			.filter((src) => src.includes("print.bundle"));
-		// A template's own auto-print/auto-close script must never run once
-		// per invoice. The batch owns the one load -> print lifecycle.
-		for (const script of parsed.querySelectorAll("script")) script.remove();
-		const styles = [...parsed.head.querySelectorAll('style, link[rel="stylesheet"]')]
-			.map((node) => node.outerHTML);
-		return { name, format, browserOnly: Boolean(policy.browser_only), html: receipt.outerHTML, styles, scripts: sources, barcodes: Boolean(receipt.querySelector("svg[data-barcode-value]")) };
-	} catch (error) {
-		log.error(`Could not prepare receipt ${name}:`, error);
-		throw new Error(__("Gagal menyiapkan nota {0}. Belum ada nota dalam batch ini yang dicetak.", [name]));
-	}
+function parsePrintview(html) {
+	const parsed = new DOMParser().parseFromString(html, "text/html");
+	const receipt = parsed.querySelector(".print-format");
+	if (!receipt) throw new Error("Printview did not contain a receipt");
+	const sources = [...parsed.head.querySelectorAll("script[src]")]
+		.map((node) => node.getAttribute("src"))
+		.filter((src) => src.includes("print.bundle"));
+	// A template's own auto-print/auto-close script must never run once
+	// per invoice. The batch owns the one load -> print lifecycle.
+	for (const script of parsed.querySelectorAll("script")) script.remove();
+	const styles = [...parsed.head.querySelectorAll('style, link[rel="stylesheet"]')]
+		.map((node) => node.outerHTML);
+	return { html: receipt.outerHTML, styles, scripts: sources, barcodes: Boolean(receipt.querySelector("svg[data-barcode-value]")) };
 }
+
+/** What one invoice of the batch prints, decided before any page is prepared. */
+async function planBatchReceipt(name, settingsCache) {
+	if (isLocalOnlyInvoiceName(name)) {
+		const doc = await hydrateLocalOnlyInvoice({ name });
+		if (!doc.items?.length) throw new Error("Offline receipt not found");
+		const page = { name, format: DEFAULT_PRINT_FORMAT, html: buildReceiptHTML(doc), styles: [`<style>${RECEIPT_STYLES}</style>`], scripts: [] };
+		return { name, format: DEFAULT_PRINT_FORMAT, policy: {}, page };
+	}
+	const doc = await call("pos_next.api.invoices.get_invoice", { invoice_name: name });
+	if (!doc) throw new Error("Invoice not found");
+	const key = doc.pos_profile || "";
+	if (!settingsCache.has(key)) settingsCache.set(key, resolvePrintSettings(doc.pos_profile));
+	const settings = await settingsCache.get(key);
+	const policy = await invoicePrintPolicy(doc.doctype || "Sales Invoice", name);
+	return {
+		name,
+		doctype: doc.doctype || "Sales Invoice",
+		policy,
+		format: policy.print_format || settings.printFormat,
+		letterhead: policy.no_letterhead ? null : settings.letterhead,
+	};
+}
+
+// Use the same printview as single printing: before_print hooks, copy
+// banners, company letterheads, fonts and barcode assets stay intact.
+async function printviewPage({ name, doctype, format, letterhead, policy, page }) {
+	if (page) return page;
+	const params = new URLSearchParams({
+		doctype, name, format,
+		no_letterhead: letterhead ? "0" : "1", _lang: "en", trigger_print: "0",
+	});
+	if (letterhead) params.set("letterhead", letterhead);
+	const response = await fetch(`/printview?${params}`, { credentials: "same-origin" });
+	if (!response.ok || response.redirected) throw new Error("Could not load printview");
+	return { name, format, browserOnly: Boolean(policy.browser_only), ...parsePrintview(await response.text()) };
+}
+
+// The server counts this print (ASLI, then SALINAN KE-n), so call it last and only once.
+async function officialPage({ name, format, policy }) {
+	const result = await call(policy.official_method, { name });
+	return { name, format, browserOnly: true, ...parsePrintview(result?.html || "") };
+}
+
+function batchError(name, error) {
+	log.error(`Could not prepare receipt ${name}:`, error);
+	const reason = String(error?.messages?.[0] || "").replace(/<[^>]*>/g, "");
+	const message = __("Gagal menyiapkan nota {0}. Belum ada nota dalam batch ini yang dicetak.", [name]);
+	return new Error(reason ? `${message} ${reason}` : message);
+}
+
+const closedWindowError = () => new Error(__("Jendela cetak sudah ditutup. Silakan cetak ulang semua nota."));
 
 async function renderBatchBarcodes(popup, pages) {
 	const barcodes = popup.document.querySelectorAll("svg[data-barcode-value]");
@@ -695,15 +732,47 @@ export async function printInvoiceBatch(invoiceNames, { silent = false } = {}) {
 	// Reserve the browser window before awaiting requests, while the cashier's
 	// click still has user activation. Never open one popup per invoice.
 	let popup = silent ? null : batchWindow();
+	let notaHutang = false;
 	try {
 		const settingsCache = new Map();
-		const pages = await Promise.all(names.map((name) => prepareBatchReceipt(name, settingsCache)));
-		if (new Set(pages.map((page) => page.format)).size !== 1) {
+		const prepare = async (name, build) => {
+			try {
+				return await build();
+			} catch (error) {
+				throw batchError(name, error);
+			}
+		};
+		const plans = await Promise.all(
+			names.map((name) => prepare(name, () => planBatchReceipt(name, settingsCache)))
+		);
+		// Beda format hanya boleh bila semuanya lewat dialog browser (kertas sambung).
+		if (new Set(plans.map((plan) => plan.format)).size !== 1 && !plans.every((plan) => plan.policy.browser_only)) {
 			throw new Error(__("Nota dengan format cetak berbeda belum dapat dicetak bersama."));
 		}
+		notaHutang = plans.some((plan) => plan.policy.official_method);
+		// Jendela yang diblokir tidak boleh menghabiskan lembar ASLI.
+		if (notaHutang) popup ||= batchWindow();
+		const regular = await Promise.all(
+			plans.map((plan) => (plan.policy.official_only ? null : prepare(plan.name, () => printviewPage(plan))))
+		);
+		const official = [];
+		let failure = null;
+		for (const [index, plan] of plans.entries()) {
+			if (!plan.policy.official_method) continue;
+			try {
+				if (popup.closed) throw closedWindowError();
+				official[index] = await prepare(plan.name, () => officialPage(plan));
+			} catch (error) {
+				failure = error;
+				break;
+			}
+		}
+		// Lembar resmi yang sudah jadi sudah terhitung di server, jadi tetap dicetak.
+		if (failure && !official.some(Boolean)) throw failure;
+		const pages = plans.flatMap((_, index) => [regular[index], official[index]]).filter(Boolean);
 		// Dynamic Frappe barcodes need print.bundle's renderer. Use the browser
 		// for these formats rather than sending empty SVG placeholders to QZ.
-		if (silent && pages.some((page) => page.barcodes || page.browserOnly)) popup = batchWindow();
+		if (silent && pages.some((page) => page.barcodes || page.browserOnly)) popup ||= batchWindow();
 		else if (silent) {
 			try {
 				// QZ starts each HTML record on its own page; do not rely on its
@@ -723,8 +792,14 @@ export async function printInvoiceBatch(invoiceNames, { silent = false } = {}) {
 		}
 		await printBatchWindow(popup, pages);
 		for (const name of names) flagOfflineInvoicePrinted(name);
+		if (failure) {
+			popup = null; // halaman yang sudah jadi jangan ditimpa pesan gagal
+			const printed = [...new Set(pages.map((page) => page.name))].join(" + ");
+			throw new Error(`${failure.message.replace(__("Belum ada nota dalam batch ini yang dicetak."), "").trim()} ${__("Yang sudah dicetak: {0}.", [printed])}`);
+		}
 		return { method: "browser", success: true };
 	} catch (error) {
+		if (notaHutang) error.notaHutang = true;
 		if (popup && !popup.closed) {
 			popup.document.open();
 			popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Cetak nota gagal</title></head><body><p>${escapeReceiptText(error.message)}</p><p>Silakan cetak ulang semua nota: ${names.map(escapeReceiptText).join(" + ")}</p></body></html>`);

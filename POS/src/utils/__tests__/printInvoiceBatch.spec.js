@@ -16,7 +16,14 @@ import { call } from "@/utils/apiWrapper";
 import { getOfflineReceiptPayload } from "@/utils/offline/offlineReceiptCache";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { printHTML } from "@/utils/qzTray";
-import { autoPrintOrderReceipts, buildReceiptHTML, printInvoiceBatch, printOrderReceipts } from "@/utils/printInvoice";
+import {
+	autoPrintOrderReceipts,
+	buildReceiptHTML,
+	printInvoice,
+	printInvoiceBatch,
+	printOrderReceipts,
+	printWithSilentFallback,
+} from "@/utils/printInvoice";
 
 const parser = new JSDOM("").window.DOMParser;
 const docs = new Map();
@@ -391,5 +398,126 @@ describe("tanda terima Sales Order", () => {
 		print.mockRejectedValueOnce(new Error("printer mati"));
 		await expect(autoPrintOrderReceipts(names, { enabled: true, print, onError })).resolves.toBe(false);
 		expect(onError).toHaveBeenCalledOnce();
+	});
+});
+
+describe("nota hutang: lembar resmi dari server", () => {
+	const METHOD = "nextend.nota_piutang.cetak";
+	const debt = {
+		print_format: "Nota Piutang Continuous Form",
+		browser_only: true,
+		no_letterhead: true,
+		official_method: METHOD,
+		official_only: true,
+	};
+	const delivery = { print_format: "Nota Kiriman BUMIJAYA", browser_only: true, no_letterhead: true };
+	const officialPageHTML = (name) =>
+		`<!doctype html><html><head><style>.npc{}</style></head><body><div class="print-format">ASLI ${name}</div></body></html>`;
+	let endpoint;
+	let popupOpenAtEndpoint;
+
+	beforeEach(() => {
+		popupOpenAtEndpoint = [];
+		const base = call.getMockImplementation();
+		endpoint = vi.fn(async ({ name }) => ({ label: "ASLI", html: officialPageHTML(name) }));
+		call.mockImplementation(async (method, args) => {
+			if (method !== METHOD) return base(method, args);
+			popupOpenAtEndpoint.push(window.open.mock.calls.length);
+			return endpoint(args);
+		});
+	});
+
+	const pageTexts = () =>
+		[...new parser().parseFromString(finalHTML(), "text/html").querySelectorAll(".invoice-print-page")].map(
+			(page) => page.textContent
+		);
+
+	it("prints a single debt note from the official endpoint, not from printview", async () => {
+		policies.set("INV-PT", debt);
+		await expect(printInvoice(docs.get("INV-PT"))).resolves.toBe(true);
+		expect(endpoint).toHaveBeenCalledOnce();
+		expect(popupOpenAtEndpoint).toEqual([1]);
+		expect(fetchPrintview).not.toHaveBeenCalled();
+		expect(pageTexts()).toEqual(["ASLI INV-PT"]);
+		expect(popup.print).toHaveBeenCalledOnce();
+	});
+
+	it("opens the window before the endpoint even when silent printing is on", async () => {
+		policies.set("INV-PT", debt);
+		await expect(printWithSilentFallback({ name: "INV-PT" })).resolves.toEqual({ method: "browser", success: true });
+		expect(popupOpenAtEndpoint).toEqual([1]);
+		expect(printHTML).not.toHaveBeenCalled();
+	});
+
+	it("does not use up the original when the window is blocked", async () => {
+		policies.set("INV-PT", debt);
+		window.open.mockReturnValue(null);
+		await expect(printInvoice(docs.get("INV-PT"))).rejects.toMatchObject({
+			notaHutang: true,
+			message: expect.stringContaining("Popup blocked"),
+		});
+		const silent = await printWithSilentFallback({ name: "INV-PT" });
+		expect(silent.success).toBe(false);
+		expect(silent.error.notaHutang).toBe(true);
+		policies.set("INV-CV", debt);
+		await expect(printInvoiceBatch(["INV-PT", "INV-CV"], { silent: true })).rejects.toThrow("Popup blocked");
+		expect(endpoint).not.toHaveBeenCalled();
+	});
+
+	it("prints the delivery note and the original together for a delivered debt", async () => {
+		policies.set("INV-PT", { ...delivery, official_method: METHOD });
+		await printInvoice(docs.get("INV-PT"));
+		expect(fetchPrintview).toHaveBeenCalledOnce();
+		expect(fetchPrintview.mock.calls[0][0]).toContain("Nota+Kiriman+BUMIJAYA");
+		const pages = pageTexts();
+		expect(pages).toHaveLength(2);
+		expect(pages[0]).toContain("SALINAN INV-PT");
+		expect(pages[1]).toBe("ASLI INV-PT");
+		expect(popup.print).toHaveBeenCalledOnce();
+	});
+
+	it("allows different formats in one batch when every one of them is continuous form", async () => {
+		policies.set("INV-PT", debt);
+		policies.set("INV-CV", delivery);
+		await expect(printInvoiceBatch(["INV-PT", "INV-CV"], { silent: true })).resolves.toEqual({ method: "browser", success: true });
+		expect(pageTexts()[0]).toBe("ASLI INV-PT");
+		expect(pageTexts()[1]).toContain("SALINAN INV-CV");
+	});
+
+	it("refuses a debt note mixed with a thermal receipt without using up the original", async () => {
+		policies.set("INV-PT", debt);
+		await expect(printInvoiceBatch(["INV-PT", "INV-CV"])).rejects.toThrow("format cetak berbeda");
+		expect(endpoint).not.toHaveBeenCalled();
+		expect(popup.print).not.toHaveBeenCalled();
+	});
+
+	it("keeps the original untouched when another page cannot be prepared", async () => {
+		policies.set("INV-PT", debt);
+		policies.set("INV-CV", delivery);
+		fetchPrintview.mockResolvedValue({ ok: false });
+		await expect(printInvoiceBatch(["INV-PT", "INV-CV"])).rejects.toThrow("INV-CV");
+		expect(endpoint).not.toHaveBeenCalled();
+	});
+
+	it("reports the server's reason when the official print is refused", async () => {
+		policies.set("INV-PT", debt);
+		endpoint.mockRejectedValue(Object.assign(new Error("ValidationError"), { messages: ["Nota <b>INV-PT</b> sudah dibatalkan."] }));
+		await expect(printInvoice(docs.get("INV-PT"))).rejects.toMatchObject({
+			notaHutang: true,
+			message: expect.stringContaining("Nota INV-PT sudah dibatalkan."),
+		});
+		expect(popup.print).not.toHaveBeenCalled();
+	});
+
+	it("still prints an original already counted by the server when the next one fails", async () => {
+		policies.set("INV-PT", debt);
+		policies.set("INV-CV", debt);
+		endpoint.mockImplementation(async ({ name }) => {
+			if (name === "INV-CV") throw new Error("Connection failed");
+			return { html: officialPageHTML(name) };
+		});
+		await expect(printInvoiceBatch(["INV-PT", "INV-CV"])).rejects.toThrow("Yang sudah dicetak: INV-PT.");
+		expect(pageTexts()).toEqual(["ASLI INV-PT"]);
+		expect(popup.print).toHaveBeenCalledOnce();
 	});
 });

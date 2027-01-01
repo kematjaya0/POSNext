@@ -5836,6 +5836,7 @@ async function printInvoices(
 			showError(serverMessage(error, __("Tanda terima belum tercetak. Silakan cetak lagi.")));
 			return false;
 		}
+		if (error.notaHutang) showError(serverMessage(error, __("Nota hutang belum tercetak.")));
 		window.frappe?.msgprint({
 			title: __("Cetak nota gagal"),
 			message: __(
@@ -5939,7 +5940,9 @@ async function handlePrintInvoice(invoiceData, { throwOnError = false } = {}) {
 		// Silent print path — send directly to thermal printer via QZ Tray
 		if (posSettingsStore.silentPrint) {
 			const result = await printWithSilentFallback(invoiceData);
-			if (!result.success) throw new Error(__("Failed to print invoice"));
+			if (!result.success) {
+				throw result.error?.notaHutang ? result.error : new Error(__("Failed to print invoice"));
+			}
 			if (result.method === "browser") {
 				log.info("Used browser print fallback");
 			}
@@ -5959,6 +5962,10 @@ async function handlePrintInvoice(invoiceData, { throwOnError = false } = {}) {
 	} catch (error) {
 		log.error("Error printing invoice:", error);
 		if (throwOnError) throw error;
+		if (error.notaHutang) {
+			showError(serverMessage(error, __("Nota hutang belum tercetak.")));
+			return false;
+		}
 		window.frappe?.msgprint({
 			title: "Error",
 			message: "Failed to print invoice",

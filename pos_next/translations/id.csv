@@ -1542,3 +1542,4 @@
 "Transfer account of {0} does not belong to this sale.","Transfer diarahkan ke rekening {0}, padahal perusahaan itu tidak ada di transaksi ini. Pilih rekening perusahaan yang ada di nota, lalu simpan lagi.",""
 "The transfers listed for {0} ({1}) do not add up to the payment ({2}).","Jumlah transfer {0} yang dirinci ({1}) tidak sama dengan pembayarannya ({2}). Samakan nominalnya, lalu simpan lagi.",""
 "The customer credit chosen is more than this sale needs. Lower the credit amount.","Saldo pelanggan yang dipilih lebih besar dari tagihan. Kecilkan nominal saldonya.",""
+"Popup blocked — check your browser settings.","Jendela cetak diblokir browser. Izinkan popup untuk POS, lalu cetak lagi.",""

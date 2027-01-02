@@ -39,6 +39,7 @@
 						:cash-mode="cashMode"
 						:held="heldApprovals"
 						:menunggu="cekMenunggu"
+						:cod-pending="codPending"
 						:sembunyi="hideExpectedAmount"
 						:label-company="labelCompany"
 						@buka-menunggu="emit('open-menunggu')"
@@ -57,6 +58,7 @@
 						:label-company="labelCompany"
 						:grant="grant"
 						:menunggu="cekMenunggu"
+						:cod-pending="codPending"
 						:sembunyi="hideExpectedAmount"
 						:alasan-hp="alasanHp"
 						@granted="(g) => (grant = g)"
@@ -279,6 +281,9 @@ const statusHp = ref("");
 
 const companies = computed(() => closingData.value?.companies || []);
 const cashMode = computed(() => closingData.value?.cash_mode || "Cash");
+const codPending = computed(
+	() => closingData.value?.cod_pending || { jumlah: 0, total: 0, rows: [] }
+);
 const kartu = computed(() => hitungKartu(companies.value, cashMode.value));
 // Kasir tidak menghitung uang: total tunai = angka sistem (saldo awal + tunai masuk bersih).
 const totalTunai = computed(() => kartu.value.tunaiSistem);

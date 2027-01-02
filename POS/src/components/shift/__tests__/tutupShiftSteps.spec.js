@@ -193,6 +193,37 @@ describe("TutupRingkasan", () => {
 	it("tanpa transaksi tertahan: tabel tertahan tidak muncul", () => {
 		expect(pasang().find('[data-test="belum-masuk"]').exists()).toBe(false);
 	});
+	const COD_PENDING = {
+		jumlah: 1,
+		total: 250000,
+		rows: [
+			{
+				name: "PB-1",
+				sales_invoice: "SI-COD-1",
+				customer_name: "Toko Ani",
+				company: PT.company,
+				courier: "Agus",
+				uang_diterima: 250000,
+			},
+		],
+	};
+	it("indikator kiriman COD belum disetor tampil di atas kartu ringkasan", () => {
+		const w = pasang({ codPending: COD_PENDING });
+		const indikator = w.find('[data-test="closing-cod-pending"]');
+		expect(indikator.exists()).toBe(true);
+		expect(indikator.text()).toContain("1 kiriman COD belum menyetor uang");
+		expect(indikator.text()).toContain("belum masuk laci shift ini");
+		expect(teks(w, "cod-total")).toContain("250.000");
+		expect(teks(w, "cod-row")).toContain("SI-COD-1");
+		expect(teks(w, "cod-row")).toContain("Toko Ani");
+		expect(teks(w, "cod-row")).toContain("Petugas: Agus");
+		expect(teks(w, "cod-row")).toContain("PT");
+		expect(w.html().indexOf("closing-cod-pending")).toBeLessThan(w.html().indexOf("kartu-ringkasan"));
+	});
+	it("indikator kiriman COD tidak muncul bila tidak ada yang tertunda", () => {
+		expect(pasang().find('[data-test="closing-cod-pending"]').exists()).toBe(false);
+		expect(pasang({ codPending: { jumlah: 0, total: 0, rows: [] } }).find('[data-test="closing-cod-pending"]').exists()).toBe(false);
+	});
 	it("mode sembunyi: tidak membocorkan total cash di kartu", () => {
 		const w = pasang({ sembunyi: true });
 		expect(w.find('[data-test="kartu-cash"]').text()).not.toMatch(/\d/);
@@ -274,8 +305,15 @@ describe("TutupKirim", () => {
 	};
 
 	it("kartu yang sama dan persetujuan Kepala Toko; tanpa catatan selisih dan tombol hitung ulang", async () => {
-		const w = pasang();
+		const w = pasang({
+			codPending: {
+				jumlah: 1,
+				total: 250000,
+				rows: [{ name: "PB-1", sales_invoice: "SI-COD-1", customer_name: "Toko Ani", company: PT.company, courier: "Agus", uang_diterima: 250000 }],
+			},
+		});
 		await flushPromises();
+		expect(w.find('[data-test="closing-cod-pending"]').exists()).toBe(true);
 		expect(w.find('[data-test="kartu-ringkasan"]').exists()).toBe(true);
 		expect(teks(w, "kartu-omset-angka")).toContain("18.270.000");
 		expect(w.find("textarea").exists()).toBe(false);

@@ -158,6 +158,7 @@ declare module 'vue' {
     TuangTintaDaftar: typeof import('./src/components/sale/TuangTintaDaftar.vue')['default']
     TuangTintaPanel: typeof import('./src/components/sale/TuangTintaPanel.vue')['default']
     TutupBlokir: typeof import('./src/components/shift/TutupBlokir.vue')['default']
+    TutupCod: typeof import('./src/components/shift/TutupCod.vue')['default']
     TutupKirim: typeof import('./src/components/shift/TutupKirim.vue')['default']
     TutupRekap: typeof import('./src/components/shift/TutupRekap.vue')['default']
     TutupRingkasan: typeof import('./src/components/shift/TutupRingkasan.vue')['default']

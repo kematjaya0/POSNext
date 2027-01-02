@@ -2,6 +2,8 @@
 	<div class="flex flex-col gap-5" data-test="step-kirim">
 		<TutupBlokir :menunggu="menunggu" @buka="emit('buka-menunggu')" />
 
+		<TutupCod :pending="codPending" :label-company="labelCompany" />
+
 		<KartuRingkasan :kartu="kartu" :sembunyi="sembunyi" :label-company="labelCompany" />
 
 		<section class="rounded-2xl border border-[#E6E8EB] bg-white px-4 py-5 md:px-6">
@@ -100,6 +102,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { call } from "@/utils/apiWrapper";
 import KartuRingkasan from "./KartuRingkasan.vue";
 import TutupBlokir from "./TutupBlokir.vue";
+import TutupCod from "./TutupCod.vue";
 
 const props = defineProps({
 	openingShift: { type: String, required: true },
@@ -108,6 +111,7 @@ const props = defineProps({
 	labelCompany: { type: Function, default: (nama) => nama },
 	grant: { type: Object, default: null },
 	menunggu: { type: Object, default: () => ({ jumlah: 0, rows: [] }) },
+	codPending: { type: Object, default: () => ({ jumlah: 0, total: 0, rows: [] }) },
 	sembunyi: { type: Boolean, default: false },
 	// Alasan permohonan HP belum bisa dikirim ("" = boleh); dihitung dialog.
 	alasanHp: { type: String, default: "" },

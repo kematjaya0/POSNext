@@ -2,6 +2,8 @@
 	<div class="flex flex-col gap-5" data-test="step-ringkasan">
 		<TutupBlokir :menunggu="menunggu" @buka="emit('buka-menunggu')" />
 
+		<TutupCod :pending="codPending" :label-company="labelCompany" />
+
 		<KartuRingkasan :kartu="kartu" :sembunyi="sembunyi" :label-company="labelCompany" />
 
 		<CashDiRekening
@@ -81,6 +83,7 @@ import { tabelMetode, tulisRupiah } from "@/utils/tutupShift";
 import CashDiRekening from "./CashDiRekening.vue";
 import KartuRingkasan from "./KartuRingkasan.vue";
 import TutupBlokir from "./TutupBlokir.vue";
+import TutupCod from "./TutupCod.vue";
 
 const props = defineProps({
 	data: { type: Object, required: true },
@@ -88,6 +91,7 @@ const props = defineProps({
 	cashMode: { type: String, required: true },
 	held: { type: Object, default: () => ({ count: 0, rows: [] }) },
 	menunggu: { type: Object, default: () => ({ jumlah: 0, rows: [] }) },
+	codPending: { type: Object, default: () => ({ jumlah: 0, total: 0, rows: [] }) },
 	sembunyi: { type: Boolean, default: false },
 	labelCompany: { type: Function, default: (nama) => nama },
 });

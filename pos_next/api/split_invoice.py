@@ -432,11 +432,26 @@ def submit_split_sale(invoice, data, plan):
 	else:
 		payments = _split_payments(invoice.get("payments") or [], net_totals, groups, change=change)
 
+	# A split basket may pay one company in full while the other still has COD due.
+	# Only the child with a balance should carry the COD instruction.
+	requested_cod = bool(cint(invoice.get("nextend_dikirim")) and cint(invoice.get("nextend_bayar_di_tempat")))
+	balances = [
+		flt(total - sum(flt(row.get("amount")) for row in rows), 2)
+		for total, rows in zip(net_totals, payments, strict=True)
+	]
+	if requested_cod and not any(balance > 0 for balance in balances):
+		frappe.throw(
+			_("Nota sudah lunas. Matikan Bayar di Tempat (COD) atau kurangi pembayaran di kasir."),
+			title=_("COD tanpa tagihan"),
+		)
+
 	for index, (draft, draft_payments) in enumerate(zip(drafts, payments, strict=True)):
 		# Not through update_invoice again: it would re-derive row discounts from
 		# the saved (per unit) discount_amount and move the totals just shared out.
 		doc = frappe.get_doc("Sales Invoice", draft["name"])
 		doc.set("payments", draft_payments)
+		if requested_cod:
+			doc.nextend_bayar_di_tempat = int(balances[index] > 0)
 		if explicit:
 			doc.nextend_transfer_per_tujuan = json.dumps(explicit["entries"])
 			doc.nextend_kembalian_tunai = explicit["kembalian"][index]

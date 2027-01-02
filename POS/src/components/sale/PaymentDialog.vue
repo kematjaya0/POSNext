@@ -623,6 +623,9 @@
 							<p v-if="isCodUnpaid" class="mt-1 text-xs font-medium text-sky-800">
 								{{ __("Petugas pengiriman menagih {0} saat barang sampai.", [formatCurrency(remainingAmount)]) }}
 							</p>
+							<p v-if="isCodFullyPaid" class="mt-1 text-xs font-semibold text-red-700">
+								{{ __("Nota sudah lunas. Matikan COD atau kurangi pembayaran di kasir.") }}
+							</p>
 						</template>
 					</div>
 
@@ -3503,6 +3506,9 @@ const isDeliveryValid = computed(() => !isDelivery.value || alamatKirim.value.tr
 const isCodUnpaid = computed(
 	() => isDelivery.value && bayarDiTempat.value && remainingAmount.value > 0
 );
+const isCodFullyPaid = computed(
+	() => isDelivery.value && bayarDiTempat.value && remainingAmount.value <= 0
+);
 
 /** Sales Invoice fields of the delivery, null when the customer takes the goods along. */
 function deliveryPayload() {
@@ -3889,6 +3895,7 @@ watch(() => props.orderDelivery, resetDelivery, { immediate: true });
 
 function canCompletePayment(onAccount = false) {
 	if (uploadingBukti.value) return false;
+	if (isCodFullyPaid.value) return false;
 	// Transfer beyond the total for a walk-in customer needs the cash-change tick
 	// A walk-in customer gets no discount, coupon or promotion (the server refuses it too)
 	if (walkInDiscountProblem.value) return false;
@@ -4993,6 +5000,9 @@ const payPanel = computed(() => {
 	}
 	if (paymentRefusal.value) messages.push({ tone: "bad", text: paymentRefusal.value });
 	if (orderBlockReason.value) messages.push({ tone: "bad", text: orderBlockReason.value });
+	if (isCodFullyPaid.value) {
+		messages.push({ tone: "bad", text: __("Nota sudah lunas. Matikan COD atau kurangi pembayaran di kasir.") });
+	}
 	if (isSalesOrder.value && lunas.value.reason && lunas.value.kurang > 0) {
 		messages.push({ tone: "bad", text: lunas.value.reason });
 	}

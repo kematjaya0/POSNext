@@ -819,6 +819,19 @@ class TestSubmitSplitSaleScenarios(unittest.TestCase):
 		self.assertEqual(sum(discounts), 30_000)
 		self.assertEqual(sum(self.docs[name].company == "PT" for name in self.docs), 1)
 
+	def test_cod_split_marks_only_the_child_still_unpaid(self):
+		plan = {"groups": [self.group("PT", 1, 100_000), self.group("CV", 1, 100_000)]}
+		with patch("frappe.utils.data.rounded", side_effect=lambda value, precision, *args: round(value, precision)):
+			self.sale(plan, nextend_dikirim=1, nextend_bayar_di_tempat=1,
+				payments=[{"mode_of_payment": "Cash", "amount": 100_000}])
+		self.assertEqual([self.docs[name].nextend_bayar_di_tempat for name in self.docs], [1, 0])
+
+	def test_cod_split_fully_paid_is_refused(self):
+		plan = {"groups": [self.group("PT", 1, 100_000), self.group("CV", 1, 100_000)]}
+		with patch("frappe.utils.data.rounded", side_effect=lambda value, precision, *args: round(value, precision)), self.assertRaisesRegex(split_invoice.frappe.ValidationError, "Nota sudah lunas"):
+			self.sale(plan, nextend_dikirim=1, nextend_bayar_di_tempat=1,
+				payments=[{"mode_of_payment": "Cash", "amount": 200_000}])
+
 	def test_b3_coupon_stays_on_primary_invoice_and_discount_adds_up(self):
 		plan = {
 			"groups": [self.group("PT", 1, 100_000), self.group("CV", 1, 100_000), self.group("X", 1, 100_000)]

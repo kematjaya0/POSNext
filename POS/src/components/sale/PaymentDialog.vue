@@ -50,6 +50,8 @@
 					:hint="phoneHint"
 					:allow-credit="canPayOnAccount"
 					:mode-labels="phoneModeLabels"
+					:notice="isCodUnpaid && phoneUi ? codPaymentNotice : ''"
+					:notice-bold="isCodUnpaid && phoneUi ? codNoDpBoldNotice : ''"
 					@set-amount="setMethodAmount"
 					@pas="phoneUsePas"
 					@remove="removePaymentEntry"
@@ -67,6 +69,8 @@
 					:show-credit="payRows.showCredit.value"
 					:credit-left="payRows.creditLeft.value"
 					:can-tempo="Boolean(allowCreditSale)"
+					:payment-notice="codPaymentNotice"
+					:payment-notice-bold="isCodUnpaid ? codNoDpBoldNotice : ''"
 					:panel="payPanel"
 					:prev="stepNav.prev"
 					:currency="currency"
@@ -1161,6 +1165,14 @@
 									{{ __("Kurang {0}.", [formatCurrency(lunas.kurang)]) }}
 								</span>
 								<span v-else class="font-semibold">{{ __("Sudah lunas.") }}</span>
+							</div>
+							<div
+								v-if="codNoDp && !phoneUi"
+								data-test="cod-no-dp-info"
+								class="mt-2 rounded-lg border border-[#F5B969] bg-[#FFF8EC] px-2.5 py-1.5 text-start text-xs font-medium text-[#7C3A06]"
+							>
+								<p class="m-0">{{ codNoDpNotice }}</p>
+								<p class="m-0 mt-1 font-bold">{{ codNoDpBoldNotice }}</p>
 							</div>
 						</div>
 
@@ -2572,6 +2584,11 @@ const props = defineProps({
 		type: Boolean,
 		default: false,
 	},
+	/** Pesanan COD dari dialog pengiriman SO: sisa tagihan ditagih sopir, boleh tanpa pembayaran kasir. */
+	codOrder: {
+		type: Boolean,
+		default: false,
+	},
 	/** nextend Pengiriman: Dikirim as the SPG of the loaded order chose it ({ alamat, catatan }) - the cashier may change it */
 	orderDelivery: {
 		type: Object,
@@ -3504,11 +3521,36 @@ const catatanKirim = ref("");
 const isDelivery = computed(() => dikirim.value && props.allowDelivery && !isSalesOrder.value);
 const isDeliveryValid = computed(() => !isDelivery.value || alamatKirim.value.trim() !== "");
 const isCodUnpaid = computed(
-	() => isDelivery.value && bayarDiTempat.value && remainingAmount.value > 0
+	() =>
+		((isDelivery.value && bayarDiTempat.value) || props.codOrder) && remainingAmount.value > 0
 );
 const isCodFullyPaid = computed(
 	() => isDelivery.value && bayarDiTempat.value && remainingAmount.value <= 0
 );
+// COD tanpa DP: tidak ada uang muka SO maupun pembayaran kasir yang dicatat.
+const codNoDp = computed(
+	() =>
+		Boolean(props.codOrder) &&
+		remainingAmount.value > 0 &&
+		Number(props.prepaidAmount || 0) <= 0 &&
+		totalPaid.value <= 0
+);
+const codNoDpNotice = computed(() =>
+	codNoDp.value
+		? __(
+				"Pesanan COD tanpa DP: tidak perlu menambahkan pembayaran di kasir. Sopir menagih {0} saat barang sampai.",
+				[formatCurrency(remainingAmount.value)]
+			)
+		: ""
+);
+const codNoDpBoldNotice = computed(() =>
+	__("Tidak perlu menambahkan pembayaran jika tidak ada pembayaran muka dari pelanggan.")
+);
+const codPaymentNotice = computed(() => {
+	if (!isCodUnpaid.value) return "";
+	if (codNoDp.value) return codNoDpNotice.value;
+	return __("Sisa {0} dibayar di tempat (COD).", [formatCurrency(remainingAmount.value)]);
+});
 
 /** Sales Invoice fields of the delivery, null when the customer takes the goods along. */
 function deliveryPayload() {
@@ -5009,9 +5051,7 @@ const payPanel = computed(() => {
 	if (kurang > 0 && !isCodUnpaid.value && !canComplete.value) {
 		messages.push({ tone: "bad", text: __("Masih kurang {0}. Tambah cara bayar atau naikkan nominalnya.", [money(kurang)]) });
 	}
-	if (isCodUnpaid.value) {
-		messages.push({ tone: "info", text: __("Sisa {0} dibayar di tempat (COD).", [money(kurang)]) });
-	} else if (kurang <= 0 && payRows.rowsView.value.length) {
+	if (!isCodUnpaid.value && kurang <= 0 && payRows.rowsView.value.length) {
 		messages.push({
 			tone: "ok",
 			text: cek.length

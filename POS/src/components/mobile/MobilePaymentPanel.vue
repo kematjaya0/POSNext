@@ -10,6 +10,15 @@
 		</div>
 	</div>
 
+	<div
+		v-if="notice"
+		class="order-2 rounded-xl border border-[#F5B969] bg-[#FFF8EC] px-3 py-2 text-start text-xs font-medium leading-5 text-[#7C3A06]"
+		data-test="cod-no-dp-notice"
+	>
+		<p class="m-0">{{ notice }}</p>
+		<p v-if="noticeBold" class="m-0 mt-1 font-bold" data-test="cod-no-dp-bold">{{ noticeBold }}</p>
+	</div>
+
 	<div class="pay-entry order-3 flex flex-col gap-2" data-test="pay-entry">
 		<div
 			v-if="showRows"
@@ -172,6 +181,8 @@ const props = defineProps({
 	busy: { type: Boolean, default: false },
 	payLabel: { type: String, default: "Bayar" },
 	hint: { type: String, default: "" },
+	notice: { type: String, default: "" },
+	noticeBold: { type: String, default: "" },
 	hintFix: { type: Boolean, default: false },
 	allowCredit: { type: Boolean, default: false },
 	/** shown names of the modes of payment, as on the pills (e.g. Cash -> Tunai) */

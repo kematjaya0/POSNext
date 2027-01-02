@@ -34,9 +34,10 @@ vi.mock("@/components/sale/PaymentDialog.vue", () => ({
 			"orderTotal",
 			"allowPartialPayment",
 			"singleModeOfPayment",
+			"codOrder",
 		],
 		emits: ["payment-completed", "update:modelValue"],
-		template: `<div v-if="modelValue" class="stub-payment" :data-locked="lockedDoctype" :data-prepaid="prepaidAmount" :data-order-total="orderTotal" :data-grand-total="grandTotal" :data-partial="allowPartialPayment" :data-single="singleModeOfPayment">
+		template: `<div v-if="modelValue" class="stub-payment" :data-locked="lockedDoctype" :data-prepaid="prepaidAmount" :data-order-total="orderTotal" :data-grand-total="grandTotal" :data-partial="allowPartialPayment" :data-single="singleModeOfPayment" :data-cod-order="codOrder ? 'true' : 'false'">
 			<button @click="$emit('payment-completed', { payments: grandTotal > 0 ? [{ mode_of_payment: 'Tunai', amount: 1500000 }] : [] })">
 				Selesaikan pembayaran
 			</button>
@@ -487,6 +488,43 @@ describe("AmbilPesananDialog", () => {
 			jalur_kirim: "Cabang",
 			catatan: "",
 		});
+	});
+
+	it("COD tanpa DP: info tidak perlu tambah pembayaran dan checkout tetap membawa mode COD", async () => {
+		preview = pratinjau({
+			notas: [
+				{ order: "TXSO5-00001", company: "MAJU JAYA PT", grand_total: 1500000, uang_muka: 0, tagihan: 1500000 },
+				{ order: "PJR5-00001", company: "BUANA INDAH SENTOSA, CV", grand_total: 500000, uang_muka: 0, tagihan: 500000 },
+			],
+			tagihan_baru: 2000000,
+			total_tagihan: 2000000,
+			minimal_bayar: 0,
+			alasan: "Dikirim + Bayar di Tempat: boleh belum lunas, sopir menagih di tempat.",
+		});
+		const wrapper = await open();
+		await cari(wrapper);
+		await tombol(wrapper, "Dikirim").trigger("click");
+		await flushPromises();
+		await wrapper.find('[data-test="kirim-alamat"]').setValue("Jl. Mawar 1");
+		await wrapper.find('[data-test="kirim-cod"]').setValue(true);
+		await new Promise((r) => setTimeout(r, 350));
+		await flushPromises();
+		const info = wrapper.find('[data-test="cod-tanpa-dp"]');
+		expect(info.exists()).toBe(true);
+		expect(info.text()).toContain("tidak perlu menambahkan pembayaran di kasir");
+		expect(info.text()).toContain("Rp 2.000.000");
+		const bold = info.find("b.font-bold");
+		expect(bold.exists()).toBe(true);
+		expect(bold.text()).toBe(
+			"Tidak perlu menambahkan pembayaran jika tidak ada pembayaran muka dari pelanggan."
+		);
+		expect(tombol(wrapper, "Bayar")).toBeUndefined();
+		await tombol(wrapper, "Checkout").trigger("click");
+		await flushPromises();
+		const stub = wrapper.find(".stub-payment");
+		expect(stub.exists()).toBe(true);
+		expect(stub.attributes("data-cod-order")).toBe("true");
+		expect(stub.attributes("data-prepaid")).toBe("0");
 	});
 
 	it("menolak bayar di bawah minimal sebelum memanggil server", async () => {

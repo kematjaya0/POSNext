@@ -843,6 +843,26 @@
 								<FeatherIcon name="info" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
 								<span>{{ pratinjau.alasan }}</span>
 							</p>
+							<div
+								v-if="codTanpaDp"
+								data-test="cod-tanpa-dp"
+								class="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-2 text-sky-900"
+							>
+								<FeatherIcon name="info" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+								<span>
+									{{
+										__(
+											"Pesanan COD tanpa DP: tidak perlu menambahkan pembayaran di kasir. Sopir menagih {0} saat barang sampai.",
+											[formatCurrency(totalTagihan)]
+										)
+									}}
+									<b class="mt-1 block font-bold">{{
+										__(
+											"Tidak perlu menambahkan pembayaran jika tidak ada pembayaran muka dari pelanggan."
+										)
+									}}</b>
+								</span>
+							</div>
 						</section>
 						<p
 							v-if="tanpaBayar"
@@ -914,11 +934,11 @@
 								>
 									<template #prefix>
 										<FeatherIcon
-											:name="pratinjau && totalTagihan <= 0 ? 'check-circle' : 'credit-card'"
+											:name="pratinjau && (totalTagihan <= 0 || isCodKirim) ? 'check-circle' : 'credit-card'"
 											class="h-4 w-4"
 										/>
 									</template>
-									{{ pratinjau && totalTagihan <= 0 ? __("Checkout") : __("Bayar") }}
+									{{ pratinjau && (totalTagihan <= 0 || isCodKirim) ? __("Checkout") : __("Bayar") }}
 								</Button>
 							</div>
 						</div>
@@ -954,6 +974,7 @@
 		:allow-delivery="false"
 		:allow-customer-credit-payment="false"
 		:allow-write-off="false"
+		:cod-order="isCodKirim"
 		@payment-completed="bayar"
 	/>
 
@@ -1119,6 +1140,10 @@ const gudangPayload = computed(() =>
 const totalTagihan = computed(() => Number(pratinjau.value?.total_tagihan || 0));
 const uangMukaKirim = computed(() =>
 	(pratinjau.value?.notas || []).reduce((sum, nota) => sum + Number(nota.uang_muka || 0), 0)
+);
+const isCodKirim = computed(() => dikirim.value && bayarDiTempat.value);
+const codTanpaDp = computed(
+	() => isCodKirim.value && uangMukaKirim.value <= 0 && totalTagihan.value > 0
 );
 // Server mengembalikan tagihan yang sudah dipotong saldo; baris tagihan menampilkan sebelum potongan.
 const tagihanKirim = computed(

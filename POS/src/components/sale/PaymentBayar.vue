@@ -77,6 +77,17 @@
 				</div>
 			</div>
 
+			<div
+				v-if="paymentNotice"
+				class="mb-3 rounded-xl border border-[#F5B969] bg-[#FFF8EC] px-3 py-2.5 text-start text-xs font-medium leading-5 text-[#7C3A06]"
+				data-test="cod-payment-notice"
+			>
+				<p class="m-0">{{ paymentNotice }}</p>
+				<p v-if="paymentNoticeBold" class="m-0 mt-1 font-bold" data-test="cod-payment-bold">
+					{{ paymentNoticeBold }}
+				</p>
+			</div>
+
 			<!-- One row per payment -->
 			<div data-test="pay-rows">
 				<p v-if="!rows.length" class="pay-bayar__empty">
@@ -325,6 +336,8 @@ const props = defineProps({
 	showCredit: Boolean,
 	creditLeft: { type: Number, default: 0 },
 	canTempo: Boolean,
+	paymentNotice: { type: String, default: "" },
+	paymentNoticeBold: { type: String, default: "" },
 	panel: { type: Object, required: true },
 	prev: { type: Object, default: null },
 	currency: { type: String, default: "IDR" },

@@ -129,3 +129,79 @@ describe("PaymentDialog: a Pesanan is paid in full", () => {
 		expect(t(w, "dp-minimal").exists()).toBe(false);
 	});
 });
+
+describe("PaymentDialog: pesanan COD tanpa DP", () => {
+	const codProps = (extra = {}) => ({
+		targetDoctype: "Sales Invoice",
+		allowDoctypeSwitch: true,
+		lockedDoctype: "Sales Invoice",
+		codOrder: true,
+		allowPartialPayment: true,
+		singleModeOfPayment: true,
+		prepaidAmount: 0,
+		orderTotal: 2000000,
+		grandTotal: 2000000,
+		customer: "Budi",
+		company: "PT Contoh",
+		...extra,
+	});
+
+	it("desktop: indikator tampil di bawah metode bayar, tombol selesai bayar di tempat tanpa payment", async () => {
+		const w = await open({ phone: false, props: codProps() });
+		const notice = t(w, "cod-payment-notice");
+		expect(notice.exists()).toBe(true);
+		expect(notice.text()).toContain(
+			"Pesanan COD tanpa DP: tidak perlu menambahkan pembayaran di kasir."
+		);
+		expect(notice.text()).toContain("Rp 2.000.000");
+		const bold = t(w, "cod-payment-bold");
+		expect(bold.text()).toBe(
+			"Tidak perlu menambahkan pembayaran jika tidak ada pembayaran muka dari pelanggan."
+		);
+		expect(bold.classes()).toContain("font-bold");
+		const html = w.html();
+		expect(html.indexOf('data-test="pay-methods"')).toBeLessThan(
+			html.indexOf('data-test="cod-payment-notice"')
+		);
+		expect(html.indexOf('data-test="cod-payment-notice"')).toBeLessThan(
+			html.indexOf('data-test="pay-rows"')
+		);
+		expect(t(w, "pay-messages").text()).not.toContain("tanpa DP");
+		const submit = t(w, "pay-complete");
+		expect(submit.text()).toContain("Selesai, bayar di tempat");
+		expect(submit.attributes("disabled")).toBeUndefined();
+		await submit.trigger("click");
+		await flushPromises();
+		const data = w.emitted("payment-completed")[0][0];
+		expect(data.payments).toEqual([]);
+		expect(data.is_partial_payment).toBe(true);
+	});
+
+	it("phone: notice tampil di panel pembayaran dan bisa selesai tanpa payment", async () => {
+		const w = await open({ phone: true, props: codProps() });
+		const notice = t(w, "cod-no-dp-notice");
+		expect(notice.exists()).toBe(true);
+		expect(notice.text()).toContain("tidak perlu menambahkan pembayaran di kasir");
+		const bold = t(w, "cod-no-dp-bold");
+		expect(bold.text()).toBe(
+			"Tidak perlu menambahkan pembayaran jika tidak ada pembayaran muka dari pelanggan."
+		);
+		expect(bold.classes()).toContain("font-bold");
+		const submit = t(w, "pay-submit");
+		expect(submit.attributes("disabled")).toBeUndefined();
+		await submit.trigger("click");
+		await flushPromises();
+		expect(w.emitted("payment-completed")[0][0].payments).toEqual([]);
+	});
+
+	it("bila sudah ada DP, info memakai pesan sisa COD biasa dan tanpa notice tanpa DP", async () => {
+		const w = await open({
+			phone: false,
+			props: codProps({ prepaidAmount: 1000000, orderTotal: 3000000, grandTotal: 2000000 }),
+		});
+		expect(t(w, "cod-no-dp-info").exists()).toBe(false);
+		const notice = t(w, "cod-payment-notice");
+		expect(notice.text()).toContain("Sisa Rp 2.000.000 dibayar di tempat (COD).");
+		expect(notice.text()).not.toContain("tanpa DP");
+	});
+});
